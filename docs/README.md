@@ -1,10 +1,10 @@
 # Flowerie 文档
 
-> 对应 **v2.19.4**（2026-11-19）：**性能可测 + 硬件可评估**——新增五个基准脚本
-> （微基准 / 负载五档 / 全功能压测 / 资源谱系 / GPU 亲和性）与一份
-> [performance.md](guides/performance.md)，把「能不能跑在树莓派上」变成可验证的数字：
-> 本地处理链 0.128 ms、全功能压测 1138 ops/s 零错误、RSS 稳定 75 MB、GPU 零调用路径。
-> 同时包含 v2.19.3 的 DeepSeek 原生搜索 + 付费总开关，与 v2.19.2 的插件平台化。
+> 对应 **v2.19.6**（2026-11-29）：**6 处逻辑 bug 修复 + 生命周期改造**——
+> Bootstrap Lock 死锁、SEND_VIA_WS 静默失效（channel 缓存 + forward 无 send_action）、
+> MEMBER_PROFILE 开关错配、`_ctx` 并发串群（改 ContextVar）、vision 相对路径解析后未使用；
+> 另有 A0/A1/A2/B/C 生命周期资源清理改造。同时包含 v2.19.5 的模型探测与群消息分析、
+> v2.19.4 的性能基准工具链、v2.19.3 的 DeepSeek 原生搜索 + 付费总开关。
 > 协议仍是 **v1**，旧插件零改动。更早版本见 `CHANGELOG.md`；历史报告见 [archive/](archive/README.md)。
 
 ## 先挑一条路线走
