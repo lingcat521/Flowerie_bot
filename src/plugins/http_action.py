@@ -94,34 +94,22 @@ async def plugin_http_request(payload: Dict[str, Any],
         return {"ok": False, "error": "json 必须是对象或数组"}
     if body is not None and len(str(body)) > DEFAULT_MAX_BODY_BYTES:
         return {"ok": False, "error": f"请求体超过 {DEFAULT_MAX_BODY_BYTES} 字节"}
+    request_data = {"content": body, "json": json_data} if method in ("POST", "PUT") else {}
     try:
         async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
-                follow_redirects=False) as client:
-            if method == "POST":
-                req = await client.post(url, headers=clean_headers,
-                                  content=body if body is not None else None,
-                                  json=json_data)
-            elif method == "GET":
-                req = await client.get(url, headers=clean_headers)
-            elif method == "PUT":
-                req = await client.put(url, headers=clean_headers,
-                                 content=body if body is not None else None,
-                                 json=json_data)
-            elif method == "HEAD":
-                req = await client.head(url, headers=clean_headers)
-            else:  # DELETE
-                req = await client.delete(url, headers=clean_headers)
-            async with req as resp:
+            timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
+            follow_redirects=False,
+        ) as client:
+            async with client.stream(method, url, headers=clean_headers, **request_data) as resp:
                 if resp.status_code >= 300:
                     return {"ok": False, "error": f"HTTP {resp.status_code}（重定向一律拒绝）",
                             "status": resp.status_code}
                 buf = bytearray()
-                async for chunk in resp.aiter_bytes(16 * 1024):
-                    buf.extend(chunk)
-                    if len(buf) > max_response_bytes:
+                async for chunk in resp.aiter_bytes():
+                    if len(buf) + len(chunk) > max_response_bytes:
                         return {"ok": False, "error": f"响应超过 {max_response_bytes} 字节（已截断）",
                                 "status": resp.status_code, "truncated": True}
+                    buf.extend(chunk)
                 text = buf.decode("utf-8", errors="replace")
                 result: Dict[str, Any] = {
                     "ok": True,

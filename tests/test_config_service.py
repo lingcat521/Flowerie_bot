@@ -57,6 +57,9 @@ class _FakeRepo:
     def set_config(self, key, value):
         self._store[key] = value
 
+    def set_configs(self, values, *, sync_env=False):
+        self._store.update(values)
+
     def list_configs(self):
         return list(self._store.items())
 

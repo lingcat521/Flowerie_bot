@@ -16,6 +16,7 @@
 """
 import asyncio
 import json
+import uuid
 from typing import Optional
 from urllib.parse import urlencode, urlparse, urlunparse
 
@@ -58,6 +59,8 @@ class NapCatForwardClient:
         self._token = str(getattr(config, "NAPCAT_ACCESS_TOKEN", "") or "")
         # forward 鉴权通道（header/query，互斥——同一连接绝不双份凭据）
         self._auth_mode = str(getattr(config, "NAPCAT_WS_AUTH_MODE", "header") or "header").lower().strip()
+        # action 请求-响应（SEND_VIA_WS）：echo -> Future，由 _process_message 分发
+        self._pending: dict[str, asyncio.Future] = {}
 
     # ---------- 生命周期 ----------
     async def run(self):
@@ -87,6 +90,48 @@ class NapCatForwardClient:
             await asyncio.sleep(delay)
         await self._cleanup()
 
+    # ---------- action 发送（SEND_VIA_WS：正向下行） ----------
+    def ws_ready(self) -> bool:
+        """连接是否可用于发送（供通道选择判断，避免断线期间静默丢消息）。"""
+        ws = self._ws
+        return ws is not None and not getattr(ws, "closed", False)
+
+    async def send_action(self, action: str, params: dict,
+                          timeout: float = 10.0) -> dict:
+        """经 forward WS 发送 OneBot action（echo 匹配请求-响应）。
+
+        forward 连接是双向的：发出的 action 带 echo，NapCat 在同一连接回响应，
+        由 _process_message 的 _dispatch_action_response 交回这里。
+        未连接时抛 RuntimeError —— 通道层据此决定是否回退 HTTP。
+        """
+        ws = self._ws
+        if ws is None or getattr(ws, "closed", False):
+            raise RuntimeError("forward WS 未连接")
+        echo = uuid.uuid4().hex
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        self._pending[echo] = fut
+        try:
+            await ws.send(json.dumps(
+                {"action": action, "params": params, "echo": echo},
+                ensure_ascii=False))
+            return await asyncio.wait_for(fut, timeout)
+        finally:
+            self._pending.pop(echo, None)
+
+    def _dispatch_action_response(self, data: dict) -> bool:
+        """识别 action 响应（有 echo、无 post_type）并交回等待方。
+
+        返回 True 表示这条帧已被 action 通道消费，不应再进事件处理。
+        迟到的/无主的响应同样吞掉（否则会被当成未知事件噪音）。
+        """
+        echo = data.get("echo")
+        if not echo or "post_type" in data:
+            return False
+        fut = self._pending.get(echo)
+        if fut is not None and not fut.done():
+            fut.set_result(data)
+        return True
     async def shutdown(self) -> None:
         self._running = False
         ws = self._ws
@@ -159,6 +204,9 @@ class NapCatForwardClient:
                 data = json.loads(message)
             else:
                 data = message
+            # action 响应优先：有 echo 无 post_type 的帧属于请求-响应通道，不是事件
+            if isinstance(data, dict) and self._dispatch_action_response(data):
+                return
             with trace_context() as tid:
                 logger.info(
                     "ws_event post_type=%s type=%s",
@@ -183,6 +231,11 @@ class NapCatForwardClient:
     def _mark_disconnected(self) -> None:
         if self._ws is not None:
             self._ws = None
+        # 断线时让在途 action 立即失败（调用方决定回退 HTTP），而不是等超时
+        pending, self._pending = self._pending, {}
+        for fut in pending.values():
+            if not fut.done():
+                fut.set_exception(RuntimeError("forward WS 已断开"))
         if self.message_router is not None:
             self.message_router.global_state.ws_connected = False
 

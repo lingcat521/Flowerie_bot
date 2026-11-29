@@ -3,6 +3,7 @@
 表结构：
 - prompt_config(scope, group_id, content, updated_at)：scope ∈ {'global','group'}
 - app_config(key, value, updated_at)：Web UI 可编辑的应用配置（热更新项）
+- app_config_env_pending(key)：已提交配置等待同步 .env 的键
 - personas(id, name, description, system_prompt, vocabulary, behavior_rules,
   response_style, builtin, created_at, updated_at)：人格资源（内置/自定义）
 - group_persona(group_id, persona_id, updated_at)：群聊人格映射（群 > 全局）
@@ -14,7 +15,7 @@ import os
 import sqlite3
 import threading
 import time
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 
 class SettingsRepository:
@@ -50,6 +51,9 @@ class SettingsRepository:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL,
                 updated_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_config_env_pending (
+                key TEXT PRIMARY KEY
             );
             CREATE TABLE IF NOT EXISTS webui_prefs (
                 key TEXT PRIMARY KEY,
@@ -149,13 +153,42 @@ class SettingsRepository:
             return (row["value"], row["updated_at"]) if row else None
 
     def set_config(self, key: str, value: str) -> None:
-        import time
-        with self._lock:
-            self._conn.execute(
+        self.set_configs({key: value})
+
+    def set_configs(self, values: dict[str, str], *, sync_env: bool = False) -> None:
+        """Commit a whole batch together with the keys needing .env synchronization."""
+        updated_at = time.time()
+        with self._lock, self._conn:
+            self._conn.executemany(
                 "INSERT OR REPLACE INTO app_config (key, value, updated_at) VALUES (?,?,?)",
-                (key, value, time.time()),
+                ((key, value, updated_at) for key, value in values.items()),
             )
-            self._conn.commit()
+            if sync_env:
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO app_config_env_pending (key) VALUES (?)",
+                    ((key,) for key in values),
+                )
+
+    def pending_env_config_keys(self) -> set[str]:
+        with self._lock:
+            return {row["key"] for row in self._conn.execute("SELECT key FROM app_config_env_pending")}
+
+    def sync_pending_env_configs(self, write_env: Callable[[dict[str, str]], None]) -> None:
+        """Keep failed or interrupted writes queued until the current batch reaches .env."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            pending = self._conn.execute(
+                "SELECT c.key, c.value FROM app_config_env_pending p JOIN app_config c ON c.key = p.key"
+            ).fetchall()
+            if not pending:
+                return
+            write_env({row["key"]: row["value"] for row in pending})
+            # A successful file rewrite must not look like a later manual edit on restart.
+            self._conn.execute(
+                "UPDATE app_config SET updated_at=? WHERE key IN (SELECT key FROM app_config_env_pending)",
+                (time.time(),),
+            )
+            self._conn.execute("DELETE FROM app_config_env_pending")
 
     def list_configs(self) -> List[Tuple[str, str]]:
         with self._lock:
@@ -164,9 +197,9 @@ class SettingsRepository:
 
     def delete_config(self, key: str) -> bool:
         """删除某配置项（注销账号用：清除 settings.db 中的管理凭据）。"""
-        with self._lock:
+        with self._lock, self._conn:
             cur = self._conn.execute("DELETE FROM app_config WHERE key=?", (key,))
-            self._conn.commit()
+            self._conn.execute("DELETE FROM app_config_env_pending WHERE key=?", (key,))
             return cur.rowcount > 0
 
     # ---------- Web UI 外观偏好（主题/背景，复用同一 SQLite 持久化机制） ----------

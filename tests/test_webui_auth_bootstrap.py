@@ -9,8 +9,10 @@
 """
 import asyncio
 
+from src.config import Settings
 from src.repositories.settings_repository import SettingsRepository
 from src.services.config_service import ConfigService
+from src.services.env_template import default_env_text
 from src.services.web_ui import WebUIServer
 from tests.test_config_service import FakeSettings
 from tests.test_web_ui import FakeRequest, _resp_data, _resp_text
@@ -40,6 +42,22 @@ async def test_first_bootstrap_register_success():
     resp = await server._handle_login(FakeRequest(body={"username": "boss", "password": "newpass123"}))
     assert resp.status == 200
     tmp.cleanup()
+
+
+async def test_generated_env_allows_first_registration(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text(default_env_text(Settings), encoding="utf-8")
+    cfg = FakeSettings(WEB_UI_USERNAME="admin", WEB_UI_PASSWORD="")
+    repo = SettingsRepository(str(tmp_path / "settings.db"))
+    try:
+        server = WebUIServer(cfg, ConfigService(cfg, repo, env_path=str(env)))
+        page = await server._handle_panel_register_page(FakeRequest())
+        assert 'name="username"' in await _resp_text(page)
+        credentials = {"username": "first-admin", "password": "newpass123"}
+        assert (await server._handle_register(FakeRequest(body=credentials))).status == 200
+        assert (await server._handle_login(FakeRequest(body=credentials))).status == 200
+    finally:
+        repo.close()
 
 
 # ---------- 已初始化 → 公开注册永久关闭（核心绕过测试） ----------

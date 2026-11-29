@@ -2,9 +2,7 @@
 
 - 单一 schema 来源：可管理配置项在此定义（name/类型/默认值/分类/是否敏感/
   是否热更新/校验/控件元数据）
-- 持久化双写：**`.env` 文件**（Web UI 修改后真正写入项目 .env，重启后由
-  pydantic-settings 读取）+ SQLite `app_config` 表（SettingsRepository，
-  保留既有优先级链与向后兼容）；未覆盖项回退到 .env/代码默认
+- 整批事务提交 SQLite 后更新内存，再同步 .env；未完成的文件同步在重启或下次保存时重试
 - 优先级：Persistent Config > Environment > Code Default（既有设计不变）
 - Secret 保护：敏感项只返回脱敏视图（sk-****abcd），修改时输入新值才覆盖
 - 热更新：修改后立即写入 Settings 实例（运行中的 manager 每次读 config 属性）
@@ -14,13 +12,15 @@
 """
 import json
 import math
-import os
+import sqlite3
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.config import Settings, normalize_file_formats
 from src.repositories.env_store import EnvFileStore
 from src.repositories.settings_repository import SettingsRepository
+from src.services.config_persistence import load_persisted
 from src.services.config_schema import (
     _ENUM_OPTIONS,
     _ENUM_VALUES,
@@ -38,7 +38,7 @@ from src.utils.message_analysis_config import ANALYSIS_API_KEYS, is_analysis_url
 from src.utils.password import hash_password, is_hashed_password, verify_password  # noqa: F401
 
 logger = get_logger(__name__)
-
+_ENV_PENDING_WARNING = "配置已保存到数据库，.env 待同步，将在下次保存或重启时重试"
 
 
 class ConfigService:
@@ -70,6 +70,7 @@ class ConfigService:
                  env_path: Optional[str] = None):
         self.config = config
         self.repository = repository
+        self._write_lock = threading.RLock()
         # .env 持久化：显式传入路径才启用（main.py 传入项目根 .env；测试可指向临时目录）
         if env_path is None:
             self.env_store: Optional[EnvFileStore] = None
@@ -113,58 +114,15 @@ class ConfigService:
         return getattr(self.config, key, None)
 
     def apply_persisted(self) -> int:
-        """启动阶段：把 settings.db 的持久化覆盖合并进运行中的 Settings 实例。
+        """校验并加载持久化配置，返回实际应用的键数。
 
-        优先级：Persistent Config > Environment > Code Default（P2-2 修复），
-        **但本地手工修改的 .env 不会被 settings.db 的旧值覆盖**（P4-1 修复）：
-        - 若 .env 中存在同 key 且 .env 文件修改时间晚于 settings.db 的
-          updated_at → 视为管理员在本地直接改了 .env，以 .env 新值为准，
-          并把新值同步回 settings.db（避免重启后旧 UI 值再次压掉 .env）。
-        - 其余情况维持原优先级（settings.db > .env > 代码默认）。
-        - 只应用 SCHEMA 内且类型/范围校验通过的键；非法值跳过并记日志，
-          不阻止 Bot 启动（无效持久化配置不把 Bot 带入危险状态）。
-        - 敏感项（secret）按用户保存时的原值应用；显示层仍走 _mask 脱敏。
-        返回成功应用的键数。
+        已提交但尚未同步 .env 的键以数据库为准，并重试文件同步。
+        其余键保留既有优先级：手工修改的较新 .env > 数据库 > 环境与默认值。
+        非法键和值跳过；敏感项应用原值，显示时脱敏。
         """
-        applied = 0
-        env_values: Dict[str, str] = {}
-        env_mtime = 0.0
-        if self.env_store is not None:
-            try:
-                env_values = self.env_store.read_values()
-                env_mtime = os.path.getmtime(self.env_store._path)
-            except OSError:
-                env_mtime = 0.0
-        for key, value in self.repository.list_configs():
-            if key not in self.SCHEMA:
-                logger.warning("config_persisted_unknown key=%s（跳过）", key)
-                continue
-            # .env 较新优先：本地手工修改的 .env 值覆盖 db 旧值（并同步 db）
-            if key in env_values and env_mtime > 0:
-                meta = self.repository.get_config_meta(key)
-                db_ts = meta[1] if meta else 0.0
-                if env_mtime > db_ts:
-                    value = env_values[key]
-                    try:
-                        self.repository.set_config(key, str(value))
-                    except Exception:  # noqa: BLE001 - 同步失败不影响启动
-                        pass
-            _cat, ctype, _secret, _hot, _desc = self.SCHEMA[key]
-            if self._validate(key, ctype, str(value)) is None:
-                logger.warning("config_persisted_invalid key=%s（跳过，使用 .env/默认值）", key)
-                continue
-            try:
-                setattr(self.config, key, self._coerce(ctype, str(value)))
-                applied += 1
-            except Exception as e:  # noqa: BLE001 - 一行可读，不刷栈（字段缺失/类型不符）
-                logger.warning("config_persisted_apply_failed key=%s err=%s: %s（已跳过，不影响启动）",
-                               key, type(e).__name__, str(e)[:120])
-        if applied:
-            logger.info(
-                "config_persisted_applied count=%d", applied,
-                extra={"event": "config_persisted_applied", "count": applied},
-            )
-        return applied
+        with self._write_lock:
+            return load_persisted(self)
+
     def register_user(self, username: str, password: str) -> Tuple[bool, str]:
         """注册 Web UI **第一个**管理员账号（持久化到 settings.db，优先级高于 .env）。
 
@@ -232,8 +190,6 @@ class ConfigService:
             try:
                 env_values = self.env_store.read_values()
                 if str(env_values.get("WEB_UI_PASSWORD", "") or "").strip():
-                    return True
-                if str(env_values.get("WEB_UI_USERNAME", "") or "").strip():
                     return True
             except OSError:
                 pass
@@ -336,9 +292,15 @@ class ConfigService:
     def message_analysis_update(self, values: Any) -> Dict[str, Any]:
         """批量修改群消息分析配置（实现在 message_analysis_service.py）。"""
         from src.services.message_analysis_service import MessageAnalysisService
-        return MessageAnalysisService(self).update(values)
+        with self._write_lock:
+            return MessageAnalysisService(self).update(values)
+
     def update(self, key: str, raw_value: str) -> Tuple[bool, str]:
         """更新单个配置（API 与旧版单键表单路径）。返回 (是否成功, 提示信息)。"""
+        with self._write_lock:
+            return self._update(key, raw_value)
+
+    def _update(self, key: str, raw_value: str) -> Tuple[bool, str]:
         if key not in self.SCHEMA:
             return False, "未知配置项"
         category, ctype, is_secret, hot, _ = self.SCHEMA[key]
@@ -355,22 +317,25 @@ class ConfigService:
         if pair_err:
             return False, pair_err
         try:
-            self._commit({key: value}, {key: ctype})
-        except OSError as e:
-            logger.exception("config_env_write_failed key=%s", key)
-            return False, f"写入 .env 失败：{e}"
+            warning = self._commit({key: value}, {key: ctype})
+        except (OSError, sqlite3.Error):
+            logger.error("config_db_write_failed key=%s", key)
+            return False, "保存配置失败"
         logger.info("config_updated key=%s hot=%s", key, hot, extra={"event": "config_updated"})
-        if hot:
-            return True, "已保存，立即生效"
-        return True, "已保存，需要重启生效"
+        message = "已保存，立即生效" if hot else "已保存，需要重启生效"
+        return True, f"{message}。{warning}" if warning else message
 
     def update_many(self, updates: Dict[str, str]) -> Tuple[bool, str]:
         """批量更新（无 JS 分组表单提交）。
 
         - 先整体校验：任一键非法 → 全部不写（.env 与 settings.db 都不动）
         - 敏感项留空 = 不修改（跳过，不报错）
-        - 全部合法 → 一次性写入 .env（原子）+ settings.db + 热更新
+        - 全部合法 → 事务提交 settings.db + 热更新 + 同步 .env
         """
+        with self._write_lock:
+            return self._update_many(updates)
+
+    def _update_many(self, updates: Dict[str, str]) -> Tuple[bool, str]:
         if not updates:
             return False, "没有提交任何配置"
         validated: Dict[str, str] = {}
@@ -402,28 +367,43 @@ class ConfigService:
         if pair_err:
             return False, "未保存：" + pair_err
         try:
-            self._commit(validated, ctypes)
-        except OSError as e:
-            logger.exception("config_env_write_failed keys=%s", sorted(validated))
-            return False, f"写入 .env 失败：{e}"
+            warning = self._commit(validated, ctypes)
+        except (OSError, sqlite3.Error):
+            logger.error("config_db_write_failed keys=%s", sorted(validated))
+            return False, "保存配置失败"
         hot_ok = all(self.SCHEMA[k][3] for k in validated)
         logger.info("config_updated_many keys=%s", sorted(validated), extra={"event": "config_updated"})
-        if hot_ok:
-            return True, f"已保存 {len(validated)} 项，全部立即生效"
-        return True, f"已保存 {len(validated)} 项，部分配置需重启生效"
+        state = "全部立即生效" if hot_ok else "部分配置需重启生效"
+        message = f"已保存 {len(validated)} 项，{state}"
+        return True, f"{message}。{warning}" if warning else message
 
-    def _commit(self, validated: Dict[str, str], ctypes: Dict[str, str]) -> None:
-        """持久化：.env（原子）→ settings.db → 热更新 Settings 实例。"""
-        if self.env_store is not None:
-            env_updates = {k: self._env_value(k, ctypes[k], v) for k, v in validated.items()}
-            self.env_store.update(env_updates)
-        for key, value in validated.items():
-            ctype = ctypes[key]
-            self.repository.set_config(key, value)
-            try:
-                setattr(self.config, key, self._coerce(ctype, value))
-            except Exception:  # noqa: BLE001
-                pass
+    def _commit(self, validated: Dict[str, str], ctypes: Dict[str, str]) -> str:
+        """Database commit is the save boundary; the file is a recoverable mirror."""
+        live = {key: self._coerce(ctypes[key], value) for key, value in validated.items()}
+        self.repository.set_configs(validated, sync_env=self.env_store is not None)
+        self._publish(live)
+        return self._sync_env()
+
+    def _publish(self, values: dict) -> None:
+        vars(self.config).update(values)
+        if isinstance(self.config, Settings):
+            self.config.model_fields_set.update(values)
+
+    def _sync_env(self) -> str:
+        store = self.env_store
+        if store is None:
+            return ""
+
+        def write_env(values: dict[str, str]) -> None:
+            store.update({key: self._env_value(key, self.SCHEMA[key][1], value)
+                          for key, value in values.items() if key in self.SCHEMA})
+
+        try:
+            self.repository.sync_pending_env_configs(write_env)
+        except (OSError, sqlite3.Error, UnicodeError) as exc:
+            logger.warning("config_env_sync_pending error=%s", type(exc).__name__)
+            return _ENV_PENDING_WARNING
+        return ""
 
     # ---------- 校验 / 类型 ----------
     # 枚举选项的显示/提交大小写（LOG_LEVEL 保持大写，loguru 对大小写敏感时也兼容）

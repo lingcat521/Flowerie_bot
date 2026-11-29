@@ -1,7 +1,11 @@
 # 配置说明
 
 > 优先级：**Web UI 持久化配置 > 环境变量（`.env`）> 代码默认值**。
-> Web UI 保存 = 写回项目根 `.env`（原子更新、保留注释与原有变量）+ 同步 `data/settings.db`，重启后仍优先生效。
+> Web UI 保存会先将整批配置事务提交到 `data/settings.db`，再更新运行配置，并原子同步项目根 `.env`，保留注释与原有变量。
+
+数据库保存失败时整批回滚，运行配置和 `.env` 保持保存前的值。数据库提交后若 `.env` 暂时无法写入，页面会提示“配置已保存到数据库，.env 待同步”。已提交的值立即供支持热更新的功能使用，文件同步会在下次保存或重启时重试。
+
+首次运行新版会自动创建 `app_config_env_pending` 表，用来记录待同步的配置键。恢复时从现有 `app_config` 表读取最新值，同步确认后清除待办记录。旧数据库可直接打开，现有配置数据保留。仍在等待同步的键以数据库中的已提交值为准；其他键继续支持手工修改较新的 `.env` 后重启生效。
 
 - **首次启动**（项目根无 `.env`）自动释放完整模板：`main.ensure_env_template()` → `src/services/env_template.py`，
   由 `src/services/config_schema.py:SCHEMA` 渲染（配置项带中文说明和分类，与 Web UI 配置页同源）；已有 `.env` 不覆盖。
@@ -140,7 +144,7 @@ TOXIC_GROUP_IDS=[123456789]
 | `WS_HOST` / `WS_PORT` | 反向 WS 监听地址/端口（NapCat 连入）；**重启** | `127.0.0.1` / `3001` |
 | `HTTP_API_BASE` | NapCat HTTP API；**重启** | `http://127.0.0.1:3000` |
 | `WS_TOKEN` | 反向 WS 鉴权 token（空=不鉴权，建议仅在绑 loopback 时留空）；**重启** | 空 |
-| `SEND_VIA_WS` | 发送通道：`auto`（WS 优先→HTTP 回退）/ `true`（仅 WS）/ `false`（仅 HTTP） | `auto` |
+| `SEND_VIA_WS` | 发送通道：`auto`（WS 优先，不可用回退 HTTP）/ `true`（仅 WS）/ `false`（仅 HTTP）。**WS 下行需要 reverse（`NAPCAT_WS_MODE=reverse`）或 forward 模式**；Milky 协议的 action 走自己的 HTTP，`true` 会回退并输出 warning | `auto` |
 | `NAPCAT_WS_MODE` | `reverse`（本机做 WS 服务端，原有行为）/ `forward`（连接 NapCat 正向 WS）；**重启** | `reverse` |
 | `NAPCAT_WS_URL` | `forward` 必填，`ws://` 或 `wss://`；**重启** | 空 |
 | `NAPCAT_ACCESS_TOKEN` | `forward` 鉴权 token（绝不写日志）；**重启** | 空 |

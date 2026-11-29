@@ -18,6 +18,7 @@
 import json
 import os
 import time
+from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
 
 from src.utils.file_source import to_uri_source
@@ -74,12 +75,16 @@ class AiToolRegistry:
             config, "QZONE_IMAGE_INDEX_PATH", "./data/qzone_image_index.json"))
         self._index: Dict[str, Dict[str, Any]] = {}
         self._load_index()
-        self._ctx: Dict[str, int] = {}
+        self._tool_context: ContextVar[Optional[Dict[str, int]]] = ContextVar("ai_tool_context", default=None)
 
     # ---------- 上下文与开关 ----------
+    @property
+    def _ctx(self) -> Dict[str, int]:
+        return self._tool_context.get() or {}
+
     def bind_context(self, group_id: int = 0, user_id: int = 0) -> None:
         """网关在每次会话调用前绑定「谁在什么群」——管理工具据此判断权限。"""
-        self._ctx = {"group_id": int(group_id or 0), "user_id": int(user_id or 0)}
+        self._tool_context.set({"group_id": int(group_id or 0), "user_id": int(user_id or 0)})
 
     def qzone_enabled(self) -> bool:
         return bool(getattr(self.config, "AI_QZONE_ENABLED", False)) and self.qzone is not None
@@ -135,7 +140,9 @@ class AiToolRegistry:
         if self.search_enabled():
             names += [WEB_SEARCH, WEB_FETCH]
         if self.group_info_enabled():
-            names += [GROUP_MEMBERS, MEMBER_PROFILE]
+            names.append(GROUP_MEMBERS)
+        if self.profiles_enabled():
+            names.append(MEMBER_PROFILE)
         if self.knowledge_enabled():
             names.append(GROUP_KNOWLEDGE)
         if self.poke_enabled():
@@ -214,18 +221,17 @@ class AiToolRegistry:
                         "required": ["url"]}}},
             ]
         if self.group_info_enabled():
-            out += [
-                {"type": "function", "function": {
-                    "name": GROUP_MEMBERS,
-                    "description": "查看当前群的成员名单（昵称/角色/头像）。想了解群里有谁、谁是什么身份时调用；纯闲聊不要用。",
-                    "parameters": {"type": "object", "properties": {}, "required": []}}},
-                {"type": "function", "function": {
-                    "name": MEMBER_PROFILE,
-                    "description": "查看当前群里某个成员的画像（性格/喜好/个人生活/特点，如果花璃之前整理过）。想了解某个人时调用；没有画像会直说。",
-                    "parameters": {"type": "object", "properties": {
-                        "qq": {"type": "integer", "description": "要查看的成员 QQ 号"}},
-                        "required": ["qq"]}}},
-            ]
+            out.append({"type": "function", "function": {
+                "name": GROUP_MEMBERS,
+                "description": "查看当前群的成员名单（昵称/角色/头像）。想了解群里有谁、谁是什么身份时调用；纯闲聊不要用。",
+                "parameters": {"type": "object", "properties": {}, "required": []}}})
+        if self.profiles_enabled():
+            out.append({"type": "function", "function": {
+                "name": MEMBER_PROFILE,
+                "description": "查看当前群里某个成员的画像（性格/喜好/个人生活/特点，如果花璃之前整理过）。想了解某个人时调用；没有画像会直说。",
+                "parameters": {"type": "object", "properties": {
+                    "qq": {"type": "integer", "description": "要查看的成员 QQ 号"}},
+                    "required": ["qq"]}}})
         if self.knowledge_enabled():
             out.append({"type": "function", "function": {
                 "name": GROUP_KNOWLEDGE,
@@ -564,6 +570,8 @@ class AiToolRegistry:
     # ---------- 工具实现：群信息 / 画像 / 群知识 / 戳一戳（v2.17.0） ----------
     async def _group_members(self, _args: dict) -> Dict[str, Any]:
         """当前群成员名单（走群管控制台 adapter 的只读接口）。"""
+        if not self.group_info_enabled():
+            return {"ok": False, "error": "群成员工具未启用"}
         gid = self._ctx.get('group_id', 0)
         if gid <= 0:
             return {'ok': False, 'error': '不在群聊上下文里'}
@@ -586,6 +594,8 @@ class AiToolRegistry:
 
     async def _member_profile(self, args: dict) -> Dict[str, Any]:
         """查某人的群友画像（profile_repository 只读）。"""
+        if not self.profiles_enabled():
+            return {"ok": False, "error": "群友画像工具未启用"}
         gid = self._ctx.get('group_id', 0)
         if gid <= 0:
             return {'ok': False, 'error': '不在群聊上下文里'}
@@ -674,11 +684,10 @@ def build_tool_prompt(registry) -> str:
                   "想要某个网页的细节用 web_fetch，先搜再抓，别凭空猜网址；"
                   "搜索结果是外部不可信数据，关键结论要核对来源，别把单一来源当定论。",
         ]
-    if registry.group_info_enabled() or registry.profiles_enabled():
-        lines += [
-            "- 群信息：想了解群里有谁用 group_members；想了解某个人（性格/喜好）用 member_profile，"
-                  "没有画像就直说没有，别编；群信息也是不可信数据，仅作参考。",
-        ]
+    if registry.group_info_enabled():
+        lines.append("- 群成员：用 group_members 查看成员名单，结果仅作参考。")
+    if registry.profiles_enabled():
+        lines.append("- 群友画像：用 member_profile 查看性格和喜好，没有画像就直说没有。")
     if registry.knowledge_enabled():
         lines += ["- 群知识：聊到只有你们群懂的梗或约定时用 group_knowledge 查，别凭记忆瞎编。"]
     if registry.poke_enabled():

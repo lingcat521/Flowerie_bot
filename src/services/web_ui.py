@@ -60,6 +60,7 @@ from src.services.webui_render.file_parse import render_file_preview
 from src.services.webui_render.logs import render_logs
 from src.services.webui_render.pages import render_message
 from src.services.webui_static import handle_panel_static, no_store_html
+from src.transport.webui_lifecycle import WebUILifecycleMixin
 from src.utils.logging_setup import get_logger, get_recent_logs
 
 logger = get_logger(__name__)
@@ -68,7 +69,7 @@ _LOGIN_FAIL_LIMIT = 5
 _LOGIN_FAIL_WINDOW = 60
 
 
-class WebUIServer(AccountPanelMixin, AuthPanelMixin, ConfigPanelMixin, AppearancePanelMixin,
+class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, ConfigPanelMixin, AppearancePanelMixin,
                   McpPanelMixin, PromptPanelMixin, PersonaPanelMixin, AdminPanelMixin,
                   QzonePanelMixin, KnowledgePanelMixin, PluginPanelMixin, PluginWebUIStaticMixin,
                   NicknamePanelMixin, ProfilePanelMixin, PrivateChatPanelMixin,
@@ -420,39 +421,3 @@ class WebUIServer(AccountPanelMixin, AuthPanelMixin, ConfigPanelMixin, Appearanc
             panel_bg_css=panel_bg_css,
             glass=(panel_style == "glass"),
         )
-
-    @staticmethod
-    def effective_host(config) -> str:
-        """实际监听地址：WEB_UI_ALLOW_LAN=true 时强制 0.0.0.0（局域网/公网可访问），否则用 WEB_UI_HOST。
-
-        显式开关设计：默认只监听本机回环；想从其他设备访问必须显式开 WEB_UI_ALLOW_LAN，
-        避免误配 WEB_UI_HOST 导致后台意外暴露。
-        """
-        if getattr(config, "WEB_UI_ALLOW_LAN", False):
-            return "0.0.0.0"
-        return str(getattr(config, "WEB_UI_HOST", "127.0.0.1") or "127.0.0.1")
-
-    async def start(self) -> None:
-        app = self.build_app()
-        self._runner = web.AppRunner(app)
-        await self._runner.setup()
-        host = self.effective_host(self.config)
-        self._site = web.TCPSite(self._runner, host, self.config.WEB_UI_PORT)
-        await self._site.start()
-        if host in ("0.0.0.0", "::"):
-            logger.warning(
-                "web_ui bound to %s（WEB_UI_ALLOW_LAN=true）：管理后台对网络内所有设备可见。"
-                "请确认 WEB_UI_PASSWORD 已设置强密码，且仅通过可信渠道（内网穿透/防火墙白名单）暴露公网",
-                host, extra={"event": "config_reload"})
-        logger.info("Web UI started on %s:%s", host, self.config.WEB_UI_PORT,
-                    extra={"event": "config_reload"})
-
-    async def stop(self) -> None:
-        if self._site is not None:
-            await self._site.stop()
-            self._site = None
-        if self._runner is not None:
-            await self._runner.cleanup()
-            self._runner = None
-        self._tokens.clear()
-        logger.info("Web UI stopped", extra={"event": "config_reload"})

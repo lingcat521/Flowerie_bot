@@ -267,7 +267,7 @@ class AiGateway:
             _registry = self.ai_tools
             if _registry is not None and _registry.enabled():
                 try:
-                    _registry.bind_context(_gid or 0, kwargs.get("user_id") or 0)
+                    _registry.bind_context(_gid or 0, user_id)
                 except Exception as e:  # noqa: BLE001 —— 绑定失败不阻断对话
                     logger.debug("ai_tools_bind_failed err=%s", e)
                 builtin_tools = _registry.schemas()

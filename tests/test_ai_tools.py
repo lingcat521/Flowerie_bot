@@ -451,6 +451,23 @@ def test_new_tools_schemas_listed(tmp_path):
     assert fn["poke"]["parameters"]["required"] == ["qq"]
 
 
+@pytest.mark.parametrize("group_info,profiles", [(True, False), (False, True)])
+async def test_group_members_and_profiles_have_independent_switches(tmp_path, group_info, profiles):
+    from src.services.ai_tools import build_tool_prompt
+
+    reg = _tool_registry(tmp_path)
+    reg.config.AI_GROUP_INFO_ENABLED = group_info
+    reg.config.AI_PROFILES_ENABLED = profiles
+    schemas = {item["function"]["name"] for item in reg.schemas()}
+    prompt = build_tool_prompt(reg)
+    for name, enabled in (("group_members", group_info), ("member_profile", profiles)):
+        assert (name in schemas) is enabled
+        assert (name in reg.tool_names()) is enabled
+        assert (name in prompt) is enabled
+        result = json.loads(await reg.call_tool(name, {"qq": 100}))
+        assert result["ok"] is enabled
+
+
 def test_new_tools_off_by_default(tmp_path):
     class Off(_ToolCfg):
         AI_GROUP_INFO_ENABLED = False
@@ -722,3 +739,36 @@ async def test_gateway_skips_tool_prompt_when_disabled(tmp_path):
     gw = AiGateway(Cfg(), ai, Budget(), persona_manager=lambda: None, ai_tools=lambda: reg)
     await gw.guarded_chat(200, 7, user_message="hi", context="")
     assert "可用工具" not in (ai.seen.get("custom_prompt") or "")
+
+
+async def test_gateway_tool_context_is_isolated_between_concurrent_chats(tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from src.core.ai_gateway import AiGateway
+
+    cfg = SimpleNamespace(AI_MEMORY_ENABLED=True, AI_MAX_RETRIES=0)
+    memory = Mock()
+    memory.get_user_notes.side_effect = lambda uid, gid: [f"{gid}:{uid}"]
+    reg, *_ = _registry(tmp_path, cfg=cfg)
+    reg.memory = memory
+    both_started = asyncio.Event()
+    started = 0
+
+    async def chat_once(user_message, tool_caller, **kwargs):
+        nonlocal started
+        started += 1
+        if started == 2:
+            both_started.set()
+        await both_started.wait()
+        result = json.loads(await tool_caller("memory_recall", {}))
+        assert result == {"ok": True, "notes": [user_message]}
+        return "好", None
+
+    gw = AiGateway(cfg, SimpleNamespace(chat_once=chat_once), SimpleNamespace(check=lambda *a, **kw: (True, "ok")),
+                   persona_manager=lambda: None, ai_tools=reg)
+    await asyncio.wait_for(asyncio.gather(
+        gw.guarded_chat(200, 7, user_message="200:7", context=""),
+        gw.guarded_chat(201, 8, user_message="201:8", context=""),
+    ), timeout=2)

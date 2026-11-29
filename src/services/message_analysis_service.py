@@ -91,9 +91,12 @@ class MessageAnalysisService:
                 return {"ok": False, "error": f"切换接口地址时，请同时更换或清除 {key}"}
 
         try:
-            self._commit(validated, ctypes)
+            warning = self._commit(validated, ctypes)
         except (OSError, sqlite3.Error):
             logger.error("message_analysis_config_write_failed keys=%s", sorted(validated))
             return {"ok": False, "code": "write_failed", "error": "保存群消息分析配置失败"}
         logger.info("message_analysis_config_updated keys=%s", sorted(validated))
-        return {"ok": True, "saved": sorted(validated)}
+        result = {"ok": True, "saved": sorted(validated)}
+        if warning:
+            result["warning"] = warning
+        return result

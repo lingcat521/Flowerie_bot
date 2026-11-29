@@ -108,4 +108,5 @@ def test_validate_config_requires_database_url_for_postgres():
 def test_composition_root_really_injects_the_repository():
     """静态护栏：组合根必须把 repository 传给 BlossomMemoryManager（防止将来又被摘掉）。"""
     source = (ROOT / "main.py").read_text(encoding="utf-8")
-    assert "BlossomMemoryManager(config, repository=_build_blossom_repository(config)" in source
+    assert "blossom_repo = _build_blossom_repository(config)" in source
+    assert "BlossomMemoryManager(config, repository=blossom_repo" in source

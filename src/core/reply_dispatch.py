@@ -12,7 +12,7 @@ import asyncio
 import random
 from typing import Optional
 
-from src.core.reply_plan import plan_from_config
+from src.core.reply_plan import first_text, plan_from_config
 from src.core.reply_sender import MultiReplyError, send_plan
 from src.core.reply_splitter import SplitSegments
 from src.utils.logging_setup import get_logger
@@ -25,6 +25,47 @@ _OVERFLOW_MAX_DELAY = 6.0
 
 class ReplyDispatchMixin:
     """Hosts must provide sender / config / policy_engine."""
+
+    async def _dispatch_group_reply(self, reply, group_id: int, *, summoned: bool) -> None:
+        """Dispatch an accepted group reply, including duplicate and sticker handling."""
+        # 查重/表情包/日志一律看首条
+        if self.policy_engine.is_duplicate_reply(group_id, first_text(reply)):
+            logger.debug("Duplicate reply, skip")
+            return
+
+        # 表情包：解析模型回复中的 [STICKER:filename] 标记并发送（多条时标记随首条）
+        sticker_path = None
+        if self.sticker_manager and self.sticker_manager.is_enabled():
+            sticker_path = self.sticker_manager.extract_sticker(first_text(reply))
+            if sticker_path:
+                if isinstance(reply, (list, tuple)):
+                    reply = [self.sticker_manager.strip_sticker_marker(m) for m in reply]
+                else:
+                    reply = self.sticker_manager.strip_sticker_marker(reply)
+        if sticker_path:
+            if not self.sticker_manager.can_send(group_id):
+                logger.debug("Sticker cooldown, skip image (text only)")
+                sticker_path = None
+            else:
+                self.sticker_manager.mark_sent(group_id)
+                # 多条回复与表情包同时命中：表情包配第一条，避免把 list 当消息发
+                reply_text = first_text(reply)
+                success = await self.sender.send_group_message_with_image(
+                    group_id, reply_text or None, sticker_path)
+                if success:
+                    self.policy_engine.record_bot_reply(group_id)
+                    self.policy_engine.add_context(group_id, 0, reply_text or "[表情包]", is_bot=True)
+                    self.policy_engine.add_recent_reply(group_id, reply_text or "[表情包]")
+                    logger.info("Sticker sent: %s", sticker_path, extra={"event": "sticker_selected"})
+                return
+
+        success = await self._send_reply(reply, group_id=group_id)
+        if success:
+            logger.info("reply_sent g=%s len=%d", group_id, len(first_text(reply)),
+                        extra={"event": "reply_sent"})
+            await self._maybe_attach_random_sticker(group_id, summoned=summoned)
+        else:
+            logger.error("Reply send failed")
 
     async def _send_reply(self, reply, *, group_id: Optional[int] = None,
                          user_id: Optional[int] = None,

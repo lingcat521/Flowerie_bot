@@ -1,5 +1,6 @@
 """图片下载：每跳校验重定向（SSRF 不因跳转失守；NT CDN 3xx 图片可下载）。"""
 import asyncio
+from types import SimpleNamespace
 
 import httpx
 
@@ -66,3 +67,19 @@ def test_no_redirect_plain_download():
     out = asyncio.run(svc._download_image("https://cdn.example.com/x.png", timeout=10))
     assert out == PNG
     asyncio.run(client.aclose())
+
+
+async def test_describe_local_image_opens_resolved_file_uri(tmp_path, monkeypatch):
+    path = tmp_path / "sticker.png"
+    path.write_bytes(PNG)
+    cfg = SimpleNamespace(MAX_IMAGE_DOWNLOAD_BYTES=len(PNG), VISION_MODEL="vision",
+                          VISION_API_URL="https://example.com/vision", VISION_API_KEY="key",
+                          VISION_TIMEOUT=5)
+    service = VisionService(cfg, lambda: None)
+
+    async def describe(data, model, url, key, timeout):
+        assert data == PNG
+        return "贴图"
+
+    monkeypatch.setattr(service, "_describe_image_bytes", describe)
+    assert await service.describe_image_file(path.as_uri()) == "贴图"

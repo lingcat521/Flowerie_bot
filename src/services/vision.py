@@ -285,8 +285,11 @@ class VisionService:
             if size <= 0 or size > cap:
                 logger.error("Sticker file size out of range: %s (%s bytes)", file_path, size)
                 return None
-            with open(file_path, "rb") as f:
-                data = f.read()
+            with open(fp, "rb") as f:
+                data = f.read(cap + 1)
+            if len(data) > cap:
+                logger.error("Sticker file exceeded size limit while reading: %s", file_path)
+                return None
             if not _looks_like_image(data):
                 logger.error("Sticker file is not an image: %s", file_path)
                 return None

@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections import deque
 from typing import TYPE_CHECKING, Dict, Optional
 
 if TYPE_CHECKING:  # 仅类型注解，避免 transport 反向依赖 core 业务
@@ -17,6 +18,7 @@ logger = get_logger(__name__)
 # Metrics
 _M_WS_EVENTS = registry.counter("ws_events_total", "WS/HTTP 收到的事件总数（按 post_type）", ["post_type"])
 _M_RECONNECT = registry.counter("websocket_reconnect_total", "WebSocket 服务重连次数")
+_MAX_QUEUED_EVENTS = 32
 
 
 class WebSocketServer:
@@ -55,6 +57,9 @@ class WebSocketServer:
             return await asyncio.wait_for(fut, timeout=timeout)
         finally:
             self._pending.pop(echo, None)
+            if fut.done() and not fut.cancelled():
+                # The connection may fail while send() is still in progress.
+                fut.exception()
 
     async def run(self):
         """启动 WebSocket 服务器（带自动重连与逐档递增退避）。"""
@@ -75,6 +80,7 @@ class WebSocketServer:
                 while self._running:
                     await asyncio.sleep(1)
             except asyncio.CancelledError:
+                self._draining = True
                 logger.info("WebSocket server task cancelled")
                 break
             except Exception as e:
@@ -103,6 +109,20 @@ class WebSocketServer:
                 logger.debug("关闭连接异常: %s", e)
             self.ws = None
             self.message_router.global_state.ws_connected = False
+        # 等待进行中的事件处理（如 AI 请求）完成；超过上限则取消（shutdown 优先级更高）
+        handler_task = self._handler_task
+        if handler_task is not None and handler_task is not asyncio.current_task():
+            try:
+                await asyncio.wait_for(asyncio.shield(handler_task), timeout=self._drain_timeout)
+                logger.debug("in-flight 事件处理已结束")
+            except asyncio.TimeoutError:
+                logger.warning("in-flight 事件处理超过 %ss，取消", self._drain_timeout)
+                handler_task.cancel()
+                try:
+                    await handler_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001 - 关闭路径
+                    pass
+            self._handler_task = None
         if self._server_task is not None and self._server_task is not asyncio.current_task():
             self._server_task.cancel()
             try:
@@ -111,19 +131,6 @@ class WebSocketServer:
                 pass
             except Exception as e:
                 logger.debug("关闭 server 任务异常: %s", e)
-        # 等待进行中的事件处理（如 AI 请求）完成；超过上限则取消（shutdown 优先级更高）
-        if self._handler_task is not None and self._handler_task is not asyncio.current_task():
-            try:
-                await asyncio.wait_for(asyncio.shield(self._handler_task), timeout=self._drain_timeout)
-                logger.debug("in-flight 事件处理已结束")
-            except asyncio.TimeoutError:
-                logger.warning("in-flight 事件处理超过 %ss，取消", self._drain_timeout)
-                self._handler_task.cancel()
-                try:
-                    await self._handler_task
-                except (asyncio.CancelledError, Exception):  # noqa: BLE001 - 关闭路径
-                    pass
-            self._handler_task = None
         await self._close_server()
         logger.info("WebSocket server 已优雅关闭", extra={"event": "ws_shutdown_finished"})
 
@@ -165,7 +172,7 @@ class WebSocketServer:
                 return
 
         # 单连接守卫：已有连接时拒绝新的 NapCat 连接，防止 self.ws 被覆盖
-        if self.ws is not None:
+        if self._draining or self.ws is not None:
             logger.warning("仅允许单连接，拒绝新的 NapCat 连接")
             try:
                 await ws.close(code=1008, reason="仅允许单连接")
@@ -176,12 +183,10 @@ class WebSocketServer:
         self.ws = ws
         self.message_router.global_state.ws_connected = True
         self._handler_task = asyncio.current_task()
+        events = deque()
+        worker = None
         try:
             async for message in ws:
-                # draining：shutdown 已开始，不再接收新事件（进行中的处理仍会跑完/被超时取消）
-                if self._draining:
-                    logger.info("draining：忽略新事件")
-                    break
                 logger.debug("WS raw: %s", message[:200])
                 try:
                     if isinstance(message, bytes):
@@ -191,38 +196,60 @@ class WebSocketServer:
                     else:
                         data = message
                     # API 响应（echo 匹配）：解掉等待中的 send_action 请求
-                    if isinstance(data, dict) and data.get("echo"):
+                    if not isinstance(data, dict):
+                        continue
+                    if data.get("echo"):
                         fut = self._pending.get(str(data["echo"]))
                         if fut is not None and not fut.done():
                             fut.set_result(data)
                         continue
-                    # 每条事件独立 trace_id：并发处理多条消息时互不污染
-                    with trace_context() as tid:
-                        logger.info(
-                            "ws_event post_type=%s type=%s",
-                            data.get("post_type"), data.get("message_type") or data.get("notice_type") or "-",
-                            extra={"event": "ws_event_received"},
-                        )
-                        _M_WS_EVENTS.inc({"post_type": str(data.get("post_type", "unknown"))})
-                        # 并发上限 + 单条超时：防止一条慢消息卡死整个群 / 突发消息打爆 API
-                        async with self.message_router.process_semaphore:
-                            await asyncio.wait_for(
-                                self.message_router.process_event(data),
-                                timeout=self.config.EVENT_PROCESS_TIMEOUT,
-                            )
-                        logger.debug("ws_event processed trace=%s", tid)
-                except asyncio.TimeoutError:
-                    logger.error("Event processing timeout (>=%ss), skipped: %s", self.config.EVENT_PROCESS_TIMEOUT, str(message)[:100])
-                except json.JSONDecodeError as e:
-                    logger.error("JSON decode error: %s", e)
-                except Exception as e:
-                    logger.exception("Event processing error: %s", e)
+                    if self._draining:
+                        continue
+                    if len(events) >= _MAX_QUEUED_EVENTS:
+                        logger.warning("WS event queue full, skipping event")
+                        continue
+                    # Keep processing events in arrival order while the reader handles action echoes.
+                    events.append(data)
+                    if worker is None or worker.done():
+                        worker = asyncio.create_task(self._process_events(events))
+                except (UnicodeError, json.JSONDecodeError) as e:
+                    logger.error("WS frame decode error: %s", e)
         except websockets.ConnectionClosed:
             logger.warning("OneBot WebSocket disconnected")
         finally:
-            # 只有当前连接自己断开才清状态（避免把新连接的状态误清）
-            if self.ws is ws:
-                self.ws = None
-                self.message_router.global_state.ws_connected = False
+            self.message_router.global_state.ws_connected = False
+            for future in self._pending.values():
+                if not future.done():
+                    future.set_exception(ConnectionError("WS 已断开"))
+            try:
+                if worker is not None:
+                    await asyncio.wait_for(worker, timeout=self._drain_timeout)
+            except asyncio.TimeoutError:
+                logger.warning("in-flight WS event processing timed out during disconnect")
+            finally:
+                if self.ws is ws:
+                    self.ws = None
                 if self._handler_task is asyncio.current_task():
                     self._handler_task = None
+
+    async def _process_events(self, events: deque) -> None:
+        while events and not self._draining:
+            data = events.popleft()
+            with trace_context() as tid:
+                try:
+                    logger.info(
+                        "ws_event post_type=%s type=%s",
+                        data.get("post_type"), data.get("message_type") or data.get("notice_type") or "-",
+                        extra={"event": "ws_event_received"},
+                    )
+                    _M_WS_EVENTS.inc({"post_type": str(data.get("post_type", "unknown"))})
+                    async with self.message_router.process_semaphore:
+                        await asyncio.wait_for(
+                            self.message_router.process_event(data),
+                            timeout=self.config.EVENT_PROCESS_TIMEOUT,
+                        )
+                    logger.debug("ws_event processed trace=%s", tid)
+                except asyncio.TimeoutError:
+                    logger.error("Event processing timeout (>=%ss), skipped", self.config.EVENT_PROCESS_TIMEOUT)
+                except Exception as e:
+                    logger.exception("Event processing error: %s", e)

@@ -119,6 +119,8 @@ TypeScript 和 Java 使用 lowerCamelCase，Go 使用首字母大写形式（如
 
 读取返回 `{ok, values, secrets_configured}`，密钥只返回各自是否已配置。修改成功返回 `{ok, saved}`，`saved` 为本次写入的键。只提交要修改的字段，任一字段校验失败会拒绝整批。成功保存后立即生效并持久化。
 
+批量写入使用 SQLite 事务。数据库失败返回 `ok:false, code:"write_failed"`，HTTP 状态为 500。数据库成功而 `.env` 同步失败时仍返回 `ok:true`，并附 `warning` 说明文件待同步，下次保存或重启时重试。五种 SDK 的返回对象同样包含该可选字段。
+
 插件须在 manifest 的 `permissions` 中声明 `manage_message_analysis` 并获得管理员批准。这项权限能改适用群和模型服务地址，只应授予受信任的插件。自行实现协议的插件使用反向 `engine` 操作 `message_analysis.get`（`args: {}`）和 `message_analysis.update`（`args: {"values": {...}}`）。
 
 | SDK | 查询 | 修改 |

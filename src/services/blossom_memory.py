@@ -10,6 +10,7 @@
 """
 import math
 import time
+from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 import httpx
@@ -285,8 +286,9 @@ class BlossomMemoryManager:
             logger.warning("blossom_memory_prune_fail group=%s err=%s", group_id, e)
 
     async def close(self) -> None:
-        if self.embedding is not None and hasattr(self.embedding, "close"):
-            await self.embedding.close()
-        if self.reranker is not None and hasattr(self.reranker, "close"):
-            await self.reranker.close()
-        self.repository.close()
+        async with AsyncExitStack() as resources:
+            resources.callback(self.repository.close)
+            if self.reranker is not None and hasattr(self.reranker, "close"):
+                resources.push_async_callback(self.reranker.close)
+            if self.embedding is not None and hasattr(self.embedding, "close"):
+                resources.push_async_callback(self.embedding.close)

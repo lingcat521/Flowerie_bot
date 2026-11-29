@@ -1,8 +1,10 @@
 """SEND_VIA_WS：sender 经 WebSocket 发送（echo 请求-响应匹配）。"""
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
+import websockets
 
 from src.services.sender import Sender
 from src.transport.ws_server import WebSocketServer
@@ -60,6 +62,33 @@ async def test_sender_uses_ws_when_enabled():
     ok = await sender.send_group_message(786368680, "测试消息")
     assert ok and calls[0][0] == "send_group_msg"
     assert calls[0][1] == {"group_id": 786368680, "message": "测试消息"}
+
+
+@pytest.mark.parametrize("mode", ["true", "auto"])
+async def test_reverse_ws_replies_to_events_after_late_binding(mode):
+    config = SimpleNamespace(SEND_VIA_WS=mode, EVENT_PROCESS_TIMEOUT=2)
+    replied = asyncio.get_running_loop().create_future()
+
+    async with Sender(config) as sender:
+        async def process_event(event):
+            replied.set_result(await sender.send_group_message(event["group_id"], "hello"))
+
+        router = SimpleNamespace(
+            global_state=SimpleNamespace(ws_connected=False),
+            process_semaphore=asyncio.Semaphore(1),
+            process_event=process_event,
+        )
+        server = WebSocketServer(config, router)
+        sender.bind_ws_sender(server.send_action)
+        async with websockets.serve(server._handler, "127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"post_type": "message", "group_id": 123}))
+                action = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                assert action["action"] == "send_group_msg"
+                assert action["params"] == {"group_id": 123, "message": "hello"}
+                await ws.send(json.dumps({"echo": action["echo"], "status": "ok", "retcode": 0}))
+                assert await asyncio.wait_for(replied, timeout=2)
 
 
 @pytest.mark.asyncio

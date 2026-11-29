@@ -31,8 +31,14 @@ class Sender:
 
     async def __aenter__(self):
         self.session = aiohttp.ClientSession()
+        self._channel = None
         self._ensure_channel()
         return self
+
+    def bind_ws_sender(self, ws_sender) -> None:
+        """Re-select the action channel after the reverse WS server is wired."""
+        self._ws_sender = ws_sender
+        self._channel = None
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self.session:

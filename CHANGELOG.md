@@ -4,6 +4,36 @@
 
 > 早期版本的日期为补记（以版本号顺序为准）。
 
+## [2.19.6] - 2026-11-29
+
+### 修复：6 处逻辑 bug（Astra 审计 + Sol 修复 + 人工补完）
+
+- **Bootstrap Lock 死锁**：`is_initialized` 把「用户名非空」也当已初始化，而 `WEB_UI_USERNAME`
+  有默认值 `admin`。结果是「判定已初始化 → 注册页关闭」与「密码为空 → 拒绝登录」同时成立，
+  用户既不能注册也不能登录。改为只认密码。
+- **SEND_VIA_WS 静默失效**：`_channel` 在 `__aenter__` 时已建成 HTTP，后续直接赋值 `_ws_sender`
+  不会重建通道，晚绑定完全无效。新增 `Sender.bind_ws_sender()` 并在其中重置 `_channel`。
+- **forward 模式不支持 WS 下行**：`NapCatForwardClient` 虽持有双向连接却没有 `send_action`，
+  `SEND_VIA_WS=true` 在 forward 下静默走 HTTP。本次为它实现 `send_action` + echo 匹配 +
+  `ws_ready()`，断线时立即让在途请求失败（而非等超时）。
+- **Milky 协议缺少能力告知**：Milky 的 action 走自己的 HTTP，WS 下行不适用。启动时若
+  `SEND_VIA_WS=true` 且协议不支持 WS，输出 warning 说明「已回退 HTTP」；`auto` 时只记 debug。
+- **MEMBER_PROFILE 用错开关**：画像工具被 `AI_GROUP_INFO_ENABLED` 控制，而非 `AI_PROFILES_ENABLED`。
+  拆成两个独立判断，并在工具实现内各加开关守卫（防止工具被缓存后绕过注册检查）。
+- **`_ctx` 是实例状态导致跨群串用**：`bind_context` 直接覆盖实例字典，并发对话时后一个群会把
+  前一个群的上下文冲掉——群管理工具可能因此在错误的群里执行操作。改为 `ContextVar`，
+  `_ctx` 降级为只读 property（十几处读取点零改动）。
+- **vision 相对路径解析后未使用**：`os.path.getsize(fp)` 用的是解析结果，`open(file_path)`
+  用的却是原始值，相对路径场景必抛 `FileNotFoundError`。改为 `open(fp)`，并把读取改为
+  `read(cap + 1)` 双保险（规避检查后文件变大的竞态）。
+- **HTTP action 的 GET 静默丢弃 body**：显式约束为「只有 POST/PUT 携带 content/json」，
+  其余方法的 body 参数不再被吞。
+
+### 新增测试
+
+- `test_ws_forward_action.py`：forward 的 echo 往返、action 响应不误判为事件、
+  断线抛错、断线时在途请求立即失败
+
 ## [2.19.5] - 2026-11-24
 
 ### 新增：模型探测（SDK 与 Web UI 双入口）
