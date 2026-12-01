@@ -1,0 +1,514 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1444" font-family="Noto Sans CJK SC, Segoe UI, sans-serif">
+<rect width="1920" height="1444" fill="#f5f7fa"/>
+<text x="60" y="52" fill="#0f172a" font-size="30" font-weight="700">Flowerie_bot 花璃 · 分层架构</text>
+<text x="60" y="80" fill="#475569" font-size="14">分层依赖图 · 实线=直接依赖（92 条）· 虚线=间接依赖（经中间模块可达，94 条）· 287 模块 / 893 条依赖中精选 49 个 · v2.9.1</text>
+<rect x="46" y="98" width="268" height="1260" rx="14" fill="#e11d74" opacity="0.10"/>
+<rect x="46" y="98" width="4" height="1260" rx="2" fill="#e11d74" opacity="0.9"/>
+<text x="62" y="122" fill="#e11d74" font-size="15" font-weight="600">入口 · 组合根</text>
+<text x="62" y="140" fill="#475569" font-size="11">1 个关键模块</text>
+<rect x="346" y="98" width="268" height="1260" rx="14" fill="#0284c7" opacity="0.10"/>
+<rect x="346" y="98" width="4" height="1260" rx="2" fill="#0284c7" opacity="0.9"/>
+<text x="362" y="122" fill="#0284c7" font-size="15" font-weight="600">适配器层 · 协议接入</text>
+<text x="362" y="140" fill="#475569" font-size="11">9 个关键模块</text>
+<rect x="646" y="98" width="268" height="1260" rx="14" fill="#7c3aed" opacity="0.10"/>
+<rect x="646" y="98" width="4" height="1260" rx="2" fill="#7c3aed" opacity="0.9"/>
+<text x="662" y="122" fill="#7c3aed" font-size="15" font-weight="600">核心层 · 网关/路由/回复</text>
+<text x="662" y="140" fill="#475569" font-size="11">14 个关键模块</text>
+<rect x="946" y="98" width="268" height="1260" rx="14" fill="#059669" opacity="0.10"/>
+<rect x="946" y="98" width="4" height="1260" rx="2" fill="#059669" opacity="0.9"/>
+<text x="962" y="122" fill="#059669" font-size="15" font-weight="600">服务层 · 业务能力</text>
+<text x="962" y="140" fill="#475569" font-size="11">16 个关键模块</text>
+<rect x="1246" y="98" width="268" height="1260" rx="14" fill="#d97706" opacity="0.10"/>
+<rect x="1246" y="98" width="4" height="1260" rx="2" fill="#d97706" opacity="0.9"/>
+<text x="1262" y="122" fill="#d97706" font-size="15" font-weight="600">仓储层 · 持久化</text>
+<text x="1262" y="140" fill="#475569" font-size="11">3 个关键模块</text>
+<rect x="1546" y="98" width="268" height="1260" rx="14" fill="#64748b" opacity="0.10"/>
+<rect x="1546" y="98" width="4" height="1260" rx="2" fill="#64748b" opacity="0.9"/>
+<text x="1562" y="122" fill="#64748b" font-size="15" font-weight="600">插件/SDK/传输</text>
+<text x="1562" y="140" fill="#475569" font-size="11">6 个关键模块</text>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+<path d="M 590 796 C 473.000000 796, 473.000000 500, 356 500" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 590 796 C 473.000000 796, 473.000000 426, 356 426" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 907 C 1073.000000 907, 1073.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 623.000000 315, 623.000000 574, 356 574" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 623.000000 315, 623.000000 796, 356 796" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 623.000000 315, 623.000000 500, 356 500" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 623.000000 315, 623.000000 426, 356 426" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 833, 656 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 611, 656 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 759, 656 759" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 1223.000000 315, 1223.000000 833, 1556 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 1223.000000 315, 1223.000000 611, 1556 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 1073.000000 315, 1073.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 1129, 956 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 685, 956 685" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 537, 956 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 981, 956 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 1203, 956 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 890 389 C 1073.000000 389, 1073.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 574, 356 574" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 796, 356 796" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 500, 356 500" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 870, 356 870" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 426, 356 426" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 L 356 722" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 833, 656 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 685, 656 685" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 907, 656 907" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 611, 656 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 1055, 656 1055" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 463, 656 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 241, 656 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 759, 656 759" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 981, 656 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 1203, 656 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 923.000000 722, 923.000000 833, 1556 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 923.000000 722, 923.000000 611, 1556 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 773.000000 722, 773.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 1129, 956 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 537, 956 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 981, 956 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 1203, 956 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 907 C 1223.000000 907, 1223.000000 241, 656 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 907 C 1223.000000 907, 1223.000000 759, 656 759" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1223.000000 315, 1223.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1073.000000 315, 1073.000000 463, 956 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 923.000000 833, 923.000000 1129, 656 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1223.000000 833, 1223.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 1129, 956 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 537, 956 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 241, 956 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 463, 956 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 981, 956 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 1203, 956 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 907 C 1223.000000 907, 1223.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1223.000000 1055, 1223.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 1129, 956 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 241, 956 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 463, 956 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 981, 956 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 1203, 956 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 1203 C 923.000000 1203, 923.000000 1129, 656 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1190 389 C 1073.000000 389, 1073.000000 685, 956 685" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1073.000000 685, 1073.000000 574, 356 574" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1073.000000 685, 1073.000000 796, 356 796" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1073.000000 685, 1073.000000 500, 356 500" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1073.000000 685, 1073.000000 426, 356 426" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 833, 656 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 L 656 685" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 537, 656 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 907, 656 907" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 611, 656 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 1055, 656 1055" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 389, 656 389" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 463, 656 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 241, 656 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 759, 656 759" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 981, 656 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 1203, 656 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1673.000000 685, 1673.000000 537, 1556 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1673.000000 685, 1673.000000 833, 1556 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1673.000000 685, 1673.000000 611, 1556 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1523.000000 685, 1523.000000 648, 1256 648" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 315, 956 315" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 1129, 956 1129" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 L 956 685" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 537, 956 537" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 833, 956 833" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 241, 956 241" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 463, 956 463" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 981, 956 981" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 611, 956 611" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 1055, 956 1055" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1373.000000 685, 1373.000000 1203, 956 1203" fill="none" stroke="#b6c2d1" stroke-width="1.1" opacity="0.75" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<path d="M 590 574 C 473.000000 574, 473.000000 796, 356 796" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 574 C 473.000000 574, 473.000000 500, 356 500" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 574 C 473.000000 574, 473.000000 426, 356 426" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 1018 C 473.000000 1018, 473.000000 500, 356 500" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 1018 C 473.000000 1018, 473.000000 648, 356 648" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 1018 C 473.000000 1018, 473.000000 426, 356 426" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 796 C 473.000000 796, 473.000000 574, 356 574" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 500 C 473.000000 500, 473.000000 426, 356 426" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 648 C 473.000000 648, 473.000000 426, 356 426" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 944 C 473.000000 944, 473.000000 870, 356 870" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 590 944 C 473.000000 944, 473.000000 722, 356 722" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 833 C 773.000000 833, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 833 C 773.000000 833, 773.000000 1203, 656 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 685 C 773.000000 685, 773.000000 241, 656 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 537 C 773.000000 537, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 537 C 773.000000 537, 773.000000 1203, 656 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 537 C 923.000000 537, 923.000000 611, 956 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 907 C 773.000000 907, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 907 C 923.000000 907, 923.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 907 C 923.000000 907, 923.000000 611, 956 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 611 C 773.000000 611, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 611 C 773.000000 611, 773.000000 1203, 656 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 685, 656 685" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 537, 656 537" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 907, 656 907" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 1055, 656 1055" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 389, 656 389" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 463, 656 463" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 241, 656 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 981, 656 981" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 773.000000 315, 773.000000 1203, 656 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 1223.000000 315, 1223.000000 537, 1556 537" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 L 956 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 833, 956 833" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 463, 956 463" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 611, 956 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 315 C 923.000000 315, 923.000000 1055, 956 1055" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 389 C 773.000000 389, 773.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 389 C 773.000000 389, 773.000000 833, 656 833" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 389 C 773.000000 389, 773.000000 611, 656 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 389 C 773.000000 389, 773.000000 1203, 656 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 389 C 923.000000 389, 923.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 463 C 773.000000 463, 773.000000 241, 656 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 463 C 773.000000 463, 773.000000 759, 656 759" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 890 759 C 773.000000 759, 773.000000 241, 656 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 323.000000 722, 323.000000 944, 356 944" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 537, 656 537" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 315, 656 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 473.000000 722, 473.000000 389, 656 389" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 923.000000 722, 923.000000 537, 1556 537" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 L 1256 722" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 773.000000 722, 773.000000 796, 1256 796" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 315, 956 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 685, 956 685" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 167, 956 167" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 759, 956 759" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 833, 956 833" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 463, 956 463" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 907, 956 907" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 611, 956 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 1055, 956 1055" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 623.000000 722, 623.000000 389, 956 389" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 923.000000 722, 923.000000 759, 1556 759" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 290 722 C 923.000000 722, 923.000000 685, 1556 685" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1223.000000 537, 1223.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1223.000000 537, 1223.000000 241, 656 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1223.000000 537, 1223.000000 759, 656 759" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1673.000000 537, 1673.000000 833, 1556 833" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1673.000000 537, 1673.000000 611, 1556 611" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 537 C 1373.000000 537, 1373.000000 685, 956 685" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 923.000000 315, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1073.000000 315, 1073.000000 1129, 956 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1073.000000 315, 1073.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1073.000000 315, 1073.000000 981, 956 981" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 315 C 1073.000000 315, 1073.000000 1203, 956 1203" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 167 C 923.000000 167, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 759 C 923.000000 759, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 833 C 1073.000000 833, 1073.000000 315, 956 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 241 C 1223.000000 241, 1223.000000 648, 1256 648" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 907 C 1073.000000 907, 1073.000000 241, 956 241" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 981 C 1073.000000 981, 1073.000000 463, 956 463" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 611 C 923.000000 611, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 923.000000 1055, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 1055 C 1073.000000 1055, 1073.000000 315, 956 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 389 C 923.000000 389, 923.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1190 389 C 1073.000000 389, 1073.000000 167, 956 167" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 1129, 656 1129" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<path d="M 1790 685 C 1223.000000 685, 1223.000000 315, 656 315" fill="none" stroke="#7d93ad" stroke-width="1.7" opacity="0.75" marker-end="url(#arr)"/>
+<g class="node">
+<rect x="60" y="693" width="230" height="58" rx="9" fill="#ffffff" stroke="#e11d74" stroke-opacity="0.55"/>
+<rect x="60" y="693" width="3.5" height="58" rx="1.75" fill="#e11d74"/>
+<text x="74" y="715" fill="#0f172a" font-size="13.5" font-weight="600">main.py</text>
+<text x="74" y="733" fill="#475569" font-size="11">组合根：装配与生命周期</text>
+</g>
+<g class="node">
+<rect x="360" y="397" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="397" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="419" fill="#0f172a" font-size="13.5" font-weight="600">onebot_parser</text>
+<text x="374" y="437" fill="#475569" font-size="11">OneBot11 协议解析</text>
+</g>
+<g class="node">
+<rect x="360" y="471" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="471" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="493" fill="#0f172a" font-size="13.5" font-weight="600">milky_parser</text>
+<text x="374" y="511" fill="#475569" font-size="11">Milky 协议解析</text>
+</g>
+<g class="node">
+<rect x="360" y="545" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="545" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="567" fill="#0f172a" font-size="13.5" font-weight="600">container</text>
+<text x="374" y="585" fill="#475569" font-size="11">适配器容器/热切换</text>
+</g>
+<g class="node">
+<rect x="360" y="619" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="619" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="641" fill="#0f172a" font-size="13.5" font-weight="600">onebot12_parser</text>
+<text x="374" y="659" fill="#475569" font-size="11">OneBot12 协议解析</text>
+</g>
+<g class="node">
+<rect x="360" y="693" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="693" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="715" fill="#0f172a" font-size="13.5" font-weight="600">onebot_serializer</text>
+<text x="374" y="733" fill="#475569" font-size="11">OneBot11 消息序列化</text>
+</g>
+<g class="node">
+<rect x="360" y="767" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="767" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="789" fill="#0f172a" font-size="13.5" font-weight="600">instance</text>
+<text x="374" y="807" fill="#475569" font-size="11">适配器实例管理</text>
+</g>
+<g class="node">
+<rect x="360" y="841" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="841" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="863" fill="#0f172a" font-size="13.5" font-weight="600">milky_serializer</text>
+<text x="374" y="881" fill="#475569" font-size="11">Milky 消息序列化</text>
+</g>
+<g class="node">
+<rect x="360" y="915" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="915" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="937" fill="#0f172a" font-size="13.5" font-weight="600">outgoing</text>
+<text x="374" y="955" fill="#475569" font-size="11">发送报文构造</text>
+</g>
+<g class="node">
+<rect x="360" y="989" width="230" height="58" rx="9" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.55"/>
+<rect x="360" y="989" width="3.5" height="58" rx="1.75" fill="#0284c7"/>
+<text x="374" y="1011" fill="#0f172a" font-size="13.5" font-weight="600">contract</text>
+<text x="374" y="1029" fill="#475569" font-size="11">适配器统一契约</text>
+</g>
+<g class="node">
+<rect x="660" y="212" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="212" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="234" fill="#0f172a" font-size="13.5" font-weight="600">reply_plan</text>
+<text x="674" y="252" fill="#475569" font-size="11">回复计划</text>
+</g>
+<g class="node">
+<rect x="660" y="286" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="286" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="308" fill="#0f172a" font-size="13.5" font-weight="600">message_router</text>
+<text x="674" y="326" fill="#475569" font-size="11">消息路由</text>
+</g>
+<g class="node">
+<rect x="660" y="360" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="360" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="382" fill="#0f172a" font-size="13.5" font-weight="600">policy_engine</text>
+<text x="674" y="400" fill="#475569" font-size="11">策略引擎</text>
+</g>
+<g class="node">
+<rect x="660" y="434" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="434" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="456" fill="#0f172a" font-size="13.5" font-weight="600">reply_dispatch</text>
+<text x="674" y="474" fill="#475569" font-size="11">回复分发</text>
+</g>
+<g class="node">
+<rect x="660" y="508" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="508" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="530" fill="#0f172a" font-size="13.5" font-weight="600">budget_manager</text>
+<text x="674" y="548" fill="#475569" font-size="11">共享 AI 预算</text>
+</g>
+<g class="node">
+<rect x="660" y="582" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="582" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="604" fill="#0f172a" font-size="13.5" font-weight="600">context_manager</text>
+<text x="674" y="622" fill="#475569" font-size="11">上下文管理</text>
+</g>
+<g class="node">
+<rect x="660" y="656" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="656" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="678" fill="#0f172a" font-size="13.5" font-weight="600">ai_gateway</text>
+<text x="674" y="696" fill="#475569" font-size="11">AI 网关：重试/限流/画像注入</text>
+</g>
+<g class="node">
+<rect x="660" y="730" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="730" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="752" fill="#0f172a" font-size="13.5" font-weight="600">reply_sender</text>
+<text x="674" y="770" fill="#475569" font-size="11">回复发送</text>
+</g>
+<g class="node">
+<rect x="660" y="804" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="804" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="826" fill="#0f172a" font-size="13.5" font-weight="600">active_chat_manager</text>
+<text x="674" y="844" fill="#475569" font-size="11">活跃会话管理</text>
+</g>
+<g class="node">
+<rect x="660" y="878" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="878" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="900" fill="#0f172a" font-size="13.5" font-weight="600">command_handler</text>
+<text x="674" y="918" fill="#475569" font-size="11">命令处理</text>
+</g>
+<g class="node">
+<rect x="660" y="952" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="952" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="974" fill="#0f172a" font-size="13.5" font-weight="600">stream_reply</text>
+<text x="674" y="992" fill="#475569" font-size="11">流式回复</text>
+</g>
+<g class="node">
+<rect x="660" y="1026" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="1026" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="1048" fill="#0f172a" font-size="13.5" font-weight="600">memory_hook</text>
+<text x="674" y="1066" fill="#475569" font-size="11">记忆钩子</text>
+</g>
+<g class="node">
+<rect x="660" y="1100" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="1100" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="1122" fill="#0f172a" font-size="13.5" font-weight="600">config.py</text>
+<text x="674" y="1140" fill="#475569" font-size="11">配置模型/环境变量</text>
+</g>
+<g class="node">
+<rect x="660" y="1174" width="230" height="58" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="660" y="1174" width="3.5" height="58" rx="1.75" fill="#7c3aed"/>
+<text x="674" y="1196" fill="#0f172a" font-size="13.5" font-weight="600">models.py</text>
+<text x="674" y="1214" fill="#475569" font-size="11">数据模型</text>
+</g>
+<g class="node">
+<rect x="960" y="138" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="138" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="160" fill="#0f172a" font-size="13.5" font-weight="600">config_service</text>
+<text x="974" y="178" fill="#475569" font-size="11">配置中心</text>
+</g>
+<g class="node">
+<rect x="960" y="212" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="212" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="234" fill="#0f172a" font-size="13.5" font-weight="600">memory_manager</text>
+<text x="974" y="252" fill="#475569" font-size="11">用户记忆（实时权威）</text>
+</g>
+<g class="node">
+<rect x="960" y="286" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="286" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="308" fill="#0f172a" font-size="13.5" font-weight="600">ai_client</text>
+<text x="974" y="326" fill="#475569" font-size="11">AI 客户端</text>
+</g>
+<g class="node">
+<rect x="960" y="360" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="360" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="382" fill="#0f172a" font-size="13.5" font-weight="600">web_ui</text>
+<text x="974" y="400" fill="#475569" font-size="11">WebUI 管理面板</text>
+</g>
+<g class="node">
+<rect x="960" y="434" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="434" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="456" fill="#0f172a" font-size="13.5" font-weight="600">persona_manager</text>
+<text x="974" y="474" fill="#475569" font-size="11">人格管理</text>
+</g>
+<g class="node">
+<rect x="960" y="508" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="508" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="530" fill="#0f172a" font-size="13.5" font-weight="600">mcp_client</text>
+<text x="974" y="548" fill="#475569" font-size="11">MCP 工具客户端</text>
+</g>
+<g class="node">
+<rect x="960" y="582" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="582" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="604" fill="#0f172a" font-size="13.5" font-weight="600">sender</text>
+<text x="974" y="622" fill="#475569" font-size="11">消息发送/撤回</text>
+</g>
+<g class="node">
+<rect x="960" y="656" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="656" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="678" fill="#0f172a" font-size="13.5" font-weight="600">blossom_memory</text>
+<text x="974" y="696" fill="#475569" font-size="11">语义向量记忆</text>
+</g>
+<g class="node">
+<rect x="960" y="730" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="730" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="752" fill="#0f172a" font-size="13.5" font-weight="600">daily_digest</text>
+<text x="974" y="770" fill="#475569" font-size="11">群摘要（v2.8.0）</text>
+</g>
+<g class="node">
+<rect x="960" y="804" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="804" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="826" fill="#0f172a" font-size="13.5" font-weight="600">meme_summary</text>
+<text x="974" y="844" fill="#475569" font-size="11">梗摘要</text>
+</g>
+<g class="node">
+<rect x="960" y="878" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="878" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="900" fill="#0f172a" font-size="13.5" font-weight="600">profile_manager</text>
+<text x="974" y="918" fill="#475569" font-size="11">群友画像（v2.9.0）</text>
+</g>
+<g class="node">
+<rect x="960" y="952" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="952" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="974" fill="#0f172a" font-size="13.5" font-weight="600">prompt_builder</text>
+<text x="974" y="992" fill="#475569" font-size="11">提示词构建</text>
+</g>
+<g class="node">
+<rect x="960" y="1026" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="1026" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="1048" fill="#0f172a" font-size="13.5" font-weight="600">sticker_manager</text>
+<text x="974" y="1066" fill="#475569" font-size="11">表情包管理</text>
+</g>
+<g class="node">
+<rect x="960" y="1100" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="1100" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="1122" fill="#0f172a" font-size="13.5" font-weight="600">ai_streaming</text>
+<text x="974" y="1140" fill="#475569" font-size="11">流式响应</text>
+</g>
+<g class="node">
+<rect x="960" y="1174" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="1174" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="1196" fill="#0f172a" font-size="13.5" font-weight="600">vision</text>
+<text x="974" y="1214" fill="#475569" font-size="11">视觉理解</text>
+</g>
+<g class="node">
+<rect x="960" y="1248" width="230" height="58" rx="9" fill="#ffffff" stroke="#059669" stroke-opacity="0.55"/>
+<rect x="960" y="1248" width="3.5" height="58" rx="1.75" fill="#059669"/>
+<text x="974" y="1270" fill="#0f172a" font-size="13.5" font-weight="600">privacy_archive</text>
+<text x="974" y="1288" fill="#475569" font-size="11">隐私存档</text>
+</g>
+<g class="node">
+<rect x="1260" y="619" width="230" height="58" rx="9" fill="#ffffff" stroke="#d97706" stroke-opacity="0.55"/>
+<rect x="1260" y="619" width="3.5" height="58" rx="1.75" fill="#d97706"/>
+<text x="1274" y="641" fill="#0f172a" font-size="13.5" font-weight="600">sqlite_repository</text>
+<text x="1274" y="659" fill="#475569" font-size="11">SQLite 仓储基类</text>
+</g>
+<g class="node">
+<rect x="1260" y="693" width="230" height="58" rx="9" fill="#ffffff" stroke="#d97706" stroke-opacity="0.55"/>
+<rect x="1260" y="693" width="3.5" height="58" rx="1.75" fill="#d97706"/>
+<text x="1274" y="715" fill="#0f172a" font-size="13.5" font-weight="600">postgres_blossom_repository</text>
+<text x="1274" y="733" fill="#475569" font-size="11">Blossom 向量仓储</text>
+</g>
+<g class="node">
+<rect x="1260" y="767" width="230" height="58" rx="9" fill="#ffffff" stroke="#d97706" stroke-opacity="0.55"/>
+<rect x="1260" y="767" width="3.5" height="58" rx="1.75" fill="#d97706"/>
+<text x="1274" y="789" fill="#0f172a" font-size="13.5" font-weight="600">postgres_memory_repository</text>
+<text x="1274" y="807" fill="#475569" font-size="11">记忆仓储</text>
+</g>
+<g class="node">
+<rect x="1560" y="508" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="508" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="530" fill="#0f172a" font-size="13.5" font-weight="600">plugins.manager</text>
+<text x="1574" y="548" fill="#475569" font-size="11">插件管理器</text>
+</g>
+<g class="node">
+<rect x="1560" y="582" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="582" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="604" fill="#0f172a" font-size="13.5" font-weight="600">plugins.runtime</text>
+<text x="1574" y="622" fill="#475569" font-size="11">插件运行时</text>
+</g>
+<g class="node">
+<rect x="1560" y="656" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="656" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="678" fill="#0f172a" font-size="13.5" font-weight="600">ws_server</text>
+<text x="1574" y="696" fill="#475569" font-size="11">WebSocket 服务</text>
+</g>
+<g class="node">
+<rect x="1560" y="730" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="730" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="752" fill="#0f172a" font-size="13.5" font-weight="600">ws_forward_client</text>
+<text x="1574" y="770" fill="#475569" font-size="11">WebSocket 转发客户端</text>
+</g>
+<g class="node">
+<rect x="1560" y="804" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="804" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="826" fill="#0f172a" font-size="13.5" font-weight="600">plugins.router</text>
+<text x="1574" y="844" fill="#475569" font-size="11">插件路由</text>
+</g>
+<g class="node">
+<rect x="1560" y="878" width="230" height="58" rx="9" fill="#ffffff" stroke="#64748b" stroke-opacity="0.55"/>
+<rect x="1560" y="878" width="3.5" height="58" rx="1.75" fill="#64748b"/>
+<text x="1574" y="900" fill="#0f172a" font-size="13.5" font-weight="600">sdk</text>
+<text x="1574" y="918" fill="#475569" font-size="11">第三方插件 SDK</text>
+</g>
+<text x="60" y="1398" fill="#475569" font-size="12">图例：</text>
+<line x1="118" y1="1394" x2="160" y2="1394" stroke="#7d93ad" stroke-width="1.7" marker-end="url(#arr)"/><text x="166" y="1398" fill="#475569" font-size="12">直接依赖</text>
+<line x1="250" y1="1394" x2="292" y2="1394" stroke="#b6c2d1" stroke-width="1.1" stroke-dasharray="5 4"/><text x="298" y="1398" fill="#475569" font-size="12">间接依赖（经中间模块）</text>
+<text x="480" y="1398" fill="#475569" font-size="12">· 中文为模块角色（v2.9.1 审计）</text>
+</svg>

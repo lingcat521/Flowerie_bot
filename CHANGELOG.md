@@ -4,6 +4,41 @@
 
 > 早期版本的日期为补记（以版本号顺序为准）。
 
+## [2.19.7] - 2026-12-02
+
+### 测试提速：全量从 10 分钟到 4 分 49 秒
+
+- **Rust/Java 示例插件加编译产物缓存**：`run.sh` 原来每次 `mktemp -d` + 全量 `rustc -O`（约 13-17s）
+  或 `javac`（约 2-4s）。测试里每个语言用例都会启动一次入口脚本，20 个 rust 用例就是 5 分钟。
+  改为固定构建目录 + 比对源文件 mtime，命中即直接 exec；并发编译用临时名 + mv 原子替换。
+  构建目录默认落 `$TMPDIR/flowerie-{rust,java}-build`——不能放仓库，`/storage/emulated` 是 noexec。
+  **实测：rust 单例 15s -> 0s，15 个 rust 用例 225s -> 1.12s。**
+- **接入 pytest-xdist**：`requirements-dev.txt` 登记 `pytest-xdist>=3.6`，
+  `pytest -n 4 --ignore=tests/e2e` 全量 289s（2697 passed）。
+  已知限制：`tests/test_plugin_runtime.py` 的崩溃/超时用例在并行下 CPU 争抢会让超时判定不准，
+  需单独串行跑（13s）；Android 可用内存 < 3GB 时会整机被系统 kill（不是测试失败）。
+
+### 拆分 _run_action：312 行 -> 136 行
+
+`PluginManager._run_action` 是插件 API v1 的唯一副作用出口，原先 40 个 action 分支内联在 312 行里。
+按已有边界（comm / permission / storage / ai / memory）抽出 5 个 mixin 模块：
+
+- `src/plugins/action_comm.py`（83 行）：send_message / send_many / delete_message /
+  get_message / get_group_history / get_context
+- `src/plugins/action_group.py`（98 行）：群/成员查询、group_ban/kick/admin、
+  is_group_admin/owner、handle_friend/group_request
+- `src/plugins/action_storage.py`（67 行）：kv_get/set/delete/list、file_read/write
+- `src/plugins/action_ai_memory.py`（72 行）：ai_chat、mem_update/clear、get/write_memory
+- `matcher_register` 抽成 `_act_matcher_register` 方法
+
+行为逐字保留：参数校验、错误文案、发送记录窗口（200 条）、记忆安全校验全部未改。
+`manager.py` 2462 -> 2310 行，`_run_action` 312 -> 136 行（纯分派 + 少量工具动作）。
+
+### 修复
+
+- `manager.py` 拆分后 `validate_memory_content` 变成未使用导入（Ruff F401），移至 action_ai_memory。
+
+- 文档：`development.md` 补并行命令与已知限制；`requirements-dev.txt` 登记 pytest-xdist。
 ## [2.19.6] - 2026-11-29
 
 ### 修复：6 处逻辑 bug（Astra 审计 + Sol 修复 + 人工补完）

@@ -28,8 +28,11 @@ import httpx
 
 from src.config import build_legacy_mcp_auth, parse_mcp_servers
 from src.core.reply_splitter import fragment_split
-from src.core.sanitizer import validate_memory_content
 from src.plugins import comm
+from src.plugins.action_ai_memory import AiMemoryActionsMixin
+from src.plugins.action_comm import SendActionsMixin
+from src.plugins.action_group import GroupAdminActionsMixin
+from src.plugins.action_storage import StorageActionsMixin
 from src.plugins.http_action import plugin_http_request, redact_url
 from src.plugins.installer import PluginInstaller, PluginInstallError
 from src.plugins.manifest import PluginManifest, PluginManifestError
@@ -91,7 +94,8 @@ _ENGINE_OPERATOR_PERMISSIONS = {
 }
 
 
-class PluginManager:
+class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixin,
+                    AiMemoryActionsMixin):
     """受控插件运行时管理器。"""
 
     def __init__(self, config, repository: SettingsRepository,
@@ -1943,154 +1947,41 @@ class PluginManager:
                         extra={"event": "plugin_log"})
             return {"ok": True}
         if action_type in ("send_message", "send_private_message", "send_reply"):
-            # 消息发送三者共用：message 支持 str（含 [CQ:...]）或 OneBot 段数组 list
-            group_id = payload.get("group_id")
-            user_id = payload.get("user_id")
-            message = payload.get("message")
-            reply_id = payload.get("reply_id")
-            if action_type == "send_private_message":
-                target, target_id = "private", user_id
-            else:
-                target, target_id = "group", group_id
-            if not target_id or not message:
-                return {"ok": False, "error": f"{action_type} 需要目标与 message"}
-            if self.sender is None:
-                return {"ok": False, "error": "sender 未注入（不可用）"}
-            result = await self.sender.send_msg_raw(target, int(target_id), message, reply_id=reply_id)
-            if isinstance(message, str):
-                result.setdefault("raw_text", str(message)[:2000])
-            if result.get("ok") and result.get("message_id"):
-                self._sent_message_ids.append(int(result["message_id"]))
-                if len(self._sent_message_ids) > 200:  # 只保留最近 200 条（撤回窗口）
-                    self._sent_message_ids = self._sent_message_ids[-200:]
-            return {"ok": bool(result.get("ok")), "target": target, "target_id": int(target_id),
-                    "message_id": result.get("message_id"),
-                    "raw_text": result.get("raw_text", str(message)[:2000] if isinstance(message, str) else "")}
+            return await self._act_send(plugin_id, action_type, payload)
         if action_type == "send_many":
             # 多条回复（Multi-Reply）：由 Core 统一裁剪条数、控间隔、逐条发送与记录；
             # 插件只提供「发哪几条」，不需要自己 for 循环（任务书 §4/§5/§13）。
             return await self._action_send_many(payload)
         if action_type == "delete_message":
-            # 撤回：只允许撤回本 bot 发送过（且由本实例记录）的消息
-            message_id = payload.get("message_id")
-            if message_id is None:
-                return {"ok": False, "error": "delete_message 需要 message_id"}
-            if int(message_id) not in self._sent_message_ids:
-                return {"ok": False, "denied": True,
-                        "error": "只能撤回本 bot 发送的消息（message_id 未被记录）"}
-            if self.sender is None:
-                return {"ok": False, "error": "sender 未注入（不可用）"}
-            ok = await self.sender.delete_msg(int(message_id))
-            if ok:
-                try:
-                    self._sent_message_ids.remove(int(message_id))
-                except ValueError:
-                    pass
-            return {"ok": ok, "message_id": int(message_id)}
+            return await self._act_delete_message(plugin_id, action_type, payload)
         if action_type == "get_message":
-            message_id = payload.get("message_id")
-            if message_id is None or self.sender is None:
-                return {"ok": False, "error": "get_message 需要 message_id（或 sender 不可用）"}
-            return await self.sender.get_msg(int(message_id))
+            return await self._act_get_message(plugin_id, action_type, payload)
         if action_type == "get_group_history":
-            group_id = payload.get("group_id")
-            count = int(payload.get("count") or 15)
-            if not group_id or self.sender is None:
-                return {"ok": False, "error": "get_group_history 需要 group_id（或 sender 不可用）"}
-            return await self.sender.get_group_msg_history(int(group_id), count)
+            return await self._act_get_group_history(plugin_id, action_type, payload)
         if action_type == "get_context":
-            # 群上下文：最近 10 条（与主进程上下文同理的轻量版）
-            group_id = payload.get("group_id")
-            if not group_id or self.sender is None:
-                return {"ok": False, "error": "get_context 需要 group_id（或 sender 不可用）"}
-            return await self.sender.get_group_msg_history(int(group_id), 10)
+            return await self._act_get_context(plugin_id, action_type, payload)
         if action_type == "get_group":
-            group_id = payload.get("group_id")
-            if not group_id:
-                return {"ok": False, "error": "get_group 需要 group_id"}
-            info = self._state_lookup("group", int(group_id)) or {}
-            return {"ok": True, "group_id": int(group_id), "info": info}
+            return await self._act_get_group(plugin_id, action_type, payload)
         if action_type == "get_user":
-            user_id = payload.get("user_id")
-            if not user_id:
-                return {"ok": False, "error": "get_user 需要 user_id"}
-            info = self._state_lookup("user", int(user_id)) or {}
-            return {"ok": True, "user_id": int(user_id), "info": info}
+            return await self._act_get_user(plugin_id, action_type, payload)
         if action_type == "get_group_member":
-            group_id, user_id = payload.get("group_id"), payload.get("user_id")
-            if not group_id or not user_id or self.sender is None:
-                return {"ok": False, "error": "get_group_member 需要 group_id 与 user_id（或 sender 不可用）"}
-            return await self.sender.get_group_member_info(int(group_id), int(user_id))
+            return await self._act_get_group_member(plugin_id, action_type, payload)
         if action_type == "get_group_members":
-            group_id = payload.get("group_id")
-            if not group_id or self.sender is None:
-                return {"ok": False, "error": "get_group_members 需要 group_id（或 sender 不可用）"}
-            return await self.sender.get_group_member_list(int(group_id))
+            return await self._act_get_group_members(plugin_id, action_type, payload)
         if action_type == "group_ban":
-            group_id, user_id = payload.get("group_id"), payload.get("user_id")
-            duration = int(payload.get("duration") or 0)
-            if not group_id or not user_id or self.sender is None:
-                return {"ok": False, "error": "group_ban 需要 group_id 与 user_id（或 sender 不可用）"}
-            if duration < 0 or duration > 30 * 24 * 3600:
-                return {"ok": False, "error": "group_ban duration 0~2592000 秒"}
-            ok = await self.sender.set_group_ban(int(group_id), int(user_id), duration)
-            return {"ok": ok, "group_id": int(group_id), "user_id": int(user_id), "duration": duration}
+            return await self._act_group_ban(plugin_id, action_type, payload)
         if action_type == "group_kick":
-            group_id, user_id = payload.get("group_id"), payload.get("user_id")
-            reject_add = bool(payload.get("reject_add", False))
-            if not group_id or not user_id or self.sender is None:
-                return {"ok": False, "error": "group_kick 需要 group_id 与 user_id（或 sender 不可用）"}
-            ok = await self.sender.set_group_kick(int(group_id), int(user_id), reject_add)
-            return {"ok": ok, "group_id": int(group_id), "user_id": int(user_id)}
+            return await self._act_group_kick(plugin_id, action_type, payload)
         if action_type == "group_admin":
-            group_id, user_id = payload.get("group_id"), payload.get("user_id")
-            enable = bool(payload.get("enable", False))
-            if not group_id or not user_id or self.sender is None:
-                return {"ok": False, "error": "group_admin 需要 group_id 与 user_id（或 sender 不可用）"}
-            ok = await self.sender.set_group_admin(int(group_id), int(user_id), enable)
-            return {"ok": ok, "group_id": int(group_id), "user_id": int(user_id), "enable": enable}
+            return await self._act_group_admin(plugin_id, action_type, payload)
         if action_type == "matcher_register":
-            # SDK matcher 注册（幂等）：插件上报匹配规则，主进程匹配后只投递命中事件
-            raw = payload.get("matchers") or []
-            if not isinstance(raw, list):
-                return {"ok": False, "error": "matcher_register 需要 matchers 数组"}
-            compiled, errors = [], []
-            for i, m in enumerate(raw):
-                try:
-                    compiled.append(Matcher(
-                        str(m.get("kind") or "keyword"), m.get("pattern"),
-                        priority=int(m.get("priority") or 0),
-                        block=bool(m.get("block", False)),
-                        name=str(m.get("name") or f"m{i}"),
-                        rule=_rule_from(m.get("rule") or {}),
-                    ))
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"matcher[{i}]: {e}")
-            if compiled:
-                self._matchers[plugin_id] = compiled
-            return {"ok": True, "count": len(compiled), "errors": errors}
+            return self._act_matcher_register(plugin_id, payload)
         if action_type in ("is_group_admin", "is_group_owner"):
-            group_id, user_id = payload.get("group_id"), payload.get("user_id")
-            if not group_id or not user_id or self.sender is None:
-                return {"ok": False, "error": f"{action_type} 需要 group_id 与 user_id（或 sender 不可用）"}
-            info = await self.sender.get_group_member_info(int(group_id), int(user_id))
-            role = str((info or {}).get("role") or "member")
-            wanted = "owner" if action_type == "is_group_owner" else ("owner", "admin")
-            return {"ok": True, "result": role in wanted}
+            return await self._act_is_role(plugin_id, action_type, payload)
         if action_type == "handle_friend_request":
-            flag = str(payload.get("flag") or "")
-            approve = bool(payload.get("approve", False))
-            if not flag or self.sender is None:
-                return {"ok": False, "error": "handle_friend_request 需要 flag（或 sender 不可用）"}
-            ok = await self.sender.set_friend_add_request(flag, approve, str(payload.get("remark") or ""))
-            return {"ok": ok, "flag": flag, "approve": approve}
+            return await self._act_handle_request(plugin_id, action_type, payload)
         if action_type == "handle_group_request":
-            flag = str(payload.get("flag") or "")
-            approve = bool(payload.get("approve", False))
-            if not flag or self.sender is None:
-                return {"ok": False, "error": "handle_group_request 需要 flag（或 sender 不可用）"}
-            ok = await self.sender.set_group_add_request(flag, approve, str(payload.get("reason") or ""))
-            return {"ok": ok, "flag": flag, "approve": approve}
+            return await self._act_handle_request(plugin_id, action_type, payload)
         if action_type == "schedule_register":
             # 轻量调度：interval（秒循环）/ delay（一次性延时）/ daily（HH:MM 每日）
             name = str(payload.get("name") or self._scheduler.default_name())[:50]
@@ -2103,56 +1994,17 @@ class PluginManager:
         if action_type == "schedule_list":
             return {"ok": True, "schedules": self._scheduler.list_for(plugin_id)}
         if action_type == "kv_get":
-            key = str(payload.get("key") or "")
-            if not key or len(key) > 128:
-                return {"ok": False, "error": "kv_get 需要 key（≤128 字符）"}
-            value = self.repository.get_plugin_kv(plugin_id, key)
-            if value is None:
-                return {"ok": True, "exists": False, "value": None}
-            return {"ok": True, "exists": True, "value": value}
+            return await self._act_kv_get(plugin_id, action_type, payload)
         if action_type in ("kv_set", "kv_delete"):
-            key = str(payload.get("key") or "")
-            if not key or len(key) > 128:
-                return {"ok": False, "error": f"{action_type} 需要 key（≤128 字符）"}
-            if action_type == "kv_set":
-                value = payload.get("value")
-                serialized = _json_dumps(value) if not isinstance(value, str) else value
-                if len(serialized) > 64 * 1024:
-                    return {"ok": False, "error": "kv 值过大（>64KB）"}
-                self.repository.set_plugin_kv(plugin_id, key, serialized)
-                return {"ok": True, "key": key}
-            self.repository.delete_plugin_kv(plugin_id, key)
-            return {"ok": True, "key": key}
+            return await self._act_kv_set_delete(plugin_id, action_type, payload)
         if action_type == "kv_list":
-            items = self.repository.list_plugin_kv(plugin_id)
-            return {"ok": True, "items": [{"key": k, "value": _json_loads(v)} for k, v in items]}
+            return await self._act_kv_list(plugin_id, action_type, payload)
         if action_type == "ai_chat":
-            user_message = str(payload.get("message") or "")[:2000]
-            if not user_message:
-                return {"ok": False, "error": "ai_chat 需要 message"}
-            if self._ai_client is None:
-                return {"ok": False, "error": "ai_chat 不可用（未注入 ai_client）"}
-            try:
-                reply = await self._ai_client.chat_once(
-                    user_message=user_message, context="", custom_prompt=(
-                        str(payload.get("system") or "")[:1000] or ""))
-                return {"ok": True, "reply": str(reply or "")[:3000]}
-            except Exception as e:  # noqa: BLE001 - AI 失败按错误回传
-                return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            return await self._act_ai_chat(plugin_id, action_type, payload)
         if action_type == "mem_update":
-            user_id, group_id = payload.get("user_id"), payload.get("group_id")
-            key = str(payload.get("key") or "")
-            if not user_id or not group_id or not key or self.memory_manager is None:
-                return {"ok": False, "error": "mem_update 需要 user_id/group_id/key（或 memory 不可用）"}
-            await self.memory_manager.update_memory(int(user_id), int(group_id), key,
-                                                    str(payload.get("value") or "")[:2000])
-            return {"ok": True, "key": key}
+            return await self._act_mem_update(plugin_id, action_type, payload)
         if action_type == "mem_clear":
-            user_id, group_id = payload.get("user_id"), payload.get("group_id")
-            if not user_id or not group_id or self.memory_manager is None:
-                return {"ok": False, "error": "mem_clear 需要 user_id/group_id（或 memory 不可用）"}
-            count = await self.memory_manager.clear_user_memory(int(user_id), int(group_id))
-            return {"ok": True, "cleared": count}
+            return await self._act_mem_clear(plugin_id, action_type, payload)
         if action_type == "random_choice":
             choices = payload.get("choices") or []
             if not isinstance(choices, list) or not choices:
@@ -2177,46 +2029,41 @@ class PluginManager:
         if action_type in ("http_put", "http_delete", "http_head", "http_download"):
             return await self._http_ext(plugin_id, action_type, payload)
         if action_type == "get_group_info":
-            group_id = payload.get("group_id")
-            if not group_id:
-                return {"ok": False, "error": "get_group_info 需要 group_id"}
-            info = self._state_lookup("group", int(group_id)) or {}
-            return {"ok": True, "group_id": int(group_id), "info": info}
+            return await self._act_get_group_info(plugin_id, action_type, payload)
         if action_type == "get_memory":
-            user_id = payload.get("user_id")
-            group_id = payload.get("group_id")
-            if not user_id or not group_id or self.memory_manager is None:
-                return {"ok": False, "error": "get_memory 需要 user_id 与 group_id（或 memory 不可用）"}
-            mem = self.memory_manager.get_user_memory(int(user_id), int(group_id))
-            if not isinstance(mem, dict):
-                return {"ok": False, "error": "memory 不可用"}
-            return {"ok": True, "memory": mem}
+            return await self._act_get_memory(plugin_id, action_type, payload)
         if action_type == "write_memory":
-            user_id = payload.get("user_id")
-            group_id = payload.get("group_id")
-            content = str(payload.get("content") or "")[:500]
-            if not user_id or not group_id or not content or self.memory_manager is None:
-                return {"ok": False, "error": "write_memory 需要 user_id/group_id/content"}
-            safe = validate_memory_content(content)
-            if safe is None:
-                return {"ok": False, "error": "记忆内容被安全策略拒绝（防注入）"}
-            await self.memory_manager.append_memory_text(
-                int(user_id), int(group_id), safe, source_user=int(user_id),
-                source_group=int(group_id), source_message_id=0, confidence="plugin")
-            return {"ok": True}
+            return await self._act_write_memory(plugin_id, action_type, payload)
         if action_type == "http_request":
             return await plugin_http_request(payload)
         if action_type == "file_read":
-            rel = str(payload.get("path") or "").strip()
-            return self._file_read(plugin_id, rel)
+            return await self._act_file_read(plugin_id, action_type, payload)
         if action_type == "file_write":
-            rel = str(payload.get("path") or "").strip()
-            data = str(payload.get("data") or "")[:256 * 1024]
-            return self._file_write(plugin_id, rel, data)
+            return await self._act_file_write(plugin_id, action_type, payload)
         if action_type in ("execute_process", "webhook"):
             return {"ok": False, "error": f"action {action_type!r} 在 Plugin API v1 未实现（保留权限）"}
         return {"ok": False, "error": f"未知 action: {action_type!r}"}
 
+    def _act_matcher_register(self, plugin_id: str, payload: Dict[str, Any]) -> dict:
+        """SDK matcher 注册（幂等）：插件上报匹配规则，主进程匹配后只投递命中事件。"""
+        raw = payload.get("matchers") or []
+        if not isinstance(raw, list):
+            return {"ok": False, "error": "matcher_register 需要 matchers 数组"}
+        compiled, errors = [], []
+        for i, m in enumerate(raw):
+            try:
+                compiled.append(Matcher(
+                    str(m.get("kind") or "keyword"), m.get("pattern"),
+                    priority=int(m.get("priority") or 0),
+                    block=bool(m.get("block", False)),
+                    name=str(m.get("name") or f"m{i}"),
+                    rule=_rule_from(m.get("rule") or {}),
+                ))
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"matcher[{i}]: {e}")
+        if compiled:
+            self._matchers[plugin_id] = compiled
+        return {"ok": True, "count": len(compiled), "errors": errors}
     def _state_lookup(self, kind: str, ident: int) -> Optional[dict]:
         if self.state_provider is None:
             return None

@@ -1,6 +1,6 @@
 # 开发
 
-> 当前版本 **v2.19.6**。SDK 三层架构见 [sdk.md](../reference/sdk.md)，安全边界见 [security.md](../reference/security.md)，
+> 当前版本 **v2.19.7**。SDK 三层架构见 [sdk.md](../reference/sdk.md)，安全边界见 [security.md](../reference/security.md)，
 > 历史审计报告见 [archive/](../archive/README.md)。
 
 > **v2.14.x 新增**：私聊（按 QQ 号完全隔离的上下文 / 记忆 / 人格 / 预算）与 Web UI 第 12 页签「私聊」；
@@ -12,7 +12,7 @@
 
 ```bash
 pip install -r requirements.txt          # 运行依赖
-pip install -r requirements-dev.txt      # pytest / pytest-asyncio / ruff
+pip install -r requirements-dev.txt      # pytest / pytest-asyncio / pytest-xdist / ruff
 ```
 
 ## 测试
@@ -21,6 +21,16 @@ pip install -r requirements-dev.txt      # pytest / pytest-asyncio / ruff
 pytest                                    # 全部（实机用例默认 skip）
 pytest tests/test_config_service.py       # 单文件
 pytest -m "not real_device"               # 排除实机用例
+
+# 并行（pytest-xdist），已含 Rust/Java 编译缓存
+#   -n 4  全量 4 分 49 秒（2697 passed）—— 最快，但 test_plugin_runtime 的崩溃/超时用例
+#         在并行下 CPU 争抢会让超时判定不准，需单独串行跑
+#   -n 2  全量 6 分 53 秒（2699 passed，零失败）—— 更稳，内存压力小
+pytest -n 4 --ignore=tests/e2e --ignore=tests/test_plugin_runtime.py
+pytest tests/test_plugin_runtime.py       # 13s，单独串行
+
+# 内存紧张时用这条（整机被系统 kill 不是测试失败，降到 -n 2 即可）
+pytest -n 2 --ignore=tests/e2e
 ```
 
 **四层测试必须分清**（不要把手工测试伪装成 CI 自动测试；分层口径见 [tests/integration/README.md](../../tests/integration/README.md)）：

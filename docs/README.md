@@ -1,6 +1,6 @@
 # Flowerie 文档
 
-> 对应 **v2.19.6**（2026-11-29）：**6 处逻辑 bug 修复 + 生命周期改造**——
+> 对应 **v2.19.7**（2026-12-02）：**测试提速一倍 + 拆插件 Action 边界**——
 > Bootstrap Lock 死锁、SEND_VIA_WS 静默失效（channel 缓存 + forward 无 send_action）、
 > MEMBER_PROFILE 开关错配、`_ctx` 并发串群（改 ContextVar）、vision 相对路径解析后未使用；
 > 另有 A0/A1/A2/B/C 生命周期资源清理改造。同时包含 v2.19.5 的模型探测与群消息分析、
