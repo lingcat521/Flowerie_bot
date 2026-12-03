@@ -3,9 +3,11 @@
 
 import asyncio
 import inspect
+import os
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -108,6 +110,27 @@ def _shutdown_report():
     logger.info("shutdown_finished", extra={"event": "shutdown_finished"})
 
 
+class _IdleIngress:
+    """存量 QQ 入口被 3.0 账号连接接管时的占位（design.md §9 第 5 条）。
+
+    不监听、不发送；run()/shutdown() 对齐 WebSocketServer 语义（阻塞至关闭），
+    send_action 返回结构化错误，让仍持有旧入口引用的调用方拿到明确失败。
+    """
+
+    def __init__(self):
+        self._closed = asyncio.Event()
+
+    async def send_action(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+        return {"ok": False, "status": "failed", "retcode": -1,
+                "message": "legacy ingress disabled: QQ default account served by 3.0 connection"}
+
+    async def run(self):
+        await self._closed.wait()
+
+    async def shutdown(self):
+        self._closed.set()
+
+
 async def main():
     ensure_env_template()
     config = load_config()
@@ -133,6 +156,47 @@ async def main():
         # 启动阶段即校验配置：类型错误/必填缺失直接报错退出
         validate_config(config)
         init_logging(level=config.LOG_LEVEL, fmt=config.LOG_FORMAT)
+
+        # ---- 3.0 账号/配置/凭据三库（design.md §9 第 1 条）----
+        # 与 settings.db 同目录的 config_store.db（WAL 多连接安全）；构造函数
+        # 自动建目录 + 注册内置键；生命周期随 owned 栈统一关闭。
+        from src.config_store.credentials import CredentialService
+        from src.config_store.store import ConfigStore
+        from src.repositories.account_repository import AccountRepository
+
+        _store_db = os.path.join(
+            os.path.dirname(os.path.abspath(str(getattr(config, "SETTINGS_DB_PATH", "./data/settings.db")))),
+            "config_store.db")
+        account_repo = AccountRepository(_store_db)
+        config_store = ConfigStore(_store_db)
+        credential_service = CredentialService(_store_db)
+        owned.push_async_callback(_close_owned, account_repo.close)
+        owned.push_async_callback(_close_owned, config_store.close)
+        owned.push_async_callback(_close_owned, credential_service.close)
+
+        # ---- 2.x → 3.0 迁移闸门（design.md §9 第 2 条）----
+        # 默认 auto：幂等（已迁移 / 无 2.x 数据 → 跳过），失败只记日志、不阻断
+        # 2.x 主链路启动；FLOWERIE_MIGRATE_3X=manual 时延后到 Web UI 手动执行。
+        _migrate_mode = str(os.environ.get("FLOWERIE_MIGRATE_3X", "auto") or "auto").strip().lower()
+        if _migrate_mode == "manual":
+            logger.info("3.0 迁移：FLOWERIE_MIGRATE_3X=manual，跳过自动迁移（可经 Web UI 手动执行）")
+        else:
+            try:
+                from src.migration.from_2x import apply_migration, build_migration_plan
+
+                _plan = build_migration_plan(
+                    os.path.dirname(os.path.abspath(__file__)),
+                    account_repo=account_repo, config_store=config_store)
+                _result = apply_migration(
+                    _plan, account_repo=account_repo, config_store=config_store,
+                    credential_service=credential_service)
+                logger.info("3.0 迁移：status=%s account=%s items=%d skipped=%d",
+                            _result.status, _result.created_account_id,
+                            len(_result.applied_items), len(_result.skipped))
+                if _result.errors:
+                    logger.warning("3.0 迁移存在错误项：%s", "; ".join(_result.errors[:3]))
+            except Exception:  # noqa: BLE001 - 迁移失败不得拖垮 2.x 兼容主链路
+                logger.exception("3.0 迁移异常（已跳过；2.x 主链路继续启动）")
 
         logger.info("花璃启动中...", extra={"event": "startup"})
 
@@ -328,6 +392,74 @@ async def main():
             message_router.group_style_rules = group_style_rules  # 与 Web UI 共享同一 store
             # 群内管理指令（/admin /mute /unmute）：Bot 自检权限 + 调用群管能力
             message_router.commands.admin_service = admin_service
+
+            # ---- 3.0 多账号装配（design.md §9 第 3/4 条）----
+            # 除默认 QQ 账号（仍走下面的 2.x 单账号主链路，兼容保底）外的账号，
+            # 经 AccountRuntimeAssembler 装配：每账号独立连接 + 解析器 + 作用域；
+            # 事件经 on_event_out 分流到 AccountRouter，回执沿原账号出站。
+            # reverse_ws 账号在装配侧主动跳过（走存量 ws_server 兼容路径）。
+            from src.core.account_scope import AccountRouter, AccountScope
+            from src.runtime.account_assembly import STATUS_ASSEMBLED, AccountRuntimeAssembler, router_event_handler
+            from src.transport.universal_connections import UniversalConnectionManager
+
+            _conn_manager = UniversalConnectionManager()
+            _account_router = AccountRouter()
+
+            async def _scoped_ai_call(user_message: str, context_text: str,
+                                      scope: AccountScope) -> Optional[str]:
+                """AccountRouter 的 AI 调用入口：直连 AIClient.chat_once（单次尝试）。
+
+                预算/冷却由 ScopedBudget 在 router 内按会话扣减（一次预算 = 一次
+                真实 API 尝试，与 guarded_chat 口径一致）；失败回 None 由 router
+                记 ai_error 并退款。is_mentioned 提示位不透传（AICall 三参数契约），
+                回复决策本身仍由 router 的召唤判定保证正确。
+                """
+                try:
+                    _reply, _mem = await ai_client.chat_once(
+                        user_message=user_message, context=context_text, is_mentioned=True)
+                except Exception:  # noqa: BLE001 - 单账号 AI 失败不拖停其他账号
+                    logger.exception("scoped_ai_call_failed account=%s", scope.account_id)
+                    return None
+                return _reply
+
+            _assembler = AccountRuntimeAssembler(
+                account_repo, config_store, credential_service, _conn_manager,
+                router=_account_router,
+                on_event_out=router_event_handler(_account_router, _scoped_ai_call))
+            try:
+                _runtimes = await _assembler.assemble_all()
+            except Exception:  # noqa: BLE001 - 装配失败不拖垮 2.x 主链路
+                logger.exception("account_assembly_failed（3.0 多账号链路已禁用）")
+                _runtimes = []
+            for _rt in _runtimes:
+                if _rt.status == STATUS_ASSEMBLED:
+                    logger.info("account_assembled account=%s platform=%s",
+                                _rt.account_id, _rt.platform_id)
+                elif _rt.status == "failed":
+                    logger.warning("account_assemble_failed account=%s error=%s",
+                                   _rt.account_id, _rt.error)
+
+            # 默认 QQ 账号（BOT_QQ）是否已由 3.0 装配连接接管？若接管则不启动
+            # 存量 ws_server/Milky（同账号双入口会重复回复），事件改由 3.0 连接入站。
+            def _qq_taken_over_by_3x(bot_qq) -> bool:
+                if not str(bot_qq or "").strip():
+                    return False
+                for _rt in _assembler.runtimes:
+                    if _rt.platform_id != "qq" or _rt.status != STATUS_ASSEMBLED:
+                        continue
+                    for _b in account_repo.list_bindings(_rt.account_id):
+                        _ident = _b.self_identity or {}
+                        if (str(_ident.get("platform") or "") == "qq"
+                                and str(_ident.get("user_id") or "") == str(bot_qq).strip()):
+                            return True
+                return False
+
+            _overlap_qq = _qq_taken_over_by_3x(str(getattr(config, "BOT_QQ", "") or ""))
+            if _overlap_qq:
+                logger.warning("QQ 默认账号（BOT_QQ=%s）已由 3.0 账号连接接管，"
+                               "存量 NapCat/Milky 入口不启动（避免双入口重复回复）",
+                               str(getattr(config, "BOT_QQ", "")))
+
             # AI 内置工具层（v2.12.0）：QQ空间（识图选图）/ 群管理 / 记忆——模型自主调用，
             # 每个工具自带开关与权限护栏；默认全关，需显式开 AI_* 配置。
             # AI 工具层的画像读取：独立 ProfileStore（轻量 SQLite，与 PROFILE_ENABLED 解耦）
@@ -347,7 +479,11 @@ async def main():
                 sticker_manager=sticker_manager,
                 sender=sender)
             # 协议切换：Milky（应用端主动连 /event）优先于 OneBot（NapCat 反向/正向）
-            if str(getattr(config, "QQ_PROTOCOL", "onebot") or "onebot").lower() == "milky":
+            # 3.0 接管判定（design.md §9 第 5 条）：默认 QQ 账号已装配 3.0 连接时，
+            # 存量入口让位（_IdleIngress 维持生命周期接口，事件改由 3.0 连接入站）。
+            if _overlap_qq:
+                ws_server = _IdleIngress()
+            elif str(getattr(config, "QQ_PROTOCOL", "onebot") or "onebot").lower() == "milky":
                 from src.transport.milky_ws_client import MilkyClient
                 ws_server = MilkyClient(config, message_router)
                 logger.info("协议=Milky（事件 %s）", str(getattr(config, "MILKY_EVENT_URL", "")))
@@ -433,6 +569,22 @@ async def main():
             ingress.callback(logger.info, "shutdown_started", extra={"event": "shutdown_started"})
             workers.push_async_callback(_close_owned, message_router.stop)
             await message_router.start()
+            # 3.0 多账号连接启动（design.md §9 第 5 条）：workers 栈注册停止回调，
+            # 先于 message_router 停止（连接先断，避免新事件涌入已停的路由）；
+            # 只有装配成功的账号才启动，失败/跳过账号不连（隔离不变式）。
+            _assembled = [rt for rt in _assembler.runtimes if rt.status == STATUS_ASSEMBLED]
+            if _assembled:
+                workers.push_async_callback(_close_owned, _assembler.stop_all)
+                try:
+                    await _assembler.start_all()
+                    for _rt in _assembled:
+                        logger.info("account_online account=%s platform=%s",
+                                    _rt.account_id, _rt.platform_id,
+                                    extra={"event": "account_online",
+                                           "account_id": _rt.account_id,
+                                           "platform_id": _rt.platform_id})
+                except Exception:  # noqa: BLE001 - 连接失败不拖垮 2.x 主链路
+                    logger.exception("account_connections_start_failed")
             poster = getattr(message_router, "_qzone_poster", None)
             if poster is not None:
                 plugin_manager.platform_actions.task_services["qzone_auto"] = poster
