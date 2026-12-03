@@ -112,7 +112,8 @@ class SessionKey:
 
 - 实现探测（`src/adapters/implementation_probe.py`，**只读**）：OB11 调 `get_version_info`/`get_login_info`；OB12 调 `get_version`/`get_status`/`get_supported_actions`。产出 `ImplementationReport(impl_name, impl_version, protocol, self_identity, supported_actions[], quirks[], evidence_level)`，超时/失败如实记录。事件 WS 与动作 WS 可分别探测。
 - OB12 生产化（`src/adapters/onebot12_parser.py` 补齐 + 新 `src/adapters/onebot12_actions.py`）：ID 全部保持字符串；段解析与 OB11 侧能力对齐（text/mention/image/reply/file/record/video/xml/json/forward/face…）；动作序列化（内部动作 → OB12 `send_message`、`delete_message`、`get_message`…）+ 回执归一化 `{"ok","data","error"}` + 资源读取映射。OB12 未定义的能力标 `UNSUPPORTED`，不编造。
-- 统一连接管理（`src/transport/universal_connections.py`）：每个账号的连接由 `UniversalConnection` 持有（复用 `transports.py` 的 `WebSocketTransport`/`HTTPTransport`，I/O 注入）；支持 `forward_ws`（Flowerie 连出）与 `http_webhook`（事件进 HTTP 端点 + 动作 POST 出去）；每连接独立重连/退避/心跳与收发队列；事件经回调按账号分发；动作按账号路由出站。**`reverse_ws` 多连接复用服务端**在阶段二与现有 `ws_server` 一起改造（本阶段明确留缺口，不假装可用）。
+- 统一连接管理（`src/transport/universal_connections.py`）：每个账号的连接由 `UniversalConnection` 持有（复用 `transports.py` 的 `WebSocketTransport`/`HTTPTransport`，I/O 注入）；支持 `forward_ws`（Flowerie 连出）与 `http_webhook`（事件进 HTTP 端点 + 动作 POST 出去）；每连接独立重连/退避/心跳与收发队列；事件经回调按账号分发；动作按账号路由出站。
+- **`reverse_ws` 多连接复用服务端**（`src/transport/ws_multi_account.py`，已交付）：`MultiAccountWSServer` 三级路由（query token 绑定 > 事件 self 身份绑定 > unbound 有界缓冲 32 条，补绑定后按序回放）；`send_action(account_id, ...)` 分账号路由，未绑定/离线/超时/断开一律结构化错误不抛；单连接异常隔离；`run()`/`shutdown()` 对齐 `ws_server` 语义。OB11 的 self 身份在事件缺 `self_id` 时后台发 `get_login_info` 探测绑定（同步等回执会自死锁——响应帧要靠同一读取循环，故改后台任务，语义等价，模块 docscript 注明）。OB11 平台名由可选 query `?platform=` 给出（默认 "qq"，OB11 规范无平台字段）。[FIXTURE] 11 passed（ReferenceGateway connect_reverse 双连接回环）；真机多实现端点 BLOCKED BY EXTERNAL DEPENDENCY。**组合根尚未装配该服务**（main.py 目前只对 forward_ws/http_webhook 账号装配；反向多账号服务端接线 = 阶段二收尾或阶段六联调任务，见「已知缺口」）。
 - 换实现先以只读候选连接核对同一账号与会话映射，再切换唯一出站通道；无法证明 ID 对应时提示人工绑定（`unclaimed` 账号流）。
 
 ## 5. X API v2（`src/services/x_*.py`）
@@ -171,9 +172,17 @@ class SessionKey:
 4. **事件分流**（`process_event` 前注入 `event.account_id`）：
    - **QQ 兼容路径**：平台=qq 且为本机「默认 QQ 账号」（迁移产生）→ 走既有单账号 `MessageRouter`（其 `sender` 绑定该账号出站）。v1 插件零改动。
    - **新多账号路径**：其余账号 → `AccountRouter.process_event(scope, event, ai_call=..., config=...)`，回复经 `scope` 的 `ScopeSender`（内部 = `UniversalConnectionManager.dispatch_action`）**沿原账号出站**。
-5. **反向 WS 存量路径保留**：默认 QQ 账号若是 reverse_ws（NapCat 单连接既有行为），继续用 `WebSocketServer`；`UniversalConnection` 的 `reverse_ws` 多连接复用与既有 ws_server 一起改造后开放（登记保持阶段二交付）。
+5. **反向 WS 存量路径保留**：默认 QQ 账号若是 reverse_ws（NapCat 单连接既有行为），继续用 `WebSocketServer`；`MultiAccountWSServer` 的组合根装配（非默认账号走多连接服务端）是收尾任务，真机联调前不急于接线（登记：「服务端已交付 [FIXTURE]，装配未接」）。
 6. **隔离不变式**：单账号连接掉线/插件异常不得拖停其他（`UniversalConnectionManager` 已验证）；AI 网关与 Provider 熔断保持进程级共享，预算按账号隔离（`ScopedPolicyState`）。
 7. **原型验收脚本**（`tests/test_vertical_prototype.py`，[FIXTURE]）：参考网关 A 扮 QQ 默认账号（OB11 reverse 存量路径），参考网关 B 扮飞书账号（OB12 forward_ws 新路径）→ 两端各发同一文本 → 各自原账号收到回复 → 改飞书账号配置库值重启装配 → 只有飞书账号用新值 → QQ 侧插件行为不变。
+
+> **实现状态（commit 031555f，main.py 已落地 §9 第 1/2/3/5 条 + 第 4 条的分流判定）**：
+> - 三库开在 `<SETTINGS_DB_PATH 同目录>/config_store.db`（非硬编码 `data/`），随 `owned` 栈关闭；`ConfigStore` 构造时 `auto_register=True` 自动注册内置键，组合根无需另行 `register_keys`。
+> - 迁移闸门由环境变量 `FLOWERIE_MIGRATE_3X` 控制：默认 `auto`（幂等：`already_migrated`/无 2.x 数据 → 跳过；失败只记日志，不阻断 2.x 主链路启动），`manual` 时延后到 Web UI 手动执行（阶段四提供入口）。
+> - 事件分流的「默认 QQ 账号判定」以**装配产物的绑定 self_identity**为准（`_qq_taken_over_by_3x`：平台=qq 且 self user_id == BOT_QQ 且 `STATUS_ASSEMBLED`），而非按 platform=qq 一刀切——迁移产生的默认 QQ 账号若仍是 reverse_ws（第 5 条），装配侧返回 `skipped_reverse_ws`，判定自然不成立，存量 `ws_server` 照旧启动。接管为真时存量入口替换为 `_IdleIngress` 占位（不监听、不发送，`run()`/`shutdown()` 对齐 `WebSocketServer` 语义，`send_action` 返回结构化错误），避免同账号双入口重复回复。
+> - `_scoped_ai_call`（AICall 契约实现）直连 `AIClient.chat_once`（单次尝试）：预算/冷却由 `ScopedBudget` 在 router 内按会话扣减（一次预算 = 一次真实 API 尝试，与 `guarded_chat` 口径一致）；`is_mentioned=True` 固定传入（AICall 三参数契约不含该位，router 的召唤判定已保证只在应回时调用；提示位透传为延迟项）。
+> - 启动顺序：`assembler.start_all()` 在 `message_router.start()` 之后执行；停止顺序为 workers 栈后进先出 → 账号连接先断、路由后停，避免新事件涌入已停的路由。只有 `STATUS_ASSEMBLED` 的账号才 `start_all`（隔离不变式）。
+> - [TXT] 冒烟证据：离线临时目录双次启动——首次 `status=ok items=18 skipped=40`（单账号/连接/绑定落库），二次 `already_migrated`；reverse_ws 账号正确让位存量 `ws_server`；退出 exit 0。
 
 **account_scope 裁决（wave 2 复核）**：
 - 非召唤接话概率簇：原型阶段新路径不做自发接话（`not_summoned` 回执）；如需，阶段二把 `ContextManager` 概率簇重构为可组合，不在 account_scope 复刻。

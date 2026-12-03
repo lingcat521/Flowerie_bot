@@ -25,7 +25,7 @@
 ### 2. 通用 OneBot 配置跑通正反向 WS / Webhook+HTTP
 - 正向 WS（Flowerie 连出）：`UniversalConnection(transport_kind="forward_ws")` `[FIXTURE]`（进程内假网关验收：事件入站/动作出站/断线重连/多账号隔离）。
 - Webhook + HTTP 动作：`http_webhook` 模式 `[FIXTURE]`。
-- 反向 WS 多连接复用：**阶段二交付**（需与既有 `ws_server.py` 单连接守卫一起改造，本阶段诚实留缺口，见 design.md §8）。
+- 反向 WS 多连接复用：`MultiAccountWSServer`（`src/transport/ws_multi_account.py`）已交付 `[FIXTURE]`（三级路由/token 绑定/unbound 缓冲回放/单连接隔离，11 passed）；**组合根装配未接**（main.py 目前只装配 forward_ws/http_webhook）——收尾任务，不假装已接。
 - 只在实现提供取事件动作时开放轮询：**待真机**（HTTP 轮询 `http_poll` 登记 UNKNOWN，未实现）。
 - 每个扩展功能独立记录支持/部分/未知/不支持：见「兼容台账」。
 
@@ -67,8 +67,9 @@
 
 ## 已知缺口（不删）
 
-- reverse_ws 多连接复用：阶段二。
+- reverse_ws 多连接服务端的**组合根装配**（服务端本体已交付 [FIXTURE]）。
 - http_poll（取事件动作轮询）：真机阶段按实现能力开放。
 - OB12 能力台账（capabilities.py 中 container_wired=False）：生产化完成后由集成阶段更新登记。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
 - 插件应用体系（§6）：阶段五。
+- 配置库键注册表仅覆盖 54 个全局键（2.x 全量 271 键的子集）：待补全注册（进行中）。
