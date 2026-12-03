@@ -349,6 +349,39 @@ class AccountRepository:
                 return binding
         return None
 
+    # ---------- 删除（公开接口，供迁移回滚/卸载流使用；级联只删自身子表） ----------
+    def delete_binding(self, binding_id: str) -> bool:
+        """按 id 删除绑定；不存在返回 False。"""
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM bindings WHERE binding_id=?", (binding_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def delete_connection(self, connection_id: str, *, cascade_bindings: bool = True) -> bool:
+        """删除连接记录；cascade_bindings=True 时一并删除引用它的绑定（防孤儿）。
+
+        不删 config_store 的 connection_params（属配置库职责，由调用方处理）。
+        """
+        with self._lock:
+            if cascade_bindings:
+                self._conn.execute("DELETE FROM bindings WHERE connection_id=?", (connection_id,))
+            cur = self._conn.execute("DELETE FROM connections WHERE connection_id=?", (connection_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def delete_account(self, account_id: str, *, cascade_bindings: bool = True) -> bool:
+        """删除账号记录；cascade_bindings=True 时一并删除它的绑定。
+
+        内置软件记录（platforms）不随账号删除；config_store 的账号作用域值与凭据引用
+        属配置库/凭据库职责，由调用方处理。
+        """
+        with self._lock:
+            if cascade_bindings:
+                self._conn.execute("DELETE FROM bindings WHERE account_id=?", (account_id,))
+            cur = self._conn.execute("DELETE FROM accounts WHERE account_id=?", (account_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
     def close(self) -> None:
         with self._lock:
             try:

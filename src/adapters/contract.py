@@ -137,7 +137,7 @@ def onebot12_under_test() -> AdapterUnderTest:
         parser=OneBot12EventParser(bot_qq=BOT_QQ),
         descriptor=get_descriptor("onebot12"),
         identity_field="type",
-        container_protocol="",  # 骨架：暂未接入组合根（见 onebot12-research.md）
+        container_protocol="",  # 组合根装配属 3.0 阶段二（design.md §9）；解析器已生产化，接线前 container_wired 保持 False
         container_wired=False,
         message_event={"id": "evt-1", "time": 1700000000.5, "type": "message",
                        "detail_type": "group", "sub_type": "",
@@ -152,9 +152,9 @@ def onebot12_under_test() -> AdapterUnderTest:
         unknown_segment={"type": "future_segment", "data": {"foo": "bar"}},
         unknown_event={"id": "evt-3", "time": 1700000000.0, "type": "future_type",
                        "detail_type": "x", "self": {"platform": "qq", "user_id": str(BOT_QQ)}},
-        source_files=("src/adapters/onebot12_parser.py",),
-        send_markers=("normalize_action_response", "V12_ACTION_MAP"),
-        action_markers=("send_message", "delete_message"),
+        source_files=("src/adapters/onebot12_parser.py", "src/adapters/onebot12_actions.py"),
+        send_markers=("normalize_response", "OneBot12ActionSerializer"),
+        action_markers=("send_message", "delete_message", "UNSUPPORTED_ACTIONS"),
         segment_path=("message",),
         malformed_inputs=(None, {}, [], "string", 42, {"time": 1.0},
                           {"time": 1.0, "type": "message", "message": "not-a-list"},

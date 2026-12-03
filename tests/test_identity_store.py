@@ -332,3 +332,57 @@ def test_session_key_frozen():
     key = SessionKey(account_id="acc_1", conversation_type="group", external_id="123")
     with pytest.raises(dataclasses.FrozenInstanceError):
         key.conversation_type = "private"
+
+
+# ---------- 删除接口（公开 API，供迁移回滚/卸载流使用） ----------
+def _make_connection(connection_id=None, transport="forward_ws", protocol="onebot11"):
+    return ConnectionRecord(
+        connection_id=connection_id or new_connection_id(), transport=transport,
+        protocol=protocol, impl_hint="", label="", status="offline",
+        created_at=time.time(), updated_at=time.time(),
+    )
+
+
+def _delete_setup(repo):
+    repo.upsert_platform(PlatformRecord(platform_id="qq", display_name="QQ"))
+    account = _make_account()
+    repo.upsert(account)
+    conn = _make_connection()
+    repo.upsert_connection(conn)
+    repo.upsert_binding(_make_binding(account.account_id, conn.connection_id,
+                                       self_identity={"platform": "qq", "user_id": "7"}))
+    return account, conn
+
+
+def test_delete_binding_idempotent(repo):
+    account, conn = _delete_setup(repo)
+    binding = repo.list_bindings(account.account_id)[0]
+    assert repo.delete_binding(binding.binding_id) is True
+    assert repo.delete_binding(binding.binding_id) is False  # 不存在返回 False，幂等
+    assert repo.get_binding(binding.binding_id) is None
+
+
+def test_delete_connection_cascades_bindings(repo):
+    account, conn = _delete_setup(repo)
+    binding = repo.list_bindings(account.account_id)[0]
+    assert repo.delete_connection(conn.connection_id) is True
+    assert repo.get_connection(conn.connection_id) is None
+    assert repo.get_binding(binding.binding_id) is None      # 级联删绑定，无孤儿
+    assert repo.get(account.account_id) is not None          # 账号不随连接删
+
+
+def test_delete_connection_without_cascade_keeps_binding(repo):
+    account, conn = _delete_setup(repo)
+    binding = repo.list_bindings(account.account_id)[0]
+    assert repo.delete_connection(conn.connection_id, cascade_bindings=False) is True
+    assert repo.get_binding(binding.binding_id) is not None  # 显式保留
+
+
+def test_delete_account_cascades_bindings(repo):
+    account, conn = _delete_setup(repo)
+    binding = repo.list_bindings(account.account_id)[0]
+    assert repo.delete_account(account.account_id) is True
+    assert repo.get(account.account_id) is None
+    assert repo.get_binding(binding.binding_id) is None      # 级联删绑定
+    assert repo.get_connection(conn.connection_id) is not None   # 连接不随账号删
+    assert repo.list_platforms()                              # 内置软件不随账号删

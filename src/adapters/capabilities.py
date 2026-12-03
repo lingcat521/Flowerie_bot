@@ -194,7 +194,7 @@ def _onebot12() -> AdapterDescriptor:
             Capability.LIGHT_APP_RECEIVE: CapState.UNKNOWN,
         },
         notes={
-            Capability.MESSAGE_RECEIVE: "骨架可解析信封与段；未实机验证（NOT_REAL_DEVICE_VALIDATED）",
+            Capability.MESSAGE_RECEIVE: "解析器已生产化：段解析与 OB11 同形、ID 不透明字符串 [CODE]；组合根接线属 3.0 阶段二（container_wired=False），未实机验证（NOT_REAL_DEVICE_VALIDATED）",
             Capability.IMAGE_RECEIVE: "骨架把 file_id 映射成 images；v12 无普通 URL 字段，未接下载",
             Capability.FILE_RECEIVE: "骨架映射 file_id/file_name；下载动作未接线",
             Capability.FACE_RECEIVE: "规范 incoming 段未见 face；实现可扩展 -> unknown，不当作 unsupported",
