@@ -1,0 +1,660 @@
+"""配置库：类型化配置的 SQLite 持久化（design.md §2）。
+
+五张表：
+- config_keys(key PK, scope_kind, value_type, default_value, inheritable, effective_mode, validation, source, description)
+- config_values(scope_kind, scope_id, key, value, revision, updated_at, updated_by) PK(scope_kind, scope_id, key)
+- config_audit(id PK, scope_kind, scope_id, key, old_value, new_value, revision, actor, at) —— 每次写追加
+- connection_params(connection_id, key, value, revision) PK(connection_id, key) —— 连接参数独立表，不参与继承
+- migration_state(version PK, applied_at, notes) —— 迁移完成标记
+
+取值优先级（仅 inheritable=true 的键）在 resolution.py 实现：会话 > 账号 > 软件 > 全局 > 内置默认。
+并发编辑用 revision 检出冲突（写时带 expect_revision，不匹配抛 ConfigConflictError）。
+导出为脱敏 TOML（键名含 KEY/SECRET/TOKEN/PASSWORD 的值导出为 "<redacted>"）；导入用 tomllib 解析
+并复用类型校验，支持 dry_run 预览。TOML 序列化为手写实现（仅标准库）。
+
+线程安全模式同 SettingsRepository（check_same_thread=False + RLock）。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+import tomllib
+from typing import Any, Iterable, Sequence
+
+from .schema import (
+    ALL_REGISTERED_KEYS,
+    BUILTIN_KEY_MAP,
+    SCOPE_GLOBAL,
+    SOURCE_ENV_MANAGED,
+    ConfigKey,
+    normalize_value,
+)
+
+REDACTED = "<redacted>"
+_SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+_MIGRATION_VERSION = "config_store.v1"
+
+
+class ConfigConflictError(Exception):
+    """并发编辑冲突：写时携带的 expect_revision 与当前 revision 不匹配（对应 HTTP 409 语义）。"""
+
+
+class EnvManagedError(Exception):
+    """env_managed 键由启动环境管理，配置面板写入被拒绝。"""
+
+
+def _encode(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _decode(raw: str) -> Any:
+    return json.loads(raw)
+
+
+def _is_secret_key(key: str) -> bool:
+    upper = key.upper()
+    return any(marker in upper for marker in _SECRET_MARKERS)
+
+
+def _toml_string(text: str) -> str:
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\b", "\\b")
+        .replace("\t", "\\t")
+        .replace("\n", "\\n")
+        .replace("\f", "\\f")
+        .replace("\r", "\\r")
+    )
+    return '"' + escaped + '"'
+
+
+def _toml_value(value: Any) -> str:
+    """把原生 Python 值序列化为 TOML 标量/数组/内联表（手写实现，仅标准库）。"""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return _toml_string(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        body = ", ".join(f"{k} = {_toml_value(v)}" for k, v in value.items())
+        return "{" + body + "}"
+    if value is None:
+        return '""'
+    return _toml_string(str(value))
+
+
+class ConfigStore:
+    """类型化配置库（data/config_store.db，WAL）。"""
+
+    def __init__(self, db_path: str, *, auto_register: bool = True):
+        dirname = os.path.dirname(db_path)
+        if dirname:
+            os.makedirs(dirname, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._init_schema()
+        self._pragma()
+        if auto_register:
+            self.register_keys(ALL_REGISTERED_KEYS)
+
+    def _pragma(self) -> None:
+        with self._lock:
+            try:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                self._conn.execute("PRAGMA busy_timeout=5000")
+            except sqlite3.Error:
+                pass
+
+    def _init_schema(self) -> None:
+        with self._lock:
+            self._conn.executescript("""
+            CREATE TABLE IF NOT EXISTS config_keys (
+                key TEXT PRIMARY KEY,
+                scope_kind TEXT NOT NULL,
+                value_type TEXT NOT NULL,
+                default_value TEXT NOT NULL DEFAULT '',
+                inheritable INTEGER NOT NULL DEFAULT 1,
+                effective_mode TEXT NOT NULL DEFAULT 'immediate',
+                validation TEXT NOT NULL DEFAULT '{}',
+                source TEXT NOT NULL DEFAULT 'builtin',
+                description TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS config_values (
+                scope_kind TEXT NOT NULL,
+                scope_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                updated_at REAL NOT NULL,
+                updated_by TEXT NOT NULL,
+                PRIMARY KEY (scope_kind, scope_id, key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_config_values_key ON config_values(key);
+            CREATE TABLE IF NOT EXISTS config_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope_kind TEXT NOT NULL,
+                scope_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                old_value TEXT,
+                new_value TEXT,
+                revision INTEGER NOT NULL,
+                actor TEXT NOT NULL,
+                at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS connection_params (
+                connection_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                PRIMARY KEY (connection_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS migration_state (
+                version TEXT PRIMARY KEY,
+                applied_at REAL NOT NULL,
+                notes TEXT NOT NULL DEFAULT ''
+            );
+            """)
+            self._conn.commit()
+
+    # ---------- 键注册 ----------
+    def register_keys(self, keys: Iterable[ConfigKey]) -> int:
+        """注册配置键（幂等）：已存在的键更新元数据，不触碰已写入的取值。返回注册条数。"""
+        rows = []
+        for meta in keys:
+            validation = dict(meta.validation)
+            validation.setdefault("type", meta.value_type)
+            rows.append((
+                meta.key, meta.scope_kind, meta.value_type, _encode(meta.default_value),
+                1 if meta.inheritable else 0, meta.effective_mode,
+                json.dumps(validation, ensure_ascii=False), meta.source, meta.description,
+            ))
+        if not rows:
+            return 0
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "INSERT INTO config_keys (key, scope_kind, value_type, default_value, inheritable,"
+                " effective_mode, validation, source, description)"
+                " VALUES (?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET scope_kind=excluded.scope_kind,"
+                " value_type=excluded.value_type, default_value=excluded.default_value,"
+                " inheritable=excluded.inheritable, effective_mode=excluded.effective_mode,"
+                " validation=excluded.validation, source=excluded.source,"
+                " description=excluded.description",
+                rows,
+            )
+        return len(rows)
+
+    def get_key_meta(self, key: str) -> ConfigKey | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT key, scope_kind, value_type, default_value, inheritable, effective_mode,"
+                " validation, source, description FROM config_keys WHERE key=?",
+                (key,),
+            ).fetchone()
+            if row is None:
+                return None
+            return ConfigKey(
+                key=row["key"],
+                scope_kind=row["scope_kind"],
+                value_type=row["value_type"],
+                default_value=_decode(row["default_value"]),
+                inheritable=bool(row["inheritable"]),
+                effective_mode=row["effective_mode"],
+                validation=json.loads(row["validation"]),
+                source=row["source"],
+                description=row["description"],
+            )
+
+    def list_keys(self, source: str | None = None) -> list[ConfigKey]:
+        with self._lock:
+            if source is None:
+                rows = self._conn.execute(
+                    "SELECT key FROM config_keys ORDER BY key").fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT key FROM config_keys WHERE source=? ORDER BY key", (source,)).fetchall()
+            return [meta for meta in (self.get_key_meta(r["key"]) for r in rows) if meta]
+
+    def _require_key(self, key: str) -> ConfigKey:
+        meta = BUILTIN_KEY_MAP.get(key) or self.get_key_meta(key)
+        if meta is None:
+            raise KeyError(f"未知配置键: {key}")
+        return meta
+
+    # ---------- 作用域工具 ----------
+    @staticmethod
+    def _norm_scope(scope_kind: str, scope_id: str | None) -> tuple[str, str]:
+        if scope_kind not in ("global", "platform", "account", "conversation"):
+            raise ValueError(f"未知作用域种类: {scope_kind!r}")
+        sid = scope_id or ""
+        if scope_kind == SCOPE_GLOBAL and sid:
+            raise ValueError("global 作用域的 scope_id 必须为空字符串")
+        return scope_kind, sid
+
+    def _current_revision(self, scope_kind: str, scope_id: str, key: str,
+                          *, overlay: dict | None = None) -> int:
+        if overlay is not None:
+            hit = overlay.get((scope_kind, scope_id, key))
+            if hit is not None:
+                return hit
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT revision FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (scope_kind, scope_id, key),
+            ).fetchone()
+            return row["revision"] if row else 0
+
+    # ---------- 取值 ----------
+    def get(self, scope_kind: str, scope_id: str | None, key: str) -> Any:
+        """读取某作用域下已写入的取值（不继承）；未写入返回 None。"""
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (kind, sid, key),
+            ).fetchone()
+            return _decode(row["value"]) if row else None
+
+    def get_with_revision(self, scope_kind: str, scope_id: str | None, key: str) -> tuple[Any, int] | None:
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value, revision FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (kind, sid, key),
+            ).fetchone()
+            return (_decode(row["value"]), row["revision"]) if row else None
+
+    def get_revision(self, scope_kind: str, scope_id: str | None, key: str) -> int:
+        """当前 revision（未写入为 0）。"""
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        return self._current_revision(kind, sid, key)
+
+    def list_scope_values(self, scope_kind: str, scope_id: str | None) -> dict[str, Any]:
+        """列出某作用域下已写入的全部取值（键 -> 原生值）。"""
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT key, value FROM config_values WHERE scope_kind=? AND scope_id=? ORDER BY key",
+                (kind, sid),
+            ).fetchall()
+            return {row["key"]: _decode(row["value"]) for row in rows}
+
+    # ---------- 写值 ----------
+    def set(self, scope_kind: str, scope_id: str | None, key: str, value: Any,
+            *, expect_revision: int | None = None, actor: str = "system") -> int:
+        """写入一个配置值（config_values + config_audit，一次事务提交）。
+
+        - expect_revision 非 None 时须等于当前 revision，否则抛 ConfigConflictError。
+        - source=env_managed 的键写拒绝抛 EnvManagedError。
+        - 取值非法抛 ValueError；未知键抛 KeyError。
+        返回写入后的 revision。
+        """
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        meta = self._require_key(key)
+        if meta.source == SOURCE_ENV_MANAGED:
+            raise EnvManagedError(f"{key} 由启动环境管理（env_managed），面板只读，写入被拒绝")
+        encoded = _encode(normalize_value(meta, value))
+        with self._lock, self._conn:
+            current = self._current_revision(kind, sid, key)
+            if expect_revision is not None and expect_revision != current:
+                raise ConfigConflictError(
+                    f"{key} 已被他人修改：期望 revision {expect_revision}，当前 {current}（请刷新后重试）")
+            old_row = self._conn.execute(
+                "SELECT value FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (kind, sid, key),
+            ).fetchone()
+            new_revision = current + 1
+            now = time.time()
+            self._conn.execute(
+                "INSERT INTO config_values (scope_kind, scope_id, key, value, revision,"
+                " updated_at, updated_by) VALUES (?,?,?,?,?,?,?)"
+                " ON CONFLICT(scope_kind, scope_id, key) DO UPDATE SET value=excluded.value,"
+                " revision=excluded.revision, updated_at=excluded.updated_at,"
+                " updated_by=excluded.updated_by",
+                (kind, sid, key, encoded, new_revision, now, actor),
+            )
+            self._conn.execute(
+                "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
+                " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
+                (kind, sid, key, old_row["value"] if old_row else None, encoded,
+                 new_revision, actor, now),
+            )
+            return new_revision
+
+    def delete(self, scope_kind: str, scope_id: str | None, key: str,
+               *, expect_revision: int | None = None, actor: str = "system") -> bool:
+        """删除某作用域下的取值（回落到更粗作用域/默认值）；同样追加审计。"""
+        kind, sid = self._norm_scope(scope_kind, scope_id)
+        meta = self._require_key(key)
+        if meta.source == SOURCE_ENV_MANAGED:
+            raise EnvManagedError(f"{key} 由启动环境管理（env_managed），面板只读，删除被拒绝")
+        with self._lock, self._conn:
+            current = self._current_revision(kind, sid, key)
+            if expect_revision is not None and expect_revision != current:
+                raise ConfigConflictError(
+                    f"{key} 已被他人修改：期望 revision {expect_revision}，当前 {current}（请刷新后重试）")
+            old_row = self._conn.execute(
+                "SELECT value FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (kind, sid, key),
+            ).fetchone()
+            if old_row is None:
+                return False
+            self._conn.execute(
+                "DELETE FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
+                (kind, sid, key),
+            )
+            self._conn.execute(
+                "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
+                " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
+                (kind, sid, key, old_row["value"], None, current + 1, actor, time.time()),
+            )
+            return True
+
+    # ---------- 批量写 ----------
+    def batch_set(self, items: Sequence[dict], dry_run: bool = False,
+                  default_actor: str = "system") -> list[dict]:
+        """批量写配置：先逐条校验并生成预览，dry_run 只校验不落盘；非 dry_run 全部成功才落盘。
+
+        items 为 dict 序列，字段：scope_kind / scope_id / key / value，
+        可选 expect_revision / actor。预览条目字段：
+        {"scope_kind", "scope_id", "key", "old", "new", "revision", "ok", "error", "skipped"}
+        """
+        entries: list[dict] = []
+        overlay: dict[tuple[str, str, str], int] = {}
+        with self._lock:
+            for item in items:
+                kind_raw = item.get("scope_kind")
+                sid_raw = item.get("scope_id")
+                key = item.get("key")
+                value = item.get("value")
+                expect = item.get("expect_revision")
+                entry: dict[str, Any] = {
+                    "scope_kind": kind_raw, "scope_id": sid_raw, "key": key,
+                    "old": None, "new": None, "revision": None,
+                    "ok": False, "error": None, "skipped": False,
+                    "actor": item.get("actor") or default_actor,
+                }
+                entries.append(entry)
+                try:
+                    kind, sid = self._norm_scope(kind_raw, sid_raw)
+                except ValueError as exc:
+                    entry["error"] = str(exc)
+                    continue
+                entry["scope_kind"], entry["scope_id"] = kind, sid
+                meta = BUILTIN_KEY_MAP.get(key) or self.get_key_meta(key)
+                if meta is None:
+                    entry["error"] = f"未知配置键: {key}"
+                    continue
+                if meta.source == SOURCE_ENV_MANAGED:
+                    entry["error"] = f"{key} 由启动环境管理（env_managed），面板只读，写入被拒绝"
+                    continue
+                try:
+                    normalized = normalize_value(meta, value)
+                except ValueError as exc:
+                    entry["error"] = str(exc)
+                    continue
+                current = self._current_revision(kind, sid, key, overlay=overlay)
+                if expect is not None and expect != current:
+                    entry["error"] = (
+                        f"{key} 已被他人修改：期望 revision {expect}，当前 {current}（请刷新后重试）")
+                    continue
+                if current:
+                    entry["old"] = self.get(kind, sid, key)
+                entry["new"] = normalized
+                entry["revision"] = current + 1
+                entry["ok"] = True
+                overlay[(kind, sid, key)] = current + 1
+            if dry_run or any(not e["ok"] for e in entries):
+                return entries
+            with self._conn:
+                now = time.time()
+                for entry in entries:
+                    kind, sid, key = entry["scope_kind"], entry["scope_id"], entry["key"]
+                    encoded = _encode(entry["new"])
+                    self._conn.execute(
+                        "INSERT INTO config_values (scope_kind, scope_id, key, value, revision,"
+                        " updated_at, updated_by) VALUES (?,?,?,?,?,?,?)"
+                        " ON CONFLICT(scope_kind, scope_id, key) DO UPDATE SET value=excluded.value,"
+                        " revision=excluded.revision, updated_at=excluded.updated_at,"
+                        " updated_by=excluded.updated_by",
+                        (kind, sid, key, encoded, entry["revision"], now,
+                         entry["actor"]),
+                    )
+                    self._conn.execute(
+                        "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
+                        " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
+                        (kind, sid, key,
+                         _encode(entry["old"]) if entry["old"] is not None else None,
+                         encoded, entry["revision"], entry["actor"], now),
+                    )
+            return entries
+
+    def audit_log(self, key: str | None = None, limit: int = 100) -> list[dict]:
+        """读取审计记录（新到旧）。"""
+        with self._lock:
+            if key is None:
+                rows = self._conn.execute(
+                    "SELECT id, scope_kind, scope_id, key, old_value, new_value, revision, actor, at"
+                    " FROM config_audit ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT id, scope_kind, scope_id, key, old_value, new_value, revision, actor, at"
+                    " FROM config_audit WHERE key=? ORDER BY id DESC LIMIT ?",
+                    (key, limit),
+                ).fetchall()
+            return [{
+                "id": row["id"], "scope_kind": row["scope_kind"], "scope_id": row["scope_id"],
+                "key": row["key"],
+                "old_value": _decode(row["old_value"]) if row["old_value"] is not None else None,
+                "new_value": _decode(row["new_value"]) if row["new_value"] else None,
+                "revision": row["revision"], "actor": row["actor"], "at": row["at"],
+            } for row in rows]
+
+    # ---------- 连接参数（独立表，不参与继承） ----------
+    def set_connection_param(self, connection_id: str, key: str, value: str,
+                             *, expect_revision: int | None = None) -> int:
+        if not isinstance(value, str):
+            raise TypeError("连接参数的值必须是字符串（url/token 引用等）")
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT revision FROM connection_params WHERE connection_id=? AND key=?",
+                (connection_id, key),
+            ).fetchone()
+            current = row["revision"] if row else 0
+            if expect_revision is not None and expect_revision != current:
+                raise ConfigConflictError(
+                    f"连接参数 {connection_id}/{key} 已被他人修改：期望 revision {expect_revision}，"
+                    f"当前 {current}")
+            new_revision = current + 1
+            self._conn.execute(
+                "INSERT INTO connection_params (connection_id, key, value, revision)"
+                " VALUES (?,?,?,?)"
+                " ON CONFLICT(connection_id, key) DO UPDATE SET value=excluded.value,"
+                " revision=excluded.revision",
+                (connection_id, key, value, new_revision),
+            )
+            return new_revision
+
+    def get_connection_param(self, connection_id: str, key: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM connection_params WHERE connection_id=? AND key=?",
+                (connection_id, key),
+            ).fetchone()
+            return row["value"] if row else None
+
+    def delete_connection_param(self, connection_id: str, key: str) -> bool:
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "DELETE FROM connection_params WHERE connection_id=? AND key=?",
+                (connection_id, key),
+            )
+            return cur.rowcount > 0
+
+    def list_connection_params(self, connection_id: str) -> dict[str, str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT key, value FROM connection_params WHERE connection_id=? ORDER BY key",
+                (connection_id,),
+            ).fetchall()
+            return {row["key"]: row["value"] for row in rows}
+
+    # ---------- 迁移标记 ----------
+    def applied_migrations(self) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT version FROM migration_state").fetchall()
+            return {row["version"] for row in rows}
+
+    def record_migration(self, version: str, notes: str = "") -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO migration_state (version, applied_at, notes) VALUES (?,?,?)"
+                " ON CONFLICT(version) DO UPDATE SET applied_at=excluded.applied_at,"
+                " notes=excluded.notes",
+                (version, time.time(), notes),
+            )
+
+    # ---------- 导出 / 导入 ----------
+    def export_toml(self, redact: bool = True) -> str:
+        """导出为 TOML 文本。redact=True 时键名含 KEY/SECRET/TOKEN/PASSWORD 的取值导出为 '<redacted>'。"""
+        header = [
+            "# Flowerie 配置导出（config_store）",
+            "# 作用域节：[global] / [platform.<id>] / [account.<id>] / [conversation.<id>]"
+            " / [connection_params.<id>]",
+        ]
+        if redact:
+            header.append(f"# 敏感键（KEY/SECRET/TOKEN/PASSWORD）已脱敏为 '{REDACTED}'，导入时自动跳过")
+        lines = list(header) + [""]
+
+        def _dump_scope(section: str, kind: str, sid: str) -> None:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT key, value FROM config_values WHERE scope_kind=? AND scope_id=?"
+                    " ORDER BY key",
+                    (kind, sid),
+                ).fetchall()
+            if not rows:
+                return
+            lines.append(f"[{section}]")
+            for row in rows:
+                value = _decode(row["value"])
+                if redact and _is_secret_key(row["key"]):
+                    value = REDACTED
+                lines.append(f"{row['key']} = {_toml_value(value)}")
+            lines.append("")
+
+        _dump_scope("global", SCOPE_GLOBAL, "")
+        for kind, prefix in (("platform", "platform."), ("account", "account."),
+                             ("conversation", "conversation.")):
+            with self._lock:
+                sids = sorted({r["scope_id"] for r in self._conn.execute(
+                    "SELECT scope_id FROM config_values WHERE scope_kind=?", (kind,))})
+            for sid in sids:
+                _dump_scope(prefix + _toml_string(sid), kind, sid)
+        with self._lock:
+            conn_ids = sorted({r["connection_id"] for r in self._conn.execute(
+                "SELECT connection_id FROM connection_params")})
+        for conn_id in conn_ids:
+            params = self.list_connection_params(conn_id)
+            if not params:
+                continue
+            lines.append(f"[connection_params.{_toml_string(conn_id)}]")
+            for key, value in params.items():
+                if redact and _is_secret_key(key):
+                    value = REDACTED
+                lines.append(f"{key} = {_toml_value(value)}")
+            lines.append("")
+        return "\n".join(lines).rstrip("\n") + "\n"
+
+    def import_toml(self, text: str, dry_run: bool = False,
+                    default_actor: str = "system") -> list[dict]:
+        """解析 TOML 导入文本并复用类型校验；dry_run 只校验不落盘，返回与 batch_set 同结构的预览。
+
+        顶层只接受配置节：global / platform.<id> / account.<id> / conversation.<id>
+        / connection_params.<id>。值为 '<redacted>' 导回时跳过（不覆盖现有凭据）。
+        """
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"导入文本不是合法 TOML: {exc}") from None
+        items: list[dict] = []
+
+        def _config_items(kind: str, sid: str, body: dict) -> None:
+            for key, value in body.items():
+                if isinstance(value, str) and value == REDACTED:
+                    continue  # 脱敏值不回填（凭据由 vault 单独管理）
+                items.append({
+                    "scope_kind": kind, "scope_id": sid, "key": key,
+                    "value": value, "actor": default_actor,
+                })
+
+        for section, body in data.items():
+            if not isinstance(body, dict):
+                raise ValueError(f"配置节 {section!r} 必须是键值表")
+            if section == SCOPE_GLOBAL:
+                _config_items(SCOPE_GLOBAL, "", body)
+            elif section in ("platform", "account", "conversation"):
+                for sid, sub in body.items():
+                    if not isinstance(sub, dict):
+                        raise ValueError(f"配置节 {section!r} 下的 {sid!r} 必须是键值表")
+                    _config_items(section, sid, sub)
+            elif section == "connection_params":
+                for conn_id, sub in body.items():
+                    if not isinstance(sub, dict):
+                        raise ValueError(f"connection_params 下的 {conn_id!r} 必须是键值表")
+                    for key, value in sub.items():
+                        if isinstance(value, str) and value == REDACTED:
+                            continue
+                        if isinstance(value, bool):
+                            value = "true" if value else "false"
+                        elif not isinstance(value, str):
+                            value = str(value)
+                        items.append({
+                            "scope_kind": "connection_params", "scope_id": conn_id,
+                            "key": key, "value": value, "actor": default_actor,
+                            "_connection": True,
+                        })
+            else:
+                raise ValueError(f"未知配置节: {section!r}")
+        connection_items = [item for item in items if item.pop("_connection", False)]
+        preview = self.batch_set(items, dry_run=dry_run, default_actor=default_actor)
+        for item in connection_items:
+            entry: dict[str, Any] = {
+                "scope_kind": "connection_params", "scope_id": item["scope_id"],
+                "key": item["key"], "old": None, "new": item["value"],
+                "revision": None, "ok": True, "error": None, "skipped": False,
+            }
+            current = self.get_connection_param(item["scope_id"], item["key"])
+            entry["old"] = current
+            if not dry_run:
+                entry["revision"] = self.set_connection_param(
+                    item["scope_id"], item["key"], item["value"])
+            preview.append(entry)
+        return preview
+
+    # ---------- 生命周期 ----------
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self._conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def __enter__(self) -> ConfigStore:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
