@@ -68,6 +68,11 @@ class InternalEvent:
     lifecycle_kind: str = ""           # enable / disable / connect（生命周期事件）
     operator_id: Optional[int] = None  # 操作者（群管变动等）；缺省=actor_id
     target_id: Optional[int] = None    # 目标（poke 的被戳者等在边界提取）
+    # ---- 3.0 账号作用域：事件归属的本地账号与网关上报的账号身份 ----
+    # account_id：组合根在分发前按连接绑定填入（事件来源账号）；空 = 尚未接入多账号装配
+    # self_identity：OB12 事件里的 self{platform,user_id}（OB11 由 get_login_info/连接级绑定补齐）
+    account_id: str = ""
+    self_identity: Dict[str, Any] = field(default_factory=dict)
     notice_file: Dict[str, Any] = field(default_factory=dict)  # 上传/通知文件对象（边界提取）
     # 派生语义（router/策略层直接使用）
     is_mentioned: bool = False         # @bot_qq 或 @all
