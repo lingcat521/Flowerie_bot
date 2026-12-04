@@ -308,6 +308,7 @@ def _classify_call(case: Dict[str, Any], response: Dict[str, Any], result: CaseR
     result.expected = _brief({"result": expected_result}) if expected is not None else None
     if expected is None or actual_result == expected_result:
         result.outcome = OUT_PASS
+        result.passed = True
     else:
         result.outcome = OUT_WRONG_RESULT               # 返回值错误分类
         result.message = "返回值与预期不符"

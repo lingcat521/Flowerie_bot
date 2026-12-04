@@ -92,8 +92,10 @@ def _walk_component(app_dir: str, component: str) -> Tuple[List[Tuple[str, str]]
     if not os.path.isdir(root):
         return files, skips
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d != "__pycache__")
         for fname in sorted(filenames):
+            if fname.endswith(".pyc") or fname.endswith(".pyo"):
+                continue
             abspath = os.path.join(dirpath, fname)
             relpath = os.path.relpath(abspath, root)
             if os.path.islink(abspath):
