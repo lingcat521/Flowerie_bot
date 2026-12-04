@@ -175,7 +175,7 @@ def _onebot12() -> AdapterDescriptor:
     caps = CapabilitySet(
         states={
             Capability.MESSAGE_RECEIVE: CapState.PARTIAL,
-            Capability.MESSAGE_SEND: CapState.UNSUPPORTED,
+            Capability.MESSAGE_SEND: CapState.PARTIAL,
             Capability.MESSAGE_RECALL: CapState.UNSUPPORTED,
             Capability.IMAGE_RECEIVE: CapState.PARTIAL,
             Capability.IMAGE_SEND: CapState.UNSUPPORTED,
@@ -194,14 +194,15 @@ def _onebot12() -> AdapterDescriptor:
             Capability.LIGHT_APP_RECEIVE: CapState.UNKNOWN,
         },
         notes={
-            Capability.MESSAGE_RECEIVE: "解析器已生产化：段解析与 OB11 同形、ID 不透明字符串 [CODE]；组合根接线属 3.0 阶段二（container_wired=False），未实机验证（NOT_REAL_DEVICE_VALIDATED）",
+            Capability.MESSAGE_RECEIVE: "解析器已生产化：段解析与 OB11 同形、ID 不透明字符串 [CODE]；forward_ws/http_webhook 组合根已接（commit 031555f，AccountRuntimeAssembler 装配出站），未实机验证（NOT_REAL_DEVICE_VALIDATED）",
+            Capability.MESSAGE_SEND: "OneBot12ActionSerializer.send_message 存在且经 AccountScopeSender 装配出站 [CODE]；未实机验证（NOT_REAL_DEVICE_VALIDATED）",
             Capability.IMAGE_RECEIVE: "骨架把 file_id 映射成 images；v12 无普通 URL 字段，未接下载",
             Capability.FILE_RECEIVE: "骨架映射 file_id/file_name；下载动作未接线",
             Capability.FACE_RECEIVE: "规范 incoming 段未见 face；实现可扩展 -> unknown，不当作 unsupported",
             Capability.FORWARD_RECEIVE: "规范中未定位等价段 -> unknown",
         })
     return AdapterDescriptor("onebot12", "12", ("websocket", "websocket-reverse", "http", "http-webhook"), caps,
-                             "骨架适配器（src/adapters/onebot12_parser.py）；研究见 onebot12-research.md")
+                             "生产化解析器（src/adapters/onebot12_parser.py + onebot12_actions.py，394+ 行）；研究见 onebot12-research.md；reverse_ws 多连接服务端装配未接")
 
 
 _FACTORIES = (_onebot11, _milky, _onebot12)

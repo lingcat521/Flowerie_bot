@@ -137,8 +137,8 @@ def onebot12_under_test() -> AdapterUnderTest:
         parser=OneBot12EventParser(bot_qq=BOT_QQ),
         descriptor=get_descriptor("onebot12"),
         identity_field="type",
-        container_protocol="",  # 组合根装配属 3.0 阶段二（design.md §9）；解析器已生产化，接线前 container_wired 保持 False
-        container_wired=False,
+        container_protocol="universal_connections",  # 031555f 组合根已装配 forward_ws/http_webhook（design.md §9）；reverse_ws 多连接服务端仍未接
+        container_wired=True,
         message_event={"id": "evt-1", "time": 1700000000.5, "type": "message",
                        "detail_type": "group", "sub_type": "",
                        "self": {"platform": "qq", "user_id": str(BOT_QQ)},

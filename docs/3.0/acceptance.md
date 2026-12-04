@@ -69,7 +69,7 @@
 
 - reverse_ws 多连接服务端的**组合根装配**（服务端本体已交付 [FIXTURE]）。
 - http_poll（取事件动作轮询）：真机阶段按实现能力开放。
-- OB12 能力台账（capabilities.py 中 container_wired=False）：生产化完成后由集成阶段更新登记。
+- OB12 能力台账已按 031555f 组合根接线更新（container_wired=True｜forward_ws/http_webhook；MESSAGE_SEND=PARTIAL）；**reverse_ws 多连接服务端的装配未接**仍登记为缺口。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
 - 插件应用体系（§6）：阶段五。
 - 配置库键注册表仅覆盖 54 个全局键（2.x 全量 271 键的子集）：待补全注册（进行中）。
