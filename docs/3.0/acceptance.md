@@ -49,17 +49,23 @@
 - 五语言 SDK 跨语言调用：复用既有 `plugin.call` 总线与 SDK 契约测试（阶段五在插件应用上下文复验）`[CODE]`。
 - 插件应用（§6 的安装/升级/回退/锁文件）：**阶段五地基已交付（wave 7）**——应用清单/服务契约解析（`app_spec.py`，45 passed）、部署事务引擎（`app_deploy*.py`，31 passed，含真实事务中断幂等性 FaultyTxn 证明）、CLI 开发工具 check/test/pack（`tools/app_cli.py`，25 passed）、2.x 托管迁移盘点器（`app_inventory.py`，18 passed，只读+脱敏不变式断言）。**尚未交付**：锁文件 `flowerie.lock.json` 落盘与跨机导出复现、`services.call(alias, ...)` 别名解析调用链（接 PluginBus）、应用管理 WebUI 页（详情/升级差异/操作记录）、五语言 SDK 在应用上下文的复验、三平台产物实测、花璃群刊首发应用编排（fixture 已具备）。
 
-## 兼容台账（真机阶段填写；模板）
+## 兼容台账（文档级已登记，真机实测待填）
 
-| 软件 | 账号类型 | 协议 | 实现/版本 | 传输模式 | 入站文本 | 回执 | 备注 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| QQ | 个人 | OB11 | NapCat（版本） | 反向 WS | 待测 | 待测 | 既有路径 |
-| 微信 | 个人 | OB11 | Akasha/WeFlow（版本） | 待定 | 待测 | 待测 | BLOCKED |
-| 微信 | 个人 | OB12 | ComWeChat（版本） | 待定 | 待测 | 待测 | BLOCKED |
-| 微信 | 公众号 | OB11/12 | onebots/wechat、onebot-woap | 待定 | 待测 | 待测 | BLOCKED |
-| 企业微信 | 租户 | OB11/12 | onebots 企微适配器 | 待定 | 待测 | 待测 | BLOCKED |
-| Instagram | 专业 | OB11 | onebots Instagram Messaging | 待定 | 待测 | 待测 | BLOCKED |
-| 飞书 | 租户 | OB12 | onebots 飞书 | 待定 | 待测 | 待测 | BLOCKED |
+登记机制：`src/adapters/implementation_registry.py`（`ImplementationRegistry` + `known_descriptions()`）；证据等级与探测结果由 `record_probe` 保守单调写入（verified 不被 partial/unknown 降级）。下表为**文档级 [DOC] 登记**，真机联调后由探测结果替换。
+
+| 软件 | 账号类型 | 协议 | 实现 | 证据等级 | 传输模式 | 入站文本 | 回执 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| QQ | 个人 | OB11 | napcat（NapCatQQ，2.x 既有主链路默认协议端） | [DOC] | 反向 WS | 待测 | 待测 | 真机 BLOCKED BY EXTERNAL DEPENDENCY |
+| QQ | 个人 | OB11 | lagrange.onebot（SSOL） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| QQ | 个人 | OB11 | llbot（另提供 Milky 接入，§2 点名） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| 微信 | 个人 | OB11 | akashawe_chat（与 WeFlow 客户端桥接） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| 微信 | 个人 | OB11 | weflow（经 Akasha-WeChat 桥） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| 微信 | 个人 | OB12 | com_wechat（ComWeChatBotClient） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| 微信 | 公众号 | OB11 | onebot_woap（onebot-woap） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| 微信/企微/IG/飞书 | 多平台 | OB11/12 | onebots（ClawBot/iLink、公众号、企微、Instagram Messaging、飞书适配器） | [DOC] | 待定 | 待测 | 待测 | BLOCKED |
+| （参考）多平台 | — | OB11/12 | reference-bridge（本仓库 tests/fixtures 参考网关） | [CODE] | forward_ws/reverse_ws/http_webhook | [FIXTURE] 回环验证 | [FIXTURE] | 验收条件 2「没有内置名称的参考实现」；真机外 |
+
+**规则**：evidence_level==unknown 的行真机联调前一律标 BLOCKED BY EXTERNAL DEPENDENCY + note「真机联调未做」；unknown 不升 verified，verified 不被 partial/unknown 降级（`ImplementationRegistry` 单调性，37 passed 覆盖）。
 
 ## 纵向原型（§7 开头）状态
 
