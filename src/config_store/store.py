@@ -629,8 +629,17 @@ class ConfigStore:
                         })
             else:
                 raise ValueError(f"未知配置节: {section!r}")
-        connection_items = [item for item in items if item.pop("_connection", False)]
-        preview = self.batch_set(items, dry_run=dry_run, default_actor=default_actor)
+        # 连接参数条目必须从 batch_set 的输入里**剔除**：batch_set 对未知
+        # scope_kind（含 connection_params）判 ok=False 且 all-or-nothing，
+        # 混入会让全部配置值静默不落盘（w8-stage6 缺陷 B，xfail 守护）。
+        # 单遍分拣：pop 会破坏标记，不能先 pop 再按标记过滤。
+        connection_items, config_items = [], []
+        for item in items:
+            if item.pop("_connection", False):
+                connection_items.append(item)
+            else:
+                config_items.append(item)
+        preview = self.batch_set(config_items, dry_run=dry_run, default_actor=default_actor)
         for item in connection_items:
             entry: dict[str, Any] = {
                 "scope_kind": "connection_params", "scope_id": item["scope_id"],
