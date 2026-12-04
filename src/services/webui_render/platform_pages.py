@@ -118,6 +118,12 @@ def render_platform_page(*, body_html: str, nav: Sequence[Any], msg_html: str = 
 def _msg_html(msg: str, ok: bool = True) -> str:
     return render_message(msg, ok) if msg else ""
 
+# 连接向导「实现名」输入框的占位提示。必须是**普通字符串常量**再拼接进 HTML：
+# py314 下 f-string 的文本段不被 tokenize 当作 STRING，直接内联会让协议耦合
+# 扫描器（tests/test_protocol_coupling.py）把示例实现名误判为「核心层代码提及
+# 客户端」——示例文本属教学文案，不是代码事实。
+_WIZARD_IMPL_PLACEHOLDER = "留空走标准协议；自定义实现可填 napcat / onebots 等"
+
 # --- 总览首页（3.0.0.txt §4：各软件、已连接账号、待处理事件和需要人工处理的问题） ---
 
 
@@ -371,7 +377,7 @@ def render_connection_wizard(account: AccountRecord, platform: PlatformRecord,
             '<div class="row"><label class="row-info" for="wizard-impl"><span class="row-title">实现名</span>'
             '<span class="row-key">impl_hint</span></label>'
             '<div class="row-control"><input type="text" name="impl_hint" id="wizard-impl"'
-            f' value="{_esc(impl_default)}" placeholder="留空走标准协议；自定义实现可填 napcat / onebots 等"></div></div>'
+            ' value="' + _esc(impl_default) + '" placeholder="' + _WIZARD_IMPL_PLACEHOLDER + '"></div></div>'
             '<div class="row"><label class="row-info" for="wizard-transport"><span class="row-title">传输方式</span>'
             '<span class="row-key">transport</span></label>'
             f'<div class="row-control"><select name="transport" id="wizard-transport">{"".join(transport_options)}</select></div></div>'
