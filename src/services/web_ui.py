@@ -55,7 +55,7 @@ from src.services.webui_panels import (
 
 # 兼容导出：拆分后常量/辅助函数移入 webui_panels.appearance_panel
 from src.services.webui_panels.appearance_panel import MAX_UPLOAD_BYTES  # noqa: F401
-from src.services.webui_render import platform_router
+from src.services.webui_render import app_router, platform_router
 from src.services.webui_render.background import adaptive_rules, saved_crops
 from src.services.webui_render.file_parse import render_file_preview
 from src.services.webui_render.logs import render_logs
@@ -267,6 +267,8 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         app.router.add_get("/api/logs", self._handle_logs)
         # 3.0 平台化工作区（软件首页 / 账号工作区 / 连接向导 / 旧入口重定向；零 JS）
         platform_router.register(app, self)
+        # 插件应用管理（§6.5 管理页 + §4「插件应用」一级入口；零 JS）
+        app_router.register(app, self)
         return app
 
     def _pref(self, key: str, default: str = "") -> str:

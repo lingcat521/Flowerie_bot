@@ -47,6 +47,9 @@ KNOWN_SERVICES_AIOHTTP = {
     # 3.0 阶段四平台化工作区路由（Web UI 应用服务器面：HTTP 路由与响应，
     # 不做协议传输；与 webui_panels/* 同类）
     "src/services/webui_render/platform_router.py",
+    # 3.0 阶段五应用管理路由（Web UI 应用服务器面：HTTP 路由与响应，
+    # 不做协议传输；与 platform_router.py 同类）
+    "src/services/webui_render/app_router.py",
 }
 
 
