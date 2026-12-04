@@ -9,11 +9,14 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Union, get_args, get_origin
 
 import pytest
 
-from src.config_store import ConfigStore
+from src.config import Settings
+from src.config_store import BUILTIN_KEY_MAP, SCOPE_GLOBAL, ConfigStore
 from src.config_store.credentials import CredentialService, SecretBackend
+from src.config_store.schema import SOURCE_BUILTIN
 from src.migration import (
     ACTION_BIND,
     ACTION_CREATE_ACCOUNT,
@@ -376,25 +379,27 @@ def test_keep_unknown_items_preserved(legacy_root):
     keys = {i.key for i in unknown}
     assert "BOT_NICKNAME" in keys
     assert "MEMORY_PATH" in keys
-    # 未在 sources 出现的键（如 TOXIC_API_KEY 未设置）不进入计划，无幽灵项
-    assert _item_by_key(plan, "TOXIC_API_KEY") is None
+    # 未在 sources 出现、也未登记的键不进入计划，无幽灵项
+    # （TOXIC_API_KEY 等已随配置库键注册表补全进入计划，改用仍未登记的示例键）
+    assert _item_by_key(plan, "OPENAI_API_KEY") is None
 
 
 def test_unregistered_secret_key_planned_as_credential_ref(tmp_path):
     """未登记的 secret 键（有值）→ credential_ref，脱敏列出，apply 建引用但不写配置。"""
     root = tmp_path / "secret-unknown"
     (root / "data").mkdir(parents=True)
+    # MCP_AUTH_* 已登记进 BUILTIN_KEYS（配置库键注册表补全），这里改用仍未登记的 secret 示例键
     (root / ".env").write_text(
-        "BOT_QQ=111111111\nDEEPSEEK_API_KEY=sk-x\nMCP_AUTH_PASSWORD=mpw-test-123\n", encoding="utf-8"
+        "BOT_QQ=111111111\nDEEPSEEK_API_KEY=sk-x\nOPENAI_API_KEY=sk-openai-test-123\n", encoding="utf-8"
     )
     plan = build_migration_plan(root)
-    item = _item_by_key(plan, "MCP_AUTH_PASSWORD")
+    item = _item_by_key(plan, "OPENAI_API_KEY")
     assert item.action == ACTION_CREDENTIAL_REF
-    assert "mpw-test-123" not in item.old_value
+    assert "sk-openai-test-123" not in item.old_value
     assert "已配置(长度=" in item.old_value
     assert "未登记键" in item.note
-    ref = next(r for r in plan.secret_refs if r.key == "MCP_AUTH_PASSWORD")
-    assert ref.kind == "password"
+    ref = next(r for r in plan.secret_refs if r.key == "OPENAI_API_KEY")
+    assert ref.kind == "api_key"
 
 
 def test_apply_milky_connection(tmp_path, three_stores):
@@ -475,3 +480,251 @@ def test_build_plan_missing_bot_qq(tmp_path):
     assert bot is None  # 无 BOT_QQ 键则无 create_account 项
     # 已登记的 secret 键仍正常规划
     assert _item_by_key(plan, "DEEPSEEK_API_KEY").action == ACTION_CREDENTIAL_REF
+
+
+# ---------- 注册表覆盖与默认值一致性（src/config.py Settings ↔ BUILTIN_KEY_MAP） ----------
+
+# 不进全局键注册表的 Settings 字段（design.md §2/§5 归属裁决）：
+# - 账号/连接键（BOT_QQ/QQ_PROTOCOL/CLIENT_PROFILE/NAPCAT_*/MILKY_*/WS_TOKEN/HTTP_API_BASE/SEND_VIA_WS）：
+#   迁移已按账号 + 连接参数处理，不进配置库全局键；
+# - env_managed（面板只读，design §2 明确不扩）；
+# - BOT_NICKNAME：3.0 里是账号身份字段（昵称随账号），与 BOT_QQ 同批不进全局键；
+# - 数据/存储路径与 DATABASE_URL：部署层（§5 启动引导——.env 只需数据目录与库路径）；
+#   DATABASE_URL 含内联账密，secret 应以凭据引用入库而非明文配置值；
+# - List[str] 字段：§2 固定类型集无 list_str，json 校验不接受 2.x 逗号串；且
+#   POKE_REPLIES/ADMIN_RESPONSE_RULES 的默认值超过 from_2x._display 的 60 字符截断，
+#   注册会让默认值项被截断写盘（属 from_2x 已知限制，不注册以规避）。
+_NOT_GLOBAL_SETTINGS_FIELDS = frozenset(
+    {
+        "BOT_QQ", "QQ_PROTOCOL", "CLIENT_PROFILE", "NAPCAT_WS_MODE", "NAPCAT_WS_URL",
+        "NAPCAT_WS_AUTH_MODE", "NAPCAT_ACCESS_TOKEN", "MILKY_API_BASE", "MILKY_EVENT_URL",
+        "MILKY_ACCESS_TOKEN", "WS_TOKEN", "HTTP_API_BASE", "SEND_VIA_WS",
+        "WS_HOST", "WS_PORT", "LOG_LEVEL", "LOG_FORMAT",
+        "BOT_NICKNAME", "DATABASE_URL", "MEMORY_PATH", "SETTINGS_DB_PATH", "AUDIT_LOG_PATH",
+        "ARCHIVE_BASE_DIR", "CONTEXT_BACKUP_PATH", "DIGEST_DB_PATH", "DIGEST_EXPORT_DIR",
+        "PROFILE_DB_PATH", "QZONE_IMAGE_DIR", "QZONE_IMAGE_INDEX_PATH", "QZONE_HISTORY_PATH",
+        "GROUP_STYLE_RULES_PATH", "GROUP_NICKNAMES_PATH", "STICKER_DIR", "STICKER_DB_PATH",
+        "MEME_KNOWLEDGE_DB_PATH", "PLUGIN_DIR",
+        "POKE_REPLIES", "ADMIN_RESPONSE_RULES", "SEARCH_BLOCKED_DOMAINS",
+        "SEARCH_SEARXNG_INSTANCES", "MCP_ALLOWED_HOSTS", "IMAGE_ALLOWED_HOSTS",
+        # 非Settings 字段的 env_managed 键（反向断言用）
+        "FLOWERIE_DATA_DIR",
+    }
+)
+
+try:
+    from pydantic_core import PydanticUndefined as _PYDANTIC_UNDEFINED
+except ImportError:  # pragma: no cover - 与 from_2x._settings_defaults 同口径
+    _PYDANTIC_UNDEFINED = None
+
+
+def _settings_default(field_info) -> tuple[object, bool]:
+    """取 Settings 字段默认值；必填（无默认）返回 (None, True)。"""
+    default = field_info.default_factory() if field_info.default_factory is not None else field_info.get_default()
+    if _PYDANTIC_UNDEFINED is not None and default is _PYDANTIC_UNDEFINED:
+        return None, True
+    return default, False
+
+
+def _expected_value_types(annotation) -> frozenset[str]:
+    """Settings 注解 → 可接受的注册表 value_type 集合（str 类键允许 str/enum）。"""
+    if annotation is bool:
+        return frozenset({"bool"})
+    if annotation is int:
+        return frozenset({"int"})
+    if annotation is float:
+        return frozenset({"float"})
+    if annotation is str:
+        return frozenset({"str", "enum"})
+    origin = get_origin(annotation)
+    if origin is list:
+        (arg,) = get_args(annotation)
+        return frozenset({"list_int"}) if arg is int else frozenset({"json"})
+    if origin is Union:
+        inner = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if len(inner) == 1:
+            return _expected_value_types(inner[0])
+    raise AssertionError(f"未识别的 Settings 注解: {annotation!r}")
+
+
+def test_builtin_registry_covers_all_global_settings_fields():
+    """所有全局类 Settings 字段必须注册进 BUILTIN_KEYS，且默认值/类型与 Settings 逐字一致。
+
+    跳过账号/连接类、env_managed 与部署层字段（_NOT_GLOBAL_SETTINGS_FIELDS）；
+    必填无默认的字段（DEEPSEEK_API_KEY）不参与默认值比对。
+    """
+    for name, field_info in Settings.model_fields.items():
+        if name in _NOT_GLOBAL_SETTINGS_FIELDS:
+            continue
+        default, required = _settings_default(field_info)
+        if required:
+            continue
+        meta = BUILTIN_KEY_MAP.get(name)
+        assert meta is not None, f"全局类 Settings 字段未注册进 BUILTIN_KEYS: {name}"
+        assert meta.source == SOURCE_BUILTIN, f"{name} 应为 builtin 全局键，实际 source={meta.source}"
+        assert meta.default_value == default, (
+            f"{name}: 注册表默认值 {meta.default_value!r} 与 Settings 默认值 {default!r} 不一致")
+        assert meta.value_type in _expected_value_types(field_info.annotation), (
+            f"{name}: 注册表类型 {meta.value_type} 与 Settings 注解 {field_info.annotation} 不符")
+
+
+def test_every_registered_key_maps_to_settings_field():
+    """反向核对：BUILTIN_KEYS 里不存在凭空发明的键（env_managed 的 FLOWERIE_DATA_DIR 除外）。"""
+    for key, meta in BUILTIN_KEY_MAP.items():
+        if key in _NOT_GLOBAL_SETTINGS_FIELDS:
+            continue
+        assert key in Settings.model_fields, f"注册键不是 Settings 字段（幽灵键）: {key}"
+        assert meta.scope_kind == SCOPE_GLOBAL
+
+
+def test_account_and_connection_keys_not_global():
+    """账号/连接键明确不进全局注册表（design §2 归属裁决）。"""
+    from src.migration.from_2x import ACCOUNT_KEYS, CONNECTION_KEYS
+
+    for key in ACCOUNT_KEYS | CONNECTION_KEYS:
+        assert key not in BUILTIN_KEY_MAP or BUILTIN_KEY_MAP[key].source != SOURCE_BUILTIN, (
+            f"账号/连接键不应注册为 builtin 全局键: {key}")
+        assert key in _NOT_GLOBAL_SETTINGS_FIELDS
+
+
+# ---------- 补齐键的迁移端到端（不再落 skipped，作为配置项/凭据引用迁入） ----------
+
+_NEWLY_REGISTERED_ENV = """\
+# 2.19.7 .env：键注册表补齐前会落 skipped/keep_unknown 的全局类键（含真实有效值）
+BOT_QQ=123456789
+DEEPSEEK_API_KEY=sk-testsecret-abcdef123456
+TOXIC_API_KEY=sk-toxic-test-123456
+TOXIC_API_URL=https://toxic.example.com/v1
+VISION_MODEL=deepseek-v4-pro
+NATIVE_VISION_MODELS=Agents-A1,Preview-X
+WEB_UI_USERNAME=flowerie-admin
+WEB_UI_PASSWORD=pw-webui-test-123
+MCP_ENABLED=true
+MCP_AUTH_TYPE=bearer
+MCP_AUTH_TOKEN=tok-mcp-test-xyz
+SEARCH_DEEPSEEK_API_KEY=sk-search-test-456
+SEARCH_DEEPSEEK_BASE_URL=https://api.deepseek.com/anthropic/v2
+SEARCH_CACHE_TTL=3
+FILE_PARSE_FORMATS=txt,pdf
+ADMIN_ROLE_CACHE_SECONDS=120
+ADMIN_QQ_IDS=100,200
+MAX_PDF_PAGES=50
+# 以下两个值恰好等于内置默认 → 迁移不落盘（resolved_by_default，R1 语义保持）
+MAX_IMAGES_PER_MESSAGE=10
+MCP_MAX_TOOL_CALLS=5
+"""
+
+# 非秘密 set_config 项（env 或 DB 来源）→ 迁入后 config_values 的期望值
+_EXPECTED_CONFIG_VALUES = {
+    "TOXIC_API_URL": "https://toxic.example.com/v1",
+    "VISION_MODEL": "deepseek-v4-pro",
+    "NATIVE_VISION_MODELS": "Agents-A1,Preview-X",
+    "WEB_UI_USERNAME": "flowerie-admin",
+    "MCP_ENABLED": True,
+    "MCP_AUTH_TYPE": "bearer",
+    "SEARCH_DEEPSEEK_BASE_URL": "https://api.deepseek.com/anthropic/v2",
+    "SEARCH_CACHE_TTL": 3,
+    "FILE_PARSE_FORMATS": "txt,pdf",
+    "ADMIN_ROLE_CACHE_SECONDS": 120,
+    "ADMIN_QQ_IDS": [100, 200],
+    "MAX_PDF_PAGES": 50,
+    "SEARCH_FETCH_MAX_CHARS": 4000,  # DB 待同步项
+    "VISION_TIMEOUT": 60,            # DB app_config 项
+}
+
+# secret 项 → 迁入后 config_values 只存 ref_id，明文只进 vault
+_EXPECTED_SECRET_VALUES = {
+    "TOXIC_API_KEY": "sk-toxic-test-123456",
+    "WEB_UI_PASSWORD": "pw-webui-test-123",
+    "MCP_AUTH_TOKEN": "tok-mcp-test-xyz",
+    "SEARCH_DEEPSEEK_API_KEY": "sk-search-test-456",
+}
+
+
+@pytest.fixture()
+def completed_legacy_root(tmp_path):
+    """含补齐键的 2.19.7 样本：.env（手工值 + secrets）+ settings.db（待同步 + app_config）。"""
+    root = tmp_path / "legacy-full"
+    (root / "data").mkdir(parents=True)
+    (root / ".env").write_text(_NEWLY_REGISTERED_ENV, encoding="utf-8")
+
+    repo = SettingsRepository(str(root / "data" / "settings.db"))
+    # app_config：已发布运行值（非待同步）
+    repo.set_configs({"VISION_TIMEOUT": "60"})
+    # 待同步（sync_env=True → app_config_env_pending）
+    repo.set_configs({"SEARCH_FETCH_MAX_CHARS": "4000"}, sync_env=True)
+    repo.close()
+    return root
+
+
+def test_build_plan_newly_registered_keys_not_skipped(completed_legacy_root):
+    """预览：补齐键不再 keep_unknown/未登记，secret 键不再带「未登记键」备注。"""
+    plan = build_migration_plan(completed_legacy_root)
+
+    for key in _EXPECTED_CONFIG_VALUES:
+        item = _item_by_key(plan, key)
+        assert item is not None, f"补齐键未进入迁移计划: {key}"
+        assert item.action == ACTION_SET_CONFIG, f"{key}: 动作应为 set_config，实际 {item.action}"
+        assert item.target_scope == SCOPE_GLOBAL
+        assert item.source in (SOURCE_MANUAL_ENV, SOURCE_PENDING_DB, SOURCE_APP_CONFIG)
+    # 来源分类：手工 .env 键 manual_env；DB 待同步键 pending_db；app_config 键 app_config
+    assert _item_by_key(plan, "TOXIC_API_URL").source == SOURCE_MANUAL_ENV
+    assert _item_by_key(plan, "SEARCH_FETCH_MAX_CHARS").source == SOURCE_PENDING_DB
+    assert _item_by_key(plan, "VISION_TIMEOUT").source == SOURCE_APP_CONFIG
+
+    for key in _EXPECTED_SECRET_VALUES:
+        item = _item_by_key(plan, key)
+        assert item is not None, f"补齐 secret 键未进入迁移计划: {key}"
+        assert item.action == ACTION_CREDENTIAL_REF
+        assert item.target_scope == SCOPE_GLOBAL
+        assert item.note == "", f"{key} 不应再带未登记键备注: {item.note!r}"
+        assert _EXPECTED_SECRET_VALUES[key] not in item.old_value  # 脱敏视图
+    # 这批键都不再是 keep_unknown
+    unknown_keys = {i.key for i in plan.items if i.action == ACTION_KEEP_UNKNOWN}
+    assert not (set(_EXPECTED_CONFIG_VALUES) | set(_EXPECTED_SECRET_VALUES)) & unknown_keys
+
+
+def test_apply_migrates_newly_registered_keys(completed_legacy_root, three_stores):
+    """落库：补齐键作为配置项/凭据引用迁入；默认值相等的键仍被跳过（R1 语义）。"""
+    account_repo, config_store, credential_service = three_stores
+    plan = build_migration_plan(completed_legacy_root)
+    result = apply_migration(
+        plan, account_repo=account_repo, config_store=config_store, credential_service=credential_service
+    )
+
+    assert result.status == "ok"
+    assert not result.errors
+
+    # 非秘密键：值落 config_values（类型经 normalize_value 规范化）
+    for key, expected in _EXPECTED_CONFIG_VALUES.items():
+        assert config_store.get("global", "", key) == expected, f"{key} 迁入值不符"
+
+    # secret 键：config 只存 ref_id，明文只在 vault
+    for key, plaintext in _EXPECTED_SECRET_VALUES.items():
+        ref_value = config_store.get("global", "", key)
+        assert isinstance(ref_value, str) and ref_value.startswith("cref_"), f"{key} 应迁入为凭据引用"
+        assert plaintext not in ref_value
+        assert credential_service.resolve(ref_value) == plaintext
+
+    # skipped：无「键未注册」；默认值相等的键仍 resolved_by_default
+    unregistered = [s for s in result.skipped if s.get("reason") == "键未注册"]
+    assert unregistered == []
+    resolved_by_default = {s.get("key") for s in result.skipped if s.get("reason") == "resolved_by_default"}
+    assert {"MAX_IMAGES_PER_MESSAGE", "MCP_MAX_TOOL_CALLS"} <= resolved_by_default
+    assert config_store.get("global", "", "MAX_IMAGES_PER_MESSAGE") is None
+    assert config_store.get("global", "", "MCP_MAX_TOOL_CALLS") is None
+    # 预览仍列出这些项（逐项比对有效值需要）
+    assert _item_by_key(plan, "MAX_IMAGES_PER_MESSAGE").source == SOURCE_MANUAL_ENV
+    assert _item_by_key(plan, "MCP_MAX_TOOL_CALLS").source == SOURCE_MANUAL_ENV
+
+    # 表级扫描：config_values 不含任何 secret 明文
+    raw = sqlite3.connect(str(completed_legacy_root.parent / "fresh" / "config_store.db"))
+    try:
+        rows = raw.execute("SELECT key, value FROM config_values").fetchall()
+        for key, value in rows:
+            for plaintext in _EXPECTED_SECRET_VALUES.values():
+                assert plaintext not in value, f"secret 明文泄漏到 config_values: {key}"
+    finally:
+        raw.close()
+
+    assert "3.0.0" in config_store.applied_migrations()
