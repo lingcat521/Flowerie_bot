@@ -1,0 +1,7 @@
+[
+  {
+    "name": "broken 握手失败",
+    "call": {"target": "broken_py", "method": "greet", "params": {}},
+    "expect": {"result": {"ok": true, "value": "never"}}
+  }
+]

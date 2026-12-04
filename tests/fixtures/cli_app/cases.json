@@ -1,0 +1,41 @@
+[
+  {
+    "name": "worker greet 通过",
+    "call": {"target": "worker_py", "method": "greet", "params": {"name": "flowerie"}},
+    "expect": {"result": {"ok": true, "value": "hello flowerie"}}
+  },
+  {
+    "name": "worker greet 返回值错误",
+    "call": {"target": "worker_py", "method": "greet", "params": {"name": "flowerie"}},
+    "expect": {"result": {"ok": true, "value": "hello wrong"}}
+  },
+  {
+    "name": "worker greet 权限拒绝",
+    "call": {"target": "worker_py", "method": "greet", "params": {}},
+    "approved": [],
+    "expect_error": "PERMISSION_DENIED"
+  },
+  {
+    "name": "editor publish 通过",
+    "call": {"target": "editor_py", "method": "publish", "params": {"lines": ["标题", "正文"]}},
+    "expect": {"result": {"ok": true, "value": {"published": 2, "lines": ["标题", "正文"]}}}
+  },
+  {
+    "name": "editor 事件经 greeter 链路",
+    "event": "message",
+    "payload": {"text": "/greet flowerie", "group_id": 10001},
+    "expect_actions": [{"type": "send_message", "group_id": 10001, "message": "hello flowerie"}]
+  },
+  {
+    "name": "未知方法",
+    "call": {"target": "worker_py", "method": "ghost", "params": {}},
+    "expect_error": "METHOD_NOT_FOUND"
+  },
+  {
+    "name": "worker 动作被记录端捕获",
+    "component": "worker_py",
+    "event": "message",
+    "payload": {"text": "/notify", "group_id": 10001},
+    "expect_actions": []
+  }
+]

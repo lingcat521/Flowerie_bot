@@ -1,0 +1,9 @@
+{
+  "id": "broken_py",
+  "name": "Broken Component",
+  "version": "1.0.0",
+  "runtime": "python",
+  "entry": "plugin.py",
+  "api_version": "1",
+  "permissions": ["plugin.call"]
+}

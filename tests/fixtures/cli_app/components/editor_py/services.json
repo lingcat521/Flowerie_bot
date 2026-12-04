@@ -1,0 +1,17 @@
+{
+  "requires": [
+    {
+      "service": "flowerie.demo.greeter",
+      "major": 1,
+      "methods": [
+        {
+          "name": "greet"
+        }
+      ],
+      "alias": "greeter",
+      "permissions": [
+        "read_message"
+      ]
+    }
+  ]
+}
