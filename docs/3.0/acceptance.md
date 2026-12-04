@@ -47,7 +47,7 @@
 ### 6. v1 插件兼容 + 五语言 SDK 跨语言调用 + 三平台产物
 - v1 插件兼容：QQ 单账号主链路未动，既有插件测试套件即回归门禁 `[CODE]`；QQ 兼容视图 `src/core/legacy_compat.py`。
 - 五语言 SDK 跨语言调用：复用既有 `plugin.call` 总线与 SDK 契约测试（阶段五在插件应用上下文复验）`[CODE]`。
-- 插件应用（§6 的安装/升级/回退/锁文件）：**阶段五交付**，本阶段不做。
+- 插件应用（§6 的安装/升级/回退/锁文件）：**阶段五地基已交付（wave 7）**——应用清单/服务契约解析（`app_spec.py`，45 passed）、部署事务引擎（`app_deploy*.py`，31 passed，含真实事务中断幂等性 FaultyTxn 证明）、CLI 开发工具 check/test/pack（`tools/app_cli.py`，25 passed）、2.x 托管迁移盘点器（`app_inventory.py`，18 passed，只读+脱敏不变式断言）。**尚未交付**：锁文件 `flowerie.lock.json` 落盘与跨机导出复现、`services.call(alias, ...)` 别名解析调用链（接 PluginBus）、应用管理 WebUI 页（详情/升级差异/操作记录）、五语言 SDK 在应用上下文的复验、三平台产物实测、花璃群刊首发应用编排（fixture 已具备）。
 
 ## 兼容台账（真机阶段填写；模板）
 
@@ -73,7 +73,7 @@
 - http_poll（取事件动作轮询）：真机阶段按实现能力开放。
 - OB12 能力台账已按 031555f 组合根接线更新（container_wired=True｜forward_ws/http_webhook；MESSAGE_SEND=PARTIAL）；**reverse_ws 多连接服务端的装配未接**仍登记为缺口。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
-- 插件应用体系（§6）：阶段五。
+- 插件应用体系剩余件（锁文件/services.call 调用链/管理页/SDK 复验/三平台产物/群刊编排）：阶段五收尾。
 - `XOAuth._invalid` 集合只增不减（重绑后 is_authorized 不恢复，需新实例）。
 - `from_2x._display` 对 list 默认 60 字符截断 → POKE_REPLIES/ADMIN_RESPONSE_RULES 等 List[str] 内容键无法注册（会被截断成非法 JSON）；schema 增列 list_str 类型后补。
 - WebUI 旧入口 `/panel/nicknames` 已有既有 GET 路由不能覆盖；`/panel?tab=nicknames` 查询式书签需改 `_handle_panel` 内部逻辑（待裁决）。
