@@ -73,8 +73,10 @@
 - http_poll（取事件动作轮询）：真机阶段按实现能力开放。
 - OB12 能力台账已按 031555f 组合根接线更新（container_wired=True｜forward_ws/http_webhook；MESSAGE_SEND=PARTIAL）；**reverse_ws 多连接服务端的装配未接**仍登记为缺口。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
-- 插件应用体系剩余件（锁文件/services.call 调用链/管理页/SDK 复验/三平台产物/群刊编排）：阶段五收尾。
-- `XOAuth._invalid` 集合只增不减（重绑后 is_authorized 不恢复，需新实例）。
-- `from_2x._display` 对 list 默认 60 字符截断 → POKE_REPLIES/ADMIN_RESPONSE_RULES 等 List[str] 内容键无法注册（会被截断成非法 JSON）；schema 增列 list_str 类型后补。
+- 插件应用体系剩余件（锁文件/services.call 调用链/管理页/SDK 复验/三平台产物/群刊编排）：**大部分已交付**——锁文件 `app_lock.py`（35 passed）、`services.call` 调用链 `app_services.py`（38 passed）、应用管理页 `app_pages.py`+`app_router.py`（28 passed）、群刊首发应用双排版器验收（13 passed）、托管卸载 `app_lifecycle.py`（22 passed）、X 轮询闭环 `x_poller.py`（23 passed）。剩余：SDK 五语言矩阵复验（进行中）、三平台产物实测（无对应机器 BLOCKED）、session_scope 登记表。
+- ~~`XOAuth._invalid` 集合只增不减~~ **已修复**：`clear_invalid` 公开方法 + 成功路径自动清除（w8-gapfix）。
+- ~~`from_2x._display` 对 list 默认 60 字符截断~~ **已修复**（w8-gapfix）：列表默认值完整序列化，apply 写盘兜底用原始值；POKE_REPLIES 类键的注册阻塞取消（schema 增列 list_str 类型仍待补）。
 - WebUI 旧入口 `/panel/nicknames` 已有既有 GET 路由不能覆盖；`/panel?tab=nicknames` 查询式书签需改 `_handle_panel` 内部逻辑（待裁决）。
-- platform_nav.ACCOUNT_PAGES 未登记 overview/connections/diagnostics/config 页名（platform_pages 已用 account_page_url 绕开校验）。
+- ~~platform_nav.ACCOUNT_PAGES 未登记 overview/connections/diagnostics/config 页名~~ **已修复**（w8-gapfix）。
+- ~~w8-stage6 缺陷 A（http_webhook 事件入站未接线 + 向导参数名不一致）~~ **已修复**：`src/transport/webhook_ingress.py` 接收端接入 main.py 组合根（路由四路优先级 + 异常隔离，10 passed）；装配器兼容向导键名（url > gateway_url > http_action_url）。
+- ~~w8-stage6 缺陷 B（import_toml 把 connection_params 混入 batch_set，配置值静默不落盘）~~ **已修复**：单遍分拣连接/配置列表；xfail 守护已转 xpass。
