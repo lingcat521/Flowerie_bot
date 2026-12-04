@@ -1,9 +1,9 @@
 """tools/app_cli.py 三条命令的验收测试（3.0.0.txt §6.5 开发工具）。
 
 夹具：
-- tests/fixtures/cli_app/       合法双组件应用（editor_py requires greeter -> worker_py provides）
-- tests/fixtures/cli_app_bad/   非法变体：四类问题各一 + 一个加载即崩的 broken_py（握手失败）
-- tests/fixtures/cli_app_fatal/ 不可解析的 flowerie.app.json（fatal-parse-error）
+- tests/app_fixtures/cli_app/       合法双组件应用（editor_py requires greeter -> worker_py provides）
+- tests/app_fixtures/cli_app_bad/   非法变体：四类问题各一 + 一个加载即崩的 broken_py（握手失败）
+- tests/app_fixtures/cli_app_fatal/ 不可解析的 flowerie.app.json（fatal-parse-error）
 
 无真网络、无真 socket：测试端是内存记录（RecordingEndpoint）；子进程在用例结束前后
 都被 AppTestRig.shutdown_all() 清理。
@@ -31,7 +31,7 @@ from src.plugins.app_test import (
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FIXTURES = os.path.join(ROOT, "tests", "fixtures")
+FIXTURES = os.path.join(ROOT, "tests", "app_fixtures")
 CLI = os.path.join(ROOT, "tools", "app_cli.py")
 
 

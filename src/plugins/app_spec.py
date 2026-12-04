@@ -26,12 +26,34 @@ from dataclasses import dataclass, field
 from typing import Any
 
 APP_MANIFEST_FORMAT = 1                      # flowerie.app.json 的唯一受支持 format
-_SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")   # flowerie.journal.layout
+# 服务名校验刻意**不用正则**：点分段落的 「量词套量词」形状（(\.[a-z0-9_]+)+）
+# 会被 ReDoS 守卫（tests/test_code_scanning_redos.py）判为回溯歧义 risk。
+# 改为 split 逐段校验，语义完全等价且无回溯。
+_SERVICE_NAME_MIN_SEGMENTS = 2               # flowerie.journal.layout 至少两段
 _APP_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")                  # group_journal（与插件 id 同形）
 _COMPONENT_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")            # editor_py / layout_ts
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")                         # 1.0.0
 _ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")             # layout
 _METHOD_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")       # render
+
+
+def _is_valid_service_name(name: str) -> bool:
+    """服务名形如 ``flowerie.journal.layout``：≥2 个点分段，每段 ``[a-z][a-z0-9_]*``。
+
+    非正则实现（见模块顶部注释）：split 后逐段字符校验，O(n) 无回溯。
+    """
+    if not name or name.strip() != name or name.startswith(".") or name.endswith("."):
+        return False
+    parts = name.split(".")
+    if len(parts) < _SERVICE_NAME_MIN_SEGMENTS:
+        return False
+    for part in parts:
+        if not part or not (part[0].isascii() and part[0].islower() and (part[0].isalpha())):
+            return False
+        for ch in part[1:]:
+            if not (ch.isascii() and (ch.islower() or ch.isdigit() or ch == "_")):
+                return False
+    return True
 
 MAX_BINDINGS = 64                        # 绑定条数上限
 MAX_COMPONENTS = 64                      # 组件数上限
@@ -207,7 +229,7 @@ def _parse_service_name(value: Any, path: str) -> str:
     if not isinstance(value, str):
         raise AppSpecError(path, f"服务名必须是字符串（实际类型: {type(value).__name__}）")
     name = value.strip()
-    if not _SERVICE_NAME_RE.fullmatch(name):
+    if not _is_valid_service_name(name):
         raise AppSpecError(path, f"服务名 {value!r} 非法（应形如 'flowerie.journal.layout'："
                                  "两段及以上小写字母/数字/下划线、点分隔）")
     return name

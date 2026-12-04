@@ -31,7 +31,7 @@ from src.plugins.app_spec import (
     resolve_bindings,
 )
 
-FIXTURE_DIR = Path(__file__).parent / "fixtures" / "group_journal"
+FIXTURE_DIR = Path(__file__).parent / "app_fixtures" / "group_journal"
 SERVICE = "flowerie.journal.layout"
 
 
