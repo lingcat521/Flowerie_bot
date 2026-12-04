@@ -575,6 +575,28 @@ async def main():
             _assembled = [rt for rt in _assembler.runtimes if rt.status == STATUS_ASSEMBLED]
             if _assembled:
                 workers.push_async_callback(_close_owned, _assembler.stop_all)
+                # http_webhook 账号的事件入站接收端（design.md §4；w8-stage6
+                # 缺陷 A 的组合根补件）：只在有 http_webhook 装配账号时启动，
+                # 端口默认 0 自动分配（FLOWERIE_WEBHOOK_PORT 可固定）。
+                _webhook_server = None
+                if any(rt.connection is not None and rt.connection.transport_kind == "http_webhook"
+                       for rt in _assembled):
+                    from src.transport.webhook_ingress import WebhookIngressServer
+
+                    _webhook_server = WebhookIngressServer(
+                        _conn_manager,
+                        host=str(getattr(config, "WS_HOST", "127.0.0.1") or "127.0.0.1"),
+                        port=int(getattr(config, "FLOWERIE_WEBHOOK_PORT", 0) or 0))
+                    try:
+                        await _webhook_server.start()
+                        ingress.push_async_callback(_close_owned, _webhook_server.stop)
+                        logger.info("webhook_ingress_listening port=%s",
+                                    _webhook_server.actual_port,
+                                    extra={"event": "webhook_ingress_listening",
+                                           "port": _webhook_server.actual_port})
+                    except Exception:  # noqa: BLE001 - 接收端失败不拖垮主链路
+                        logger.exception("webhook_ingress_start_failed")
+                        _webhook_server = None
                 try:
                     await _assembler.start_all()
                     # 按连接实际状态记日志：start_all 只是发起连接，异步握手完成前

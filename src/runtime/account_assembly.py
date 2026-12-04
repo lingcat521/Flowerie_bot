@@ -431,9 +431,18 @@ class AccountRuntimeAssembler:
         return runtime
 
     def _read_connection_params(self, connection_id: str) -> Dict[str, Any]:
-        """从 config_store 读连接参数并组装 UniversalConnection.params。"""
+        """从 config_store 读连接参数并组装 UniversalConnection.params。
+
+        url 的来源按优先级兼容：``url``（装配器视角的标准名）>
+        ``gateway_url``（WebUI 连接向导 forward_ws）>
+        ``http_action_url``（向导 http_webhook 的动作出站地址；
+        webhook 入站端点 ``http_event_url`` 由组合根的 HTTP 接收服务 reads）。
+        三者均为向导/装配器同一职责的不同键名，统一在此对齐——
+        消除 w8-stage6 缺陷 A 的参数名不一致部分。
+        """
         raw = self._config_store.list_connection_params(connection_id)
-        url = str(raw.get("url") or "").strip()
+        url = str(raw.get("url") or raw.get("gateway_url")
+                  or raw.get("http_action_url") or "").strip()
         if not url:
             raise ValueError("连接缺少 url 参数（connection_id=%s，config_store.connection_params）" % connection_id)
         params: Dict[str, Any] = {"url": url}
