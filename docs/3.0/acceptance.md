@@ -35,8 +35,10 @@
 
 ### 4. X OAuth 绑定 + 提及 + 人工发布 + 异常恢复
 - 代码 + `httpx.MockTransport` 测试桩全分支：OAuth2 PKCE、mentions 分页/去重/高水位、发帖/回复、pending_receipt、429/401 恢复 `[FIXTURE]`。
+- 编排胶水层（wave 6）：`x_binding.py`（bind_account/refresh_serial/invalidate）+ `x_workflow.py`（poll_mentions/拟稿→人工发布）+ 19 passed `[FIXTURE]`；token 明文字节级扫描确认不落库表（只进 vault）。
 - 真账号链路：**BLOCKED BY EXTERNAL DEPENDENCY**。
 - DM：按授权开放，未授权一律 UNSUPPORTED `[DOC]`。
+- 原子能力缺口登记：`XOAuth._invalid` 集合只增不减（重绑后无公开清除接口，需新实例才恢复 `is_authorized`），建议补 `clear_invalid`。
 
 ### 5. 2.19.7 样本升级迁移
 - **可在本机完整验收**：`tests/test_migration_from_2x.py` 构造样本（手工 `.env`、DB 待同步项、app_config、插件 KV）→ 预览逐项比对 → 事务应用 → 重复迁移幂等 `[FIXTURE]`。
@@ -61,8 +63,8 @@
 
 ## 纵向原型（§7 开头）状态
 
-- 现有 QQ + 一个非 NapCat 端同时在线、回复回原账号：**代码路径本阶段交付**（统一连接 + 账号作用域），真机闭环 BLOCKED BY EXTERNAL DEPENDENCY。
-- 面板改账号设置 → 重启后只影响该账号：配置库账号作用域 + 迁移 `[CODE/FIXTURE]`；面板 UI 阶段四。
+- 现有 QQ + 一个非 NapCat 端同时在线、回复回原账号：**`tests/test_vertical_prototype.py` 已交付 [FIXTURE]**——QQ 默认账号（OB11 reverse 存量路径）+ 飞书账号（OB12 forward_ws 新路径）同时在线，两端同发同一文本、各自原账号收到罐头回复、无跨账号串号；QQ 侧确认仍走 `message_router`/`ws_server`（v1 插件路径不变）。真机闭环 BLOCKED BY EXTERNAL DEPENDENCY。
+- 面板改账号设置 → 重启后只影响该账号：配置库账号作用域 + 迁移 `[CODE/FIXTURE]`；**行为级证据 [FIXTURE]**：飞书账号 `DAILY_AI_CALL_BUDGET=1` → 重启后第二条消息被账号级预算拦截（`budget_rejected` 日志），QQ 侧连发两条照常回复。
 - 旧 QQ 插件仍可工作：既有链路未动 `[CODE]`。
 
 ## 已知缺口（不删）
@@ -72,4 +74,7 @@
 - OB12 能力台账已按 031555f 组合根接线更新（container_wired=True｜forward_ws/http_webhook；MESSAGE_SEND=PARTIAL）；**reverse_ws 多连接服务端的装配未接**仍登记为缺口。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
 - 插件应用体系（§6）：阶段五。
-- 配置库键注册表仅覆盖 54 个全局键（2.x 全量 271 键的子集）：待补全注册（进行中）。
+- `XOAuth._invalid` 集合只增不减（重绑后 is_authorized 不恢复，需新实例）。
+- `from_2x._display` 对 list 默认 60 字符截断 → POKE_REPLIES/ADMIN_RESPONSE_RULES 等 List[str] 内容键无法注册（会被截断成非法 JSON）；schema 增列 list_str 类型后补。
+- WebUI 旧入口 `/panel/nicknames` 已有既有 GET 路由不能覆盖；`/panel?tab=nicknames` 查询式书签需改 `_handle_panel` 内部逻辑（待裁决）。
+- platform_nav.ACCOUNT_PAGES 未登记 overview/connections/diagnostics/config 页名（platform_pages 已用 account_page_url 绕开校验）。
