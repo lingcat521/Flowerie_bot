@@ -577,12 +577,26 @@ async def main():
                 workers.push_async_callback(_close_owned, _assembler.stop_all)
                 try:
                     await _assembler.start_all()
+                    # 按连接实际状态记日志：start_all 只是发起连接，异步握手完成前
+                    # connection.state 可能仍是 connecting/degraded——无条件记
+                    # account_online 会把「未连上」报成「在线」（可观测性失真，
+                    # 由 wa-regression [TXT] boot 实测指出）。online 才记
+                    # account_online，否则记 account_connecting。
                     for _rt in _assembled:
-                        logger.info("account_online account=%s platform=%s",
-                                    _rt.account_id, _rt.platform_id,
-                                    extra={"event": "account_online",
-                                           "account_id": _rt.account_id,
-                                           "platform_id": _rt.platform_id})
+                        _state = getattr(getattr(_rt, "connection", None), "state", None)
+                        if _state == "online":
+                            logger.info("account_online account=%s platform=%s",
+                                        _rt.account_id, _rt.platform_id,
+                                        extra={"event": "account_online",
+                                               "account_id": _rt.account_id,
+                                               "platform_id": _rt.platform_id})
+                        else:
+                            logger.info("account_connecting account=%s platform=%s state=%s",
+                                        _rt.account_id, _rt.platform_id, _state,
+                                        extra={"event": "account_connecting",
+                                               "account_id": _rt.account_id,
+                                               "platform_id": _rt.platform_id,
+                                               "state": _state})
                 except Exception:  # noqa: BLE001 - 连接失败不拖垮 2.x 主链路
                     logger.exception("account_connections_start_failed")
             poster = getattr(message_router, "_qzone_poster", None)

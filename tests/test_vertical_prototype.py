@@ -377,7 +377,7 @@ async def test_dual_endpoint_online_and_reply_roundtrip(tmp_path):
         # 就绪判据：QQ 存量 ws_server 已起 + 飞书账号经 3.0 装配上线
         bot.wait_ready([
             "WebSocket server started",                              # 存量 ws_server（reverse 监听）
-            "account_online account=%s platform=feishu" % FEISHU_ACCOUNT_ID,  # 3.0 装配上线
+            "account_connecting account=%s platform=feishu" % FEISHU_ACCOUNT_ID,  # 3.0 装配已发起连接（在线状态以 wait_for_client 为准）
         ])
         assert await gateway_b.wait_for_client(timeout=30.0), \
             "飞书账号的 UniversalConnection 未连入网关 B\n%s" % bot.tail(40)
@@ -466,7 +466,7 @@ async def test_account_scope_config_isolation(tmp_path):
         bot.start()
         bot.wait_ready([
             "WebSocket server started",
-            "account_online account=%s platform=feishu" % FEISHU_ACCOUNT_ID,
+            "account_connecting account=%s platform=feishu" % FEISHU_ACCOUNT_ID,
         ])
         assert await gateway_b.wait_for_client(timeout=30.0), "飞书连接未就绪\n%s" % bot.tail(40)
         await gateway_a.connect_reverse("ws://127.0.0.1:%d" % ws_port)
@@ -500,7 +500,7 @@ async def test_account_scope_config_isolation(tmp_path):
             bot2.start()
             bot2.wait_ready([
                 "WebSocket server started",
-                "account_online account=%s platform=feishu" % FEISHU_ACCOUNT_ID,
+                "account_connecting account=%s platform=feishu" % FEISHU_ACCOUNT_ID,
             ])
             assert await gateway_b.wait_for_client(timeout=30.0), "重启后飞书连接未就绪\n%s" % bot2.tail(40)
             await gateway_a.connect_reverse("ws://127.0.0.1:%d" % ws_port)
