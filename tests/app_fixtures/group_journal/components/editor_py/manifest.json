@@ -1,0 +1,16 @@
+{
+  "id": "editor_py",
+  "name": "花璃群刊 编辑组件",
+  "version": "1.0.0",
+  "author": "Flowerie",
+  "description": "§6.1 首发应用「花璃群刊」：/群刊 <关键词> → 本群知识词条 → 交给排版组件 → 发刊、存草稿",
+  "runtime": "python",
+  "entry": "main.py",
+  "api_version": "1",
+  "permissions": [
+    "read_message",
+    "read_group_knowledge",
+    "send_message",
+    "plugin.call.*"
+  ]
+}

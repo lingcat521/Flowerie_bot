@@ -1,0 +1,11 @@
+{
+  "id": "layout_go",
+  "name": "花璃群刊 排版组件（Go，可替换实现）",
+  "version": "1.0.0",
+  "author": "另一位作者",
+  "description": "§6.1「下一版想换成另一位作者写的 Go 排版器」：同契约 flowerie.journal.layout@1 render",
+  "runtime": "exec",
+  "entry": "run.sh",
+  "api_version": "1",
+  "permissions": []
+}

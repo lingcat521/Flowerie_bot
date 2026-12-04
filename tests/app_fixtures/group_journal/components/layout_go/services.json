@@ -1,0 +1,28 @@
+{
+  "provides": [
+    {
+      "service": "flowerie.journal.layout",
+      "major": 1,
+      "methods": [
+        {
+          "name": "render",
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" },
+              "items": { "type": "array" }
+            },
+            "required": ["title", "items"]
+          },
+          "returns_schema": {
+            "type": "object",
+            "properties": {
+              "lines": { "type": "array" }
+            },
+            "required": ["lines"]
+          }
+        }
+      ]
+    }
+  ]
+}
