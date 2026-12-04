@@ -219,6 +219,18 @@ def test_account_pages_cover_design_pages():
     assert all(isinstance(label, str) and label for label in ACCOUNT_PAGES.values())
 
 
+def test_account_pages_include_workspace_landing_pages():
+    """阶段四落地的账号工作区页（overview/connections/diagnostics/config）已登记进 ACCOUNT_PAGES。
+
+    此前这四个页名未登记，platform_pages 只能用本模块的 account_page_url 绕开
+    account_workspace_url 的页名校验；登记后两条 URL 路径对它们一致放行。
+    """
+    for page in ("overview", "connections", "diagnostics", "config"):
+        assert page in ACCOUNT_PAGES
+        assert account_workspace_url("qq", "acc_aaaaaaaa", page) == (
+            f"/panel/platforms/qq/accounts/acc_aaaaaaaa/{page}")
+
+
 def test_add_account_url_always_available():
     assert add_account_url() == ADD_ACCOUNT_URL == "/panel/platforms/new"
     assert add_account_url("qq") == "/panel/platforms/qq/accounts/new"

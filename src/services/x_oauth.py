@@ -13,7 +13,8 @@
 明文凭据只存在于凭据库，本模块只按 ref 引用，日志里绝不打印 token 原文。
 
 失效处理：token 端点或 ``users_me`` 返回 401 → 标记该账号授权失效（``is_authorized`` 返回
-False、结果对象带 ``revoked=True``），**不抛崩**；重绑由集成阶段人工触发。
+False、结果对象带 ``revoked=True``），**不抛崩**；重绑由集成阶段人工触发——成功换 token
+后失效标记自动清除，也可经 ``clear_invalid`` 手动清除（此前标记只增不减是已修缺口）。
 
 未授权能力（design.md §5「可选 DM」）：DM 相关 scope（``dm.read`` / ``dm.write``）在本阶段
 一律 ``UNSUPPORTED``，本模块不提供任何 DM 接口。
@@ -289,7 +290,28 @@ class XOAuth:
         """外部模块（mentions/posts 发现 401 时）也可以来标记。"""
         self._invalid.add(account_id_of(account))
 
+    def clear_invalid(self, account_id: str) -> bool:
+        """清除单个账号的进程内失效标记（人工重绑 / 成功换 token 后恢复 is_authorized）。
+
+        返回是否**实际清除**：该账号本就没有失效标记时返回 False（无操作）。
+        与 mark_invalid 对称的公开接口——3.0 阶段一缺口修复：此前标记集合只增不减，
+        重绑后只能靠新实例（等价进程重启）恢复授权判定。
+
+        并发安全：``set.add`` / ``set.remove`` 在 CPython 下是字节码级原子操作且
+        本方法全程无 ``await``，asyncio 任务之间不会观察到半状态；同一账号的
+        token 端点写操作另有 ``_locks[aid]`` 串行，无需在此再加锁。
+        """
+        return self._clear_invalid(account_id_of(account_id))
+
     # ------------------------------------------------------------- 内部方法
+
+    def _clear_invalid(self, account_id: str) -> bool:
+        """失效标记清除的内部实现（clear_invalid 与换 token 成功路径共用）。"""
+        if account_id in self._invalid:
+            self._invalid.remove(account_id)
+            logger.info("账号 %s 的授权失效标记已清除", account_id)
+            return True
+        return False
 
     def _access_ref(self, account_id: str) -> str:
         return f"x:{account_id}:access_token"
@@ -320,6 +342,9 @@ class XOAuth:
         scopes = str(data.get("scope", "")).split()
         refresh_token = data.get("refresh_token")
         if aid is not None:
+            # 换 token 成功（含人工重绑）：自动清除同账号的失效标记，
+            # 复用 clear_invalid 的同一逻辑（内部 _clear_invalid）。
+            self._clear_invalid(aid)
             await _coerce(self._creds.store(self._access_ref(aid), access_token))
             if refresh_token:
                 await _coerce(self._creds.store(self._refresh_ref(aid), refresh_token))

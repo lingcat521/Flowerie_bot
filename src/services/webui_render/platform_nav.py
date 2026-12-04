@@ -70,6 +70,12 @@ ACCOUNT_PAGES = {
     "drafts": "草稿与已发",
     "dm": "私信",
     "usage": "API 使用量",
+    # 账号工作区落地页（3.0.0.txt §4：platform_pages 已实现的 overview/connections/
+    # diagnostics/config；登记后 account_workspace_url 的页名校验对它们放行）
+    "overview": "总览",
+    "connections": "连接",
+    "diagnostics": "诊断",
+    "config": "配置",
 }
 
 # 旧入口 → 新归属（3.0.0.txt §4「现有功能的去向」表）。

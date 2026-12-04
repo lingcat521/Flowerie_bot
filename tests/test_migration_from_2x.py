@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Union, get_args, get_origin
 
@@ -16,7 +17,7 @@ import pytest
 from src.config import Settings
 from src.config_store import BUILTIN_KEY_MAP, SCOPE_GLOBAL, ConfigStore
 from src.config_store.credentials import CredentialService, SecretBackend
-from src.config_store.schema import SOURCE_BUILTIN
+from src.config_store.schema import SOURCE_BUILTIN, ConfigKey
 from src.migration import (
     ACTION_BIND,
     ACTION_CREATE_ACCOUNT,
@@ -728,3 +729,83 @@ def test_apply_migrates_newly_registered_keys(completed_legacy_root, three_store
         raw.close()
 
     assert "3.0.0" in config_store.applied_migrations()
+
+
+# ---------- 长列表默认值（POKE_REPLIES 形）的 source=default 迁移（_display 截断修复） ----------
+
+
+def _poke_replies_key() -> ConfigKey:
+    """模拟把 POKE_REPLIES 注册为全局 json 键（与 BUILTIN_KEY_MAP 的注册形态一致）。
+
+    POKE_REPLIES 当前未进注册表（见 _NOT_GLOBAL_SETTINGS_FIELDS 注释——注释中
+    「默认值超 60 字符会被截断写盘」的规避理由已随 _display 截断修复失效）；这里
+    手工模拟注册，回归「注册后开工不写非法 JSON」。
+    """
+    return ConfigKey(
+        key="POKE_REPLIES",
+        scope_kind=SCOPE_GLOBAL,
+        value_type="json",
+        default_value=Settings.model_fields["POKE_REPLIES"].default,
+        validation={"type": "json"},
+        source=SOURCE_BUILTIN,
+        description="戳戳回复语（每行一条）",
+    )
+
+
+def test_long_list_default_migrates_without_truncated_json(legacy_root, three_stores, monkeypatch):
+    """POKE_REPLIES 类长列表默认值注册后：source=default 项不再写被截断的非法 JSON。
+
+    回归 from_2x._display 的 60 字符截断缺口：默认值兜底分支用原始序列化值
+    （json.dumps 原值），batch_set 校验通过、默认值项 resolved_by_default 不落盘。
+    """
+    from src.migration import from_2x
+
+    monkeypatch.setitem(from_2x.BUILTIN_KEY_MAP, "POKE_REPLIES", _poke_replies_key())
+    plan = build_migration_plan(legacy_root)
+
+    item = _item_by_key(plan, "POKE_REPLIES")
+    assert item is not None, "注册后的 POKE_REPLIES 应进入迁移计划"
+    assert item.action == ACTION_SET_CONFIG
+    assert item.source == SOURCE_DEFAULT
+
+    # raw_values 存的是原始序列化值：合法 JSON、与 Settings 默认逐项一致、无截断
+    raw = plan.raw_values["POKE_REPLIES"]
+    expected_json = json.dumps(Settings.model_fields["POKE_REPLIES"].default, ensure_ascii=False)
+    assert len(raw) > 60  # 超过旧的 60 字符截断阈值，才构成对截断缺口的回归
+    assert raw == expected_json  # 逐字符等于完整序列化（截断串必然在这里露馅）
+    assert json.loads(raw) == Settings.model_fields["POKE_REPLIES"].default
+
+    account_repo, config_store, credential_service = three_stores
+    result = apply_migration(
+        plan, account_repo=account_repo, config_store=config_store, credential_service=credential_service
+    )
+    assert result.status == "ok"
+    assert not result.errors
+    # 默认值等于内置默认 → resolved_by_default，该项不落盘
+    resolved = {s.get("key") for s in result.skipped if s.get("reason") == "resolved_by_default"}
+    assert "POKE_REPLIES" in resolved
+    assert config_store.get("global", "", "POKE_REPLIES") is None
+
+
+def test_long_list_custom_value_migrates_as_valid_json(legacy_root, three_stores, monkeypatch):
+    """注册的长列表键带非默认值（app_config 已发布运行值）：作为合法 JSON 迁入配置库。"""
+    from src.migration import from_2x
+
+    monkeypatch.setitem(from_2x.BUILTIN_KEY_MAP, "POKE_REPLIES", _poke_replies_key())
+    custom = ["戳一戳回复 1", "戳一戳回复 2", "戳一戳回复 3"]
+    repo = SettingsRepository(str(legacy_root / "data" / "settings.db"))
+    repo.set_configs({"POKE_REPLIES": json.dumps(custom, ensure_ascii=False)})
+    repo.close()
+
+    plan = build_migration_plan(legacy_root)
+    item = _item_by_key(plan, "POKE_REPLIES")
+    assert item is not None
+    assert item.source == SOURCE_APP_CONFIG
+
+    account_repo, config_store, credential_service = three_stores
+    result = apply_migration(
+        plan, account_repo=account_repo, config_store=config_store, credential_service=credential_service
+    )
+    assert result.status == "ok"
+    assert not result.errors
+    assert config_store.get("global", "", "POKE_REPLIES") == custom

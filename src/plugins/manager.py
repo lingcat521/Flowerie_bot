@@ -21,6 +21,7 @@ import random
 import re
 import shutil
 import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -87,6 +88,24 @@ _TEMPLATE_FIELDS = ("group_id", "user_id", "text", "message_name", "message")
 # 插件 id 的唯一合法形态（与 plugins/manifest.py 的 _ID_RE 同源）：
 # 所有「用 id 拼路径」的入口都必须先过这里 —— 否则 id 里的 ../ 会越出 plugin_dir。
 _PLUGIN_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    """``scan_directories`` 的只读结果：插件目录里一个子目录的扫描快照。
+
+    与注册表行（``repository.list_plugins()``）不同：本对象**只在内存里**，扫描过程
+    不写 settings.db（``plugin_id`` 在 manifest 缺失/解析失败时回落为目录名）。
+    """
+
+    plugin_id: str  # manifest.id；无 manifest/解析失败时回落为目录名
+    dir: str  # 插件子目录路径
+    manifest_ok: bool  # manifest.json 存在且解析通过
+    version: str = ""  # manifest.version；manifest 不可用时为空串
+    runtime: str = ""  # manifest.runtime；manifest 不可用时为空串
+    errors: List[str] = field(default_factory=list)  # 缺 manifest / 解析失败原因
+
+
 _ENGINE_OPERATOR_PERMISSIONS = {
     "message_analysis.get": "manage_message_analysis",
     "message_analysis.update": "manage_message_analysis",
@@ -314,25 +333,73 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         return None
 
     # ================= 自动发现（发现 ≠ 自动执行） =================
-    def discover(self) -> List[str]:
-        """扫描插件目录：新插件注册为 disabled（启用需管理员明确操作）。返回新发现 id 列表。"""
-        os.makedirs(self.plugin_dir, exist_ok=True)
-        known = {row["id"] for row in self.repository.list_plugins()}
-        discovered: List[str] = []
+    def _scan_plugin_dirs(self) -> List[dict]:
+        """只读扫描插件目录的每个子目录（discover 与 scan_directories 共用）。
+
+        只有这一份「子目录即插件目录、manifest 如何解析」的实现，迁移/盘点类工具
+        经 scan_directories 复用，不再需要自行复刻扫描规则（防漂移）。
+        返回按目录名排序的清单，每条为：
+        ``{entry, dir, manifest, missing, errors}``——manifest 为解析结果（失败为
+        None）、missing 标记 manifest.json 是否不存在、errors 收集可展示的原因。
+        """
+        entries: List[dict] = []
         for entry in sorted(os.listdir(self.plugin_dir)):
             dir_path = os.path.join(self.plugin_dir, entry)
             if not os.path.isdir(dir_path):
                 continue
             manifest_path = os.path.join(dir_path, "manifest.json")
+            record: dict = {"entry": entry, "dir": dir_path, "manifest": None,
+                            "missing": False, "errors": []}
             if not os.path.isfile(manifest_path):
+                record["missing"] = True
+                record["errors"].append("manifest.json 不存在")
+                entries.append(record)
                 continue
             try:
-                manifest = PluginManifest.load(manifest_path)
+                record["manifest"] = PluginManifest.load(manifest_path)
             except (PluginManifestError, OSError, ValueError) as e:
-                logger.warning("plugin_discover_invalid dir=%s reason=%s", entry, e,
-                               extra={"event": "plugin_invalid"})
-                if entry in known:
-                    self._mark_status(entry, "invalid")
+                # 存原始异常消息供 discover 的日志与 scan_directories 的 errors 复用
+                record["errors"].append(str(e))
+            entries.append(record)
+        return entries
+
+    def scan_directories(self) -> List[ScanResult]:
+        """只读扫描插件目录：返回每个子目录的 manifest 清单（**不写 settings.db**）。
+
+        复用 discover() 的目录扫描与 manifest 解析逻辑（``_scan_plugin_dirs``），
+        供迁移/盘点类工具获取插件清单；要落盘注册仍需调 ``discover()``。
+        清单按目录名排序，与 discover 的扫描顺序一致。
+        """
+        os.makedirs(self.plugin_dir, exist_ok=True)
+        results: List[ScanResult] = []
+        for record in self._scan_plugin_dirs():
+            manifest = record["manifest"]
+            results.append(ScanResult(
+                plugin_id=manifest.id if manifest else record["entry"],
+                dir=record["dir"],
+                manifest_ok=manifest is not None,
+                version=manifest.version if manifest else "",
+                runtime=manifest.runtime if manifest else "",
+                errors=list(record["errors"]),
+            ))
+        return results
+
+    def discover(self) -> List[str]:
+        """扫描插件目录：新插件注册为 disabled（启用需管理员明确操作）。返回新发现 id 列表。"""
+        os.makedirs(self.plugin_dir, exist_ok=True)
+        known = {row["id"] for row in self.repository.list_plugins()}
+        discovered: List[str] = []
+        for record in self._scan_plugin_dirs():
+            manifest = record["manifest"]
+            if manifest is None:
+                # 仅在 manifest 存在但解析失败时告警/标记（无 manifest.json 的目录不是插件，
+                # 与重构前行为一致：静默跳过）
+                if not record["missing"]:
+                    logger.warning("plugin_discover_invalid dir=%s reason=%s", record["entry"],
+                                   record["errors"][0] if record["errors"] else "manifest 解析失败",
+                                   extra={"event": "plugin_invalid"})
+                    if record["entry"] in known:
+                        self._mark_status(record["entry"], "invalid")
                 continue
             if manifest.id in known or manifest.id in discovered:
                 continue

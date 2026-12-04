@@ -30,8 +30,7 @@ from typing import Any, Optional
 from dotenv import dotenv_values
 
 from src.config_store import BUILTIN_KEY_MAP, SCOPE_GLOBAL
-from src.config_store.schema import SOURCE_ENV_MANAGED
-from src.config_store.schema import ConfigKey, normalize_value
+from src.config_store.schema import SOURCE_ENV_MANAGED, ConfigKey, normalize_value
 from src.identity.models import (
     AccountBinding,
     AccountRecord,
@@ -104,14 +103,20 @@ def _mask_value(key: str, raw: str) -> str:
 
 
 def _display(value: Any) -> str:
-    """默认值 → 可读字符串（normalize_value 可接受的字符串形态）。"""
+    """默认值 → 可读字符串（normalize_value 可接受的字符串形态）。
+
+    结构化值（list/tuple/dict）一律完整 ``json.dumps``，**不做截断**：本函数的输出
+    作为 source=default 的兜底值进入 ``plan.raw_values``，被 apply 的 set_config 分支
+    拿来比较/写盘（``batch_set`` 会按 json 校验拒绝非法 JSON）——截断串（如
+    ``text[:57] + "..."``）会让 POKE_REPLIES 这类长列表默认值注册后整个迁移校验失败。
+    截断只允许出现在纯展示场景，不得回流到要写盘的兜底值。
+    """
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, (list, tuple)):
-        text = json.dumps(value, ensure_ascii=False)
-        return text if len(text) <= 60 else text[:57] + "..."
+    if isinstance(value, (list, tuple, dict)):
+        return json.dumps(value, ensure_ascii=False)
     return str(value)
 
 
@@ -350,6 +355,8 @@ def build_migration_plan(repo_root: str | Path, *, account_repo=None, config_sto
         if default is None:
             meta = BUILTIN_KEY_MAP.get(key)
             default = meta.default_value if meta else None
+        # source=default 兜底值用**原始序列化**（_display 对结构化值不截断），
+        # 保证 apply 的 set_config 分支拿到的是合法 JSON 而非被截断的展示串。
         return _display(default), SOURCE_DEFAULT
 
     keys: set[str] = set()
