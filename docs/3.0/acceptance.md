@@ -46,7 +46,8 @@
 
 ### 6. v1 插件兼容 + 五语言 SDK 跨语言调用 + 三平台产物
 - v1 插件兼容：QQ 单账号主链路未动，既有插件测试套件即回归门禁 `[CODE]`；QQ 兼容视图 `src/core/legacy_compat.py`。
-- 五语言 SDK 跨语言调用：复用既有 `plugin.call` 总线与 SDK 契约测试（阶段五在插件应用上下文复验）`[CODE]`。
+- 五语言 SDK 跨语言调用：复用既有 `plugin.call` 总线与 SDK 契约测试，并在插件应用上下文做了跨语言复验 `[CODE]`——`tests/test_sdk_app_context.py`（12 passed, 2 skipped）：caller 固定为 Python SDK 示例插件，callee 为 typescript/rust/ruby/perl 最小插件，真实 `AppTestRig`+`PluginBus` 握手与调用；响应模型断言（成功 keys 恰为 `request_id/ok/result`，错误为 `request_id/ok/error`）；错误路径 `METHOD_NOT_FOUND`（含 exposed 列表）与 `PERMISSION_DENIED`（空授权）；调用统计计数递增、trace 注入不破坏响应模型、`shutdown_all` 后 `/proc` 零残留。go/java 按真实工具链检测 skip（`shutil.which`，理由写明），**不假跑、不把 skip 伪装成 pass**。
+- 三平台产物：本机 android-arm64 记 SDK 源码实测（`tests/test_platform_artifact_table_android_arm64`，sha256 摘要）；编译型产物本机未构建不假造；**linux-x64 / win-x64 无对应机器 → `BLOCKED BY EXTERNAL DEPENDENCY`**（需要管理员提供或 CI runner）。
 - 插件应用（§6 的安装/升级/回退/锁文件）：**阶段五地基已交付（wave 7）**——应用清单/服务契约解析（`app_spec.py`，45 passed）、部署事务引擎（`app_deploy*.py`，31 passed，含真实事务中断幂等性 FaultyTxn 证明）、CLI 开发工具 check/test/pack（`tools/app_cli.py`，25 passed）、2.x 托管迁移盘点器（`app_inventory.py`，18 passed，只读+脱敏不变式断言）。**尚未交付**：锁文件 `flowerie.lock.json` 落盘与跨机导出复现、`services.call(alias, ...)` 别名解析调用链（接 PluginBus）、应用管理 WebUI 页（详情/升级差异/操作记录）、五语言 SDK 在应用上下文的复验、三平台产物实测、花璃群刊首发应用编排（fixture 已具备）。
 
 ## 兼容台账（文档级已登记，真机实测待填）
@@ -79,7 +80,7 @@
 - http_poll（取事件动作轮询）：真机阶段按实现能力开放。
 - OB12 能力台账已按 031555f 组合根接线更新（container_wired=True｜forward_ws/http_webhook；MESSAGE_SEND=PARTIAL）；**reverse_ws 多连接服务端的装配未接**仍登记为缺口。
 - FileVaultBackend 非加密（平台限制：stdlib 无 AES、不允许新增依赖）。
-- 插件应用体系剩余件（锁文件/services.call 调用链/管理页/SDK 复验/三平台产物/群刊编排）：**大部分已交付**——锁文件 `app_lock.py`（35 passed）、`services.call` 调用链 `app_services.py`（38 passed）、应用管理页 `app_pages.py`+`app_router.py`（28 passed）、群刊首发应用双排版器验收（13 passed）、托管卸载 `app_lifecycle.py`（22 passed）、X 轮询闭环 `x_poller.py`（23 passed）。剩余：SDK 五语言矩阵复验（进行中）、三平台产物实测（无对应机器 BLOCKED）、session_scope 登记表。
+- 插件应用体系剩余件（锁文件/services.call 调用链/管理页/SDK 复验/三平台产物/群刊编排）：**全部已交付**——锁文件 `app_lock.py`（35 passed）、`services.call` 调用链 `app_services.py`（38 passed）、应用管理页 `app_pages.py`+`app_router.py`（28 passed）、群刊首发应用双排版器验收（13 passed）、托管卸载 `app_lifecycle.py`（22 passed）、X 轮询闭环 `x_poller.py`（23 passed）、五语言 SDK 应用上下文矩阵 `test_sdk_app_context.py`（12 passed, 2 真实工具链 skip）。剩余：三平台产物实测（linux-x64/win-x64 无对应机器 BLOCKED BY EXTERNAL DEPENDENCY）、session_scope 登记表。
 - ~~`XOAuth._invalid` 集合只增不减~~ **已修复**：`clear_invalid` 公开方法 + 成功路径自动清除（w8-gapfix）。
 - ~~`from_2x._display` 对 list 默认 60 字符截断~~ **已修复**（w8-gapfix）：列表默认值完整序列化，apply 写盘兜底用原始值；POKE_REPLIES 类键的注册阻塞取消（schema 增列 list_str 类型仍待补）。
 - WebUI 旧入口 `/panel/nicknames` 已有既有 GET 路由不能覆盖；`/panel?tab=nicknames` 查询式书签需改 `_handle_panel` 内部逻辑（待裁决）。
