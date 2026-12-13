@@ -1,0 +1,17 @@
+{
+  "provides": [
+    {
+      "service": "flowerie.demo.greeter",
+      "major": 1,
+      "methods": [
+        {
+          "name": "greet"
+        }
+      ],
+      "permissions": [
+        "read_message",
+        "read_group_knowledge"
+      ]
+    }
+  ]
+}

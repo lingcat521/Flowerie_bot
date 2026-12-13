@@ -1,0 +1,11 @@
+{
+  "id": "layout_ts",
+  "name": "花璃群刊 排版组件（TypeScript）",
+  "version": "1.3.2",
+  "author": "Flowerie",
+  "description": "§6.1 排版器：render({title, items}) -> {lines}；纯文本行，不读写群数据",
+  "runtime": "exec",
+  "entry": "run.sh",
+  "api_version": "1",
+  "permissions": []
+}

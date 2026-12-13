@@ -120,9 +120,20 @@ def test_onebot11_supported_receive_side_matches_docs():
 
 
 def test_onebot12_uses_unknown_not_unsupported_where_evidence_missing():
+    """证据缺失用 UNKNOWN、有代码路径用 PARTIAL：parser 段收纳的部分升级后，
+    FORWARD/FACE 等 receive 项有明确代码路径（onebot12_parser 同形收纳段，
+    [CODE]）→ PARTIAL；CARD/POKE/GROUP_UPLOAD 仍无明确路径 → UNKNOWN。"""
     caps = get_descriptor("onebot12").capabilities
-    assert caps.state(Capability.FORWARD_RECEIVE) == CapState.UNKNOWN
-    assert caps.state(Capability.FACE_RECEIVE) == CapState.UNKNOWN
+    # 有明确代码路径（parser 收纳段）：PARTIAL，附未实机注记
+    assert caps.state(Capability.FORWARD_RECEIVE) == CapState.PARTIAL
+    assert caps.state(Capability.FACE_RECEIVE) == CapState.PARTIAL
+    assert caps.state(Capability.MARKET_FACE_RECEIVE) == CapState.PARTIAL
+    assert caps.state(Capability.MARKDOWN_RECEIVE) == CapState.PARTIAL
+    assert caps.state(Capability.LIGHT_APP_RECEIVE) == CapState.PARTIAL
+    # 无明确代码路径：保持 UNKNOWN（不编造、不升级）
+    assert caps.state(Capability.CARD_RECEIVE) == CapState.UNKNOWN
+    assert caps.state(Capability.POKE_RECEIVE) == CapState.UNKNOWN
+    assert caps.state(Capability.GROUP_UPLOAD_RECEIVE) == CapState.UNKNOWN
 
 
 def test_capability_set_reports_notes():

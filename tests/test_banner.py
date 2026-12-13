@@ -115,8 +115,13 @@ def test_summary_handles_none_config():
 
 
 def test_app_version_reads_pyproject():
+    """版本回归守卫：单一版本源是 pyproject.toml（横幅/打包都从这里读）。
+
+    发版改版本号时本断言随版本号一起更新（改版本号 = 改断言，不是 FAKE PASS）；
+    它守住的是「横幅显示的版本 == pyproject.toml 声明的版本」这一不变式。
+    """
     version = app_version()
-    assert version == "" or version[0].isdigit()
+    assert version == "3.0.0"
 
 
 

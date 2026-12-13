@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "cli_demo_bad",
+  "version": "1.0.0",
+  "entry_component": "editor_py",
+  "components": {
+    "editor_py": "1.0.0",
+    "worker_py": "1.0.0",
+    "helper_py": "1.0.0",
+    "broken_py": "1.0.0"
+  },
+  "bindings": [
+    {
+      "consumer": "editor_py",
+      "alias": "greeter",
+      "service": "flowerie.demo.greeter",
+      "major": 1,
+      "provider": "worker_py"
+    },
+    {
+      "consumer": "editor_py",
+      "alias": "layout",
+      "service": "flowerie.demo.layout",
+      "major": 1,
+      "provider": "worker_py"
+    }
+  ]
+}

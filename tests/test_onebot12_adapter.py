@@ -42,7 +42,8 @@ def test_v12_event_envelope_maps_to_domain_fields():
     assert ev.kind == "message" and ev.scope == "group" and ev.scene == "group"
     assert ev.event_id == "evt-1"
     assert ev.timestamp == 1632847927
-    assert ev.group_id == 123456 and ev.actor_id == 456789 and ev.message_id == 6283
+    # ID 全部保持字符串（§1 不透明 ID：不做 int() 转换）
+    assert ev.group_id == "123456" and ev.actor_id == "456789" and ev.message_id == "6283"
     assert ev.text == "hi"
 
 
@@ -87,9 +88,11 @@ def test_v12_video_and_file():
     assert ev.videos[0]["url"] == "u" and ev.files[0]["file_id"] == "f1"
 
 
-def test_v12_reply_keeps_string_id_and_int_view():
-    ev = _parse(_msg([{"type": "reply", "data": {"message_id": "6000"}}]))
-    assert ev.reply_id == 6000 and ev.reply_ref["message_id"] == "6000"
+def test_v12_reply_keeps_string_id():
+    ev = _parse(_msg([{"type": "reply", "data": {"message_id": "6000", "user_id": "456789"}}]))
+    # reply_id 保持字符串原值（OB12 只有 message_id，[DOC] segments.md）
+    assert ev.reply_id == "6000" and ev.reply_ref["message_id"] == "6000"
+    assert ev.reply_ref["user_id"] == "456789" and ev.has_reply_to_other is True
 
 
 def test_v12_location_is_preserved_but_not_modeled():
@@ -138,4 +141,5 @@ def test_v12_fixture_parses_with_provenance():
     assert raw["_provenance"]["evidence"]
     ev = _parse({k: v for k, v in raw.items() if not k.startswith("_")})
     assert ev.kind == "message" and ev.is_mentioned is True
-    assert ev.records and ev.images and ev.reply_id == 6000
+    assert ev.records and ev.images and ev.reply_id == "6000"
+    assert ev.self_identity == {"platform": "qq", "user_id": "10001"}

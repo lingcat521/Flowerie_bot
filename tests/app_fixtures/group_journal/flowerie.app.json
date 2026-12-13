@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "group_journal",
+  "version": "1.0.0",
+  "entry_component": "editor_py",
+  "components": {
+    "editor_py": "1.0.0",
+    "layout_ts": "1.3.2"
+  },
+  "bindings": [
+    {
+      "consumer": "editor_py",
+      "alias": "layout",
+      "service": "flowerie.journal.layout",
+      "major": 1,
+      "provider": "layout_ts"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "worker_py",
+  "name": "CLI Demo Worker",
+  "version": "1.0.0",
+  "runtime": "python",
+  "entry": "plugin.py",
+  "api_version": "1",
+  "permissions": [
+    "read_message",
+    "plugin.call"
+  ]
+}

@@ -158,7 +158,9 @@ def test_raw_data_boundary():
         assert not hasattr(ev, name), f"{name} 泄漏到事件模型"
     # 事件可安全序列化为纯语义字段（排除 raw_data 后无 OneBot 键）
     import json
-    safe = {k: v for k, v in ev.__dict__.items() if k != "raw_data"}
+    # self_identity 是 3.0 有意的领域字段（提取后的网关上报身份，design.md §1），
+    # 不是 OneBot 原始键泄漏，从子串检查里排除；其值只有 platform/user_id 语义键。
+    safe = {k: v for k, v in ev.__dict__.items() if k not in ("raw_data", "self_identity")}
     text = json.dumps(safe, default=str)
     for token in ("post_type", "sub_type", "message_type", "self_id"):
         assert token not in text
