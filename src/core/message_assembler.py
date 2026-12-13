@@ -317,6 +317,8 @@ class MessageAssembler:
                 file_content, inject_hit = sanitize_untrusted_text(file_content)
                 if inject_hit:
                     logger.warning(f"疑似提示词注入已过滤（文件内容: {file_name}）")
+                if getattr(self, "on_document", None):
+                    self.on_document(user_id, group_id, file_name, file_content)
                 logger.debug(f"File parsed: {file_name} ({len(file_content)} chars)")
                 return f"\n[用户上传了一个文件，内容如下：]\n{file_content}\n[文件内容结束]"
             logger.warning(f"Failed to parse file: {file_name}")

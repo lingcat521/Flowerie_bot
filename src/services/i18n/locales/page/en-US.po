@@ -1,0 +1,187 @@
+# Flowerie i18n page 命名空间资源 — en-US (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 配置管理页标题
+msgid "config.title"
+msgstr "Configuration"
+
+#. 配置管理页 eyebrow（§4.2：简中沿用英文装饰文案）
+msgid "config.eyebrow"
+msgstr "Configuration"
+
+#. 配置管理页描述
+msgid "config.description"
+msgstr "Manage model, connection and feature settings."
+
+#. 人格管理页标题
+msgid "persona.title"
+msgstr "Persona management"
+
+#. 人格管理页 eyebrow
+msgid "persona.eyebrow"
+msgstr "Persona Studio"
+
+#. 人格管理页描述
+msgid "persona.description"
+msgstr "Edit personas, prompts and group chat speaking rules."
+
+#. 群聊知识管理页标题
+msgid "knowledge.title"
+msgstr "Group knowledge management"
+
+#. 群聊知识管理页 eyebrow
+msgid "knowledge.eyebrow"
+msgstr "Knowledge Library"
+
+#. 群聊知识管理页描述
+msgid "knowledge.description"
+msgstr "Browse, search and maintain memes and slang per group."
+
+#. 群友画像页标题
+msgid "profiles.title"
+msgstr "Member profiles"
+
+#. 群友画像页 eyebrow
+msgid "profiles.eyebrow"
+msgstr "Member Atlas"
+
+#. 群友画像页描述
+msgid "profiles.description"
+msgstr "View and maintain member profiles for each group."
+
+#. 群管理页标题
+msgid "admin.title"
+msgstr "Group admin (bot administrators)"
+
+#. 群管理页 eyebrow
+msgid "admin.eyebrow"
+msgstr "Group Guard"
+
+#. 群管理页描述
+msgid "admin.description"
+msgstr "Perform moderation actions on groups or members."
+
+#. QQ空间页标题
+msgid "qzone.title"
+msgstr "Qzone"
+
+#. QQ空间页 eyebrow
+msgid "qzone.eyebrow"
+msgstr "Qzone Gallery"
+
+#. QQ空间页描述
+msgid "qzone.description"
+msgstr "Publish posts and review the local publication history."
+
+#. 私聊页标题
+msgid "private.title"
+msgstr "Private chat"
+
+#. 私聊页 eyebrow
+msgid "private.eyebrow"
+msgstr "Private Conversations"
+
+#. 私聊页描述
+msgid "private.description"
+msgstr "Manage the private-chat allowlist and per-user memory."
+
+#. 群特色昵称页标题
+msgid "nicknames.title"
+msgstr "Group nicknames"
+
+#. 群特色昵称页 eyebrow
+msgid "nicknames.eyebrow"
+msgstr "Nameplate Workshop"
+
+#. 群特色昵称页描述
+msgid "nicknames.description"
+msgstr "Set how the bot is addressed per group and persona."
+
+#. 插件管理页标题
+msgid "plugins.title"
+msgstr "Plugin management"
+
+#. 插件管理页 eyebrow
+msgid "plugins.eyebrow"
+msgstr "Extension Bay"
+
+#. 插件管理页描述
+msgid "plugins.description"
+msgstr "Install, configure and manage plugins and extension permissions."
+
+#. 文件解析页标题
+msgid "files.title"
+msgstr "File parsing"
+
+#. 文件解析页 eyebrow
+msgid "files.eyebrow"
+msgstr "File Parsing"
+
+#. 文件解析页描述
+msgid "files.description"
+msgstr "Control group file handling, or upload files to preview extraction results."
+
+#. 网页搜索页标题
+msgid "search.title"
+msgstr "Web search"
+
+#. 网页搜索页 eyebrow
+msgid "search.eyebrow"
+msgstr "Search Observatory"
+
+#. 网页搜索页描述
+msgid "search.description"
+msgstr "Configure search services and test availability."
+
+#. 自动化页标题
+msgid "automation.title"
+msgstr "Automation"
+
+#. 自动化页 eyebrow
+msgid "automation.eyebrow"
+msgstr "Automation Flow"
+
+#. 自动化页描述
+msgid "automation.description"
+msgstr "Configure AI automation capabilities and their trigger conditions."
+
+#. 外观美化页标题
+msgid "appearance.title"
+msgstr "Appearance"
+
+#. 外观美化页 eyebrow
+msgid "appearance.eyebrow"
+msgstr "Appearance Lab"
+
+#. 外观美化页描述
+msgid "appearance.description"
+msgstr "Choose themes, and adjust background and panel materials."
+
+#. 日志页标题
+msgid "logs.title"
+msgstr "Logs"
+
+#. 日志页 eyebrow
+msgid "logs.eyebrow"
+msgstr "Event Stream"
+
+#. 日志页描述
+msgid "logs.description"
+msgstr "Review runtime logs captured during page loads."
+
+#. 用户状态页标题
+msgid "account.title"
+msgstr "Account status"
+
+#. 用户状态页 eyebrow
+msgid "account.eyebrow"
+msgstr "Account Identity"
+
+#. 用户状态页描述
+msgid "account.description"
+msgstr "Manage administrator accounts and view service status at load time."

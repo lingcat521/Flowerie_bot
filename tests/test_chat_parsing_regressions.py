@@ -57,7 +57,8 @@ async def test_memory_refinement_is_retained_and_explicit_reversal_replaces():
         assert set(memory.get_user_notes(1, 2)) == {"喜欢喝奶茶", "喜欢喝不加糖奶茶"}
 
         await memory.append_memory_text(1, 2, "现在不喜欢喝不加糖奶茶了")
-        assert set(memory.get_user_notes(1, 2)) == {"喜欢喝奶茶", "现在不喜欢喝不加糖奶茶了"}
+        assert set(memory.get_current_notes(1, 2)) == {"喜欢喝奶茶", "现在不喜欢喝不加糖奶茶了"}
+        assert len(memory.get_user_notes(1, 2)) == 3
     finally:
         memory.close()
 

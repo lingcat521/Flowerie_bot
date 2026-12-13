@@ -24,6 +24,13 @@ class BotEvent:
         self._bot = bot
         self._stopped = False
         self._event_dict = dict(data)
+        matched = data.get("matched") or {}
+        if isinstance(matched, list):
+            matched = matched[0]
+        if not isinstance(matched, dict):
+            matched = {}
+        self._matcher_name = str(matched.get("name") or "")
+        self._matcher_args = str(matched.get("args") or "")
 
     @property
     def is_group(self) -> bool:
@@ -35,7 +42,7 @@ class BotEvent:
 
     @property
     def matcher_name(self) -> str:
-        return self._bot._matched_name if self._bot is not None else ""
+        return self._matcher_name
 
     @property
     def args(self) -> list:
@@ -60,7 +67,7 @@ class BotEvent:
 
     @property
     def matcher_args(self) -> str:
-        return self._bot._last_args if self._bot is not None else ""
+        return self._matcher_args
 
     def stop(self) -> None:
         self._stopped = True

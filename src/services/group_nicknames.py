@@ -8,10 +8,11 @@
 """
 import json
 import logging
-import os
 import re
 import threading
 from typing import Dict, List, Optional, Tuple
+
+from src.repositories.group_settings_file import write_group_settings
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ class GroupNicknameStore:
 
     def _load(self) -> None:
         try:
-            with open(self._path, encoding="utf-8") as f:  # noqa: PTH123
+            with open(self._path, encoding="utf-8-sig") as f:  # noqa: PTH123
                 raw = json.load(f)
         except (OSError, ValueError):
             raw = {}
@@ -50,19 +51,15 @@ class GroupNicknameStore:
         if isinstance(raw, dict):
             for k, v in raw.items():
                 if isinstance(k, str) and isinstance(v, str):
+                    try:
+                        int(k.split(":", 1)[0])
+                    except ValueError:
+                        continue
                     clean = _clean(v)
                     if clean:
                         data[k] = clean
         self._data = data
 
-    def _persist(self) -> None:
-        os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
-        tmp = self._path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:  # noqa: PTH123
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self._path)
-
-    # ---------- 读写 ----------
     def get(self, group_id, persona_id: Optional[str] = None) -> str:
         """解析昵称：persona 命中 → 群级 → 默认。persona_id 空/None = 群级。"""
         gid = str(int(group_id))
@@ -86,12 +83,14 @@ class GroupNicknameStore:
         key = _key(group_id, persona_id)
         clean = _clean(nickname)
         with self._lock:
+            updated = self._data.copy()
             if clean:
-                self._data[key] = clean
+                updated[key] = clean
             else:
-                self._data.pop(key, None)
-            self._persist()
-        return clean or self._default
+                updated.pop(key, None)
+            write_group_settings(self._path, updated)
+            self._data = updated
+            return clean or updated.get(str(int(group_id))) or self._default
 
     def set_group(self, group_id, nickname: str) -> str:
         """群级（无 persona）昵称；兼容旧调用。"""

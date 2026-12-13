@@ -17,6 +17,9 @@ class StubRepo:
         self.calls.append(("list", user_id, group_id))
         return self.notes
 
+    def list_current_notes(self, user_id, group_id, limit=None):
+        return [n for n in self.list_notes(user_id, group_id, limit) if n.status == "current"]
+
     def list_all_notes(self):
         return []
 
@@ -72,6 +75,29 @@ def test_enabled_reads_and_writes():
 
 def test_main_passes_memory_enabled():
     src = open("main.py", encoding="utf-8").read()
-    assert "memory_enabled=config.MEMORY_ENABLED" in src
-    mm_src = open("src/services/memory_manager.py", encoding="utf-8").read()
-    assert "memory_enabled: bool = True" in mm_src
+    assert "memory_enabled=lambda: config.MEMORY_ENABLED" in src
+
+
+def test_memory_switch_applies_to_live_service_and_history(tmp_path):
+    enabled = True
+    mm = MemoryManager(str(tmp_path / "memory.db"), memory_enabled=lambda: enabled)
+    try:
+        asyncio.run(mm.append_memory_text(1, 2, "喜欢咖啡"))
+        asyncio.run(mm.update_memory(1, 2, "city", "old"))
+        asyncio.run(mm.update_memory(1, 2, "city", "new"))
+        enabled = False
+        asyncio.run(mm.update_memory(1, 2, "city", "disabled"))
+        asyncio.run(mm.append_memory_text(1, 2, "怕黑"))
+        assert mm.get_user_memory(1, 2) == {"notes": []}
+        assert mm.get_current_notes(1, 2) == mm.get_user_notes(1, 2) == []
+        assert mm.list_kv_history(1, 2, "city") == mm.list_attribute_history(1, 2, "咖啡") == []
+        assert mm.get_memory_context(1, 2) == ""
+        enabled = True
+        assert mm.get_user_notes(1, 2) == ["喜欢咖啡"]
+        assert mm.repository.kv_list(1, 2) == [("city", "new")]
+        enabled = False
+        assert asyncio.run(mm.clear_user_memory(1, 2)) == 2
+        enabled = True
+        assert mm.get_memory_context(1, 2) == ""
+    finally:
+        mm.close()

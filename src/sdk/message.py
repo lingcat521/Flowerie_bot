@@ -4,6 +4,7 @@
 OneBot 段/CQ 的处理只发生在下层 src/adapters/onebot/。
 提供 Builder（链式构造）：msg = BotMessage().text("hi").at(123).image(url)
 """
+from copy import deepcopy
 from typing import Any, Dict, Iterator, List, Optional
 
 
@@ -105,7 +106,7 @@ class BotMessage:
 
     def __bool__(self) -> bool:
         return bool(self.text or self.at_list or self.images or self.videos or
-                    self.voices or self.files or self.reply_id or self.segments)
+                    self.voices or self.files or self.reply_id is not None or self.segments)
 
     def __iter__(self) -> Iterator[Any]:
         """迭代：按顺序产出 [(kind, value)]——text/at/image/video/voice/file/reply。"""
@@ -130,7 +131,11 @@ class BotMessage:
         self.videos.extend(other.videos)
         self.voices.extend(other.voices)
         self.files.extend(other.files)
-        self.segments.extend(other.segments)
+        self.segments.extend(deepcopy(other.segments))
+        if self.reply_id is None:
+            self.reply_id = other.reply_id
+        if names := other._extra.get("file_names"):
+            self._extra.setdefault("file_names", {}).update(names)
         return self
 
     def __repr__(self) -> str:  # pragma: no cover

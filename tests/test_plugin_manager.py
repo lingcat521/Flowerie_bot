@@ -535,3 +535,17 @@ async def test_stop_runtime_shutdown_tasks_are_drained_on_shutdown(env):
     await mgr.shutdown()
     assert cancelled.is_set(), "drain 超时后必须 cancel 残留任务（否则 loop 关闭仍会报 destroyed）"
     assert not [t for t in mgr._shutdown_tasks if not t.done()], "shutdown() 之后仍有未完成的 shutdown 任务"
+
+
+@pytest.mark.parametrize("failure", [{"ok": False, "error": "offline"}, RuntimeError("offline")])
+async def test_plugin_partial_send_preserves_recall_ids(env, failure):
+    from unittest.mock import AsyncMock
+
+    mgr, _, sender, _ = env
+    sender.send_msg_raw = AsyncMock(side_effect=[{"ok": True, "message_id": 72}, failure,
+                                                 {"ok": True, "message_id": 73}])
+    result = await mgr._action_send_many({"group_id": 1, "messages": ["a", "b", "c"]})
+    assert result["ok"] is False
+    assert sender.send_msg_raw.await_count == 2
+    assert result["message_ids"] == [72]
+    assert 72 in mgr._sent_message_ids and 73 not in mgr._sent_message_ids

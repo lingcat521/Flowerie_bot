@@ -1,0 +1,201 @@
+# Flowerie i18n inbox namespace — ja-JP（P0）
+# 承接 B3 会话页界面文案；本文件为**机器草译待校**（未由母语者校对，L5 校对交付）。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+# チャットワークスペース（一覧 / 詳細 / テキスト返信 / 三状態レシート / 要確認）（机器草译待校）
+#. chats.page_title（机器草译待校）
+msgid "chats.page_title"
+msgstr "{account} ・ チャット"
+
+#. chats.legend（机器草译待校）
+msgid "chats.legend"
+msgstr "チャット — {account}"
+
+#. chats.hint（机器草译待校）
+msgid "chats.hint"
+msgstr "このアカウントの受信ストリームで記録されたセッション（グループ / プライベート）。詳細を開いてメッセージを確認し返信します。"
+
+#. chats.empty（机器草译待校）
+msgid "chats.empty"
+msgstr "このアカウントにはまだセッションがありません（受信ストリームが上流イベントを受信すると自動で表示されます）。"
+
+#. chats.pending_link（机器草译待校）
+msgid "chats.pending_link"
+msgstr "要確認（{count}）"
+
+#. chats.type_group（机器草译待校）
+msgid "chats.type_group"
+msgstr "グループチャット"
+
+#. chats.type_private（机器草译待校）
+msgid "chats.type_private"
+msgstr "プライベートチャット"
+
+#. chats.type_channel（机器草译待校）
+msgid "chats.type_channel"
+msgstr "チャンネル"
+
+#. chats.type_temp（机器草译待校）
+msgid "chats.type_temp"
+msgstr "一時セッション"
+
+#. chats.state_open（机器草译待校）
+msgid "chats.state_open"
+msgstr "未処理"
+
+#. chats.state_taken（机器草译待校）
+msgid "chats.state_taken"
+msgstr "対応中（手動）"
+
+#. chats.state_resolved（机器草译待校）
+msgid "chats.state_resolved"
+msgstr "解決済み"
+
+#. chats.state_closed（机器草译待校）
+msgid "chats.state_closed"
+msgstr "クローズ"
+
+#. chats.last_active（机器草译待校）
+msgid "chats.last_active"
+msgstr "最終アクティビティ：{time}"
+
+#. chats.no_preview（机器草译待校）
+msgid "chats.no_preview"
+msgstr "メッセージなし"
+
+#. chats.open_button（机器草译待校）
+msgid "chats.open_button"
+msgstr "セッションを開く"
+
+#. chats.next_page（机器草译待校）
+msgid "chats.next_page"
+msgstr "次のページ"
+
+#. chats.detail_legend（机器草译待校）
+msgid "chats.detail_legend"
+msgstr "セッション詳細"
+
+#. chats.back_list（机器草译待校）
+msgid "chats.back_list"
+msgstr "← セッション一覧へ戻る"
+
+#. chats.no_messages（机器草译待校）
+msgid "chats.no_messages"
+msgstr "このセッションにはまだメッセージがありません"
+
+#. chats.dir_inbound（机器草译待校）
+msgid "chats.dir_inbound"
+msgstr "受信"
+
+#. chats.dir_outbound（机器草译待校）
+msgid "chats.dir_outbound"
+msgstr "送信"
+
+#. chats.dir_echo（机器草译待校）
+msgid "chats.dir_echo"
+msgstr "エコー"
+
+#. chats.reply_title（机器草译待校）
+msgid "chats.reply_title"
+msgstr "返信"
+
+#. chats.reply_target（机器草译待校）
+msgid "chats.reply_target"
+msgstr "返信先（上流メッセージ ID）：{target}"
+
+#. chats.reply_placeholder（机器草译待校）
+msgid "chats.reply_placeholder"
+msgstr "返信本文を入力…"
+
+#. chats.reply_submit（机器草译待校）
+msgid "chats.reply_submit"
+msgstr "返信を送信"
+
+#. chats.reply_empty_error（机器草译待校）
+msgid "chats.reply_empty_error"
+msgstr "返信本文は空欄にできません"
+
+#. chats.no_runtime（机器草译待校）
+msgid "chats.no_runtime"
+msgstr "このアカウントには送信ランタイムが assembled されていません（接続がオンラインではありません）。接続ページで状態を確認してください。"
+
+#. chats.not_wired（机器草译待校）
+msgid "chats.not_wired"
+msgstr "業務受信ストリームが Web UI に接続されていません（business.db 未注入）。チャットページは利用できません。"
+
+#. chats.receipt_accepted（机器草译待校）
+msgid "chats.receipt_accepted"
+msgstr "送信済み：上流が受諾（上流メッセージ ID：{upstream}）"
+
+#. chats.receipt_unknown（机器草译待校）
+msgid "chats.receipt_unknown"
+msgstr "上流が受諾、結果は要確認（上流メッセージ ID 未取得）。要確認ページから遠隔エビデンスで記録してください。自動再送はされません。"
+
+#. chats.receipt_failed（机器草译待校）
+msgid "chats.receipt_failed"
+msgstr "送信失敗：{detail}"
+
+#. chats.receipt_duplicate（机器草译待校）
+msgid "chats.receipt_duplicate"
+msgstr "この返信は既に送信済みで、再送されませんでした（フォームの冪等キー一致。送信失敗ではありません）。"
+
+#. chats.w2_placeholder（机器草译待校）
+msgid "chats.w2_placeholder"
+msgstr "[W2 未実装] 引き継ぎ / 復帰ボタン（手動モード切替）のマウントポイント"
+
+#. chats.pending_page_title（机器草译待校）
+msgid "chats.pending_page_title"
+msgstr "{account} ・ 要確認"
+
+#. chats.pending_legend（机器草译待校）
+msgid "chats.pending_legend"
+msgstr "要確認 — {account}"
+
+#. chats.pending_hint（机器草译待校）
+msgid "chats.pending_hint"
+msgstr "上流レシートのない送信（async 受諾 / タイムアウト / 再起動による中断）をここに一覧表示します。遠隔エビデンスで手動記録し、盲目な再送は行いません。"
+
+#. chats.pending_empty（机器草译待校）
+msgid "chats.pending_empty"
+msgstr "要確認の送信記録はありません"
+
+#. chats.confirm_label（机器草译待校）
+msgid "chats.confirm_label"
+msgstr "上流メッセージ ID（エビデンス）"
+
+#. chats.confirm_button（机器草译待校）
+msgid "chats.confirm_button"
+msgstr "配達済みとして記録"
+
+#. chats.mark_failed_button（机器草译待校）
+msgid "chats.mark_failed_button"
+msgstr "失敗として記録"
+
+#. chats.confirm_missing（机器草译待校）
+msgid "chats.confirm_missing"
+msgstr "配達済み記録にはエビデンスとして上流メッセージ ID が必要です"
+
+#. chats.confirm_conflict（机器草译待校）
+msgid "chats.confirm_conflict"
+msgstr "更新されませんでした：このレコードは既に要確認状態ではありません（クローズ済みまたは記録済み）"
+
+#. chats.confirm_done（机器草译待校）
+msgid "chats.confirm_done"
+msgstr "遠隔エビデンスで配達済みとして記録しました（上流メッセージ ID：{upstream}）"
+
+#. chats.mark_failed_done（机器草译待校）
+msgid "chats.mark_failed_done"
+msgstr "失敗として記録しました"
+
+#. chats.invalid_session_key（机器草译待校）
+msgid "chats.invalid_session_key"
+msgstr "無効なセッションキー"
+
+#. chats.session_not_found（机器草译待校）
+msgid "chats.session_not_found"
+msgstr "セッションが存在しないか、別のアカウントに属しています"
+

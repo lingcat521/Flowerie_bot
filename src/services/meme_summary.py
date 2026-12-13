@@ -108,7 +108,10 @@ class MemeSummaryService:
         try:
             groups = self.meme_manager.buffered_groups()
             processed_groups: List[int] = []
-            for group_id in groups[: self.max_groups_per_run]:
+            attempts = 0
+            for group_id in groups:
+                if attempts >= self.max_groups_per_run:
+                    break
                 if self.meme_manager.buffered_count(group_id) < self.min_messages:
                     result["groups_skipped"] += 1
                     continue
@@ -119,6 +122,7 @@ class MemeSummaryService:
                     logger.info("meme_summary_budget_skipped group=%s", group_id,
                                 extra={"event": "meme_summary_budget_skipped"})
                     continue
+                attempts += 1
                 ok, written = await self._summarize_group(group_id, now)
                 if ok:
                     result["groups_processed"] += 1
@@ -164,8 +168,8 @@ class MemeSummaryService:
 
     # ---------- 单群总结 ----------
     async def _summarize_group(self, group_id: int, now: float) -> Tuple[bool, int]:
-        messages = self.meme_manager.drain_messages(group_id)
-        if len(messages) < self.min_messages:
+        messages, last = self.meme_manager.summary_batch(group_id)
+        if not messages:
             return False, 0
         user_text = "\n".join(f"{i}. {m}" for i, m in enumerate(messages, 1))
         payload_messages = [
@@ -192,10 +196,14 @@ class MemeSummaryService:
                          extra={"event": "meme_summary_failed"})
             content = None
         if not content or not content.strip():
-            return self._handle_failure(group_id, messages, "ai_failed")
+            finished, written = self._handle_failure(group_id, messages, "ai_failed")
+            if finished:
+                self.meme_manager.finish_batch(group_id, last)
+            return finished, written
         candidates = self._parse_candidates(content)
         if not candidates:
             # 模型认为没有可提取的梗：视为成功（不重试），清空缓冲
+            self.meme_manager.finish_batch(group_id, last)
             self._record_success(group_id, now)
             logger.info("meme_summary_no_candidates group=%s msgs=%d", group_id, len(messages),
                         extra={"event": "meme_summary_done"})
@@ -214,6 +222,7 @@ class MemeSummaryService:
             )
             if ok:
                 written += 1
+        self.meme_manager.finish_batch(group_id, last)
         self._record_success(group_id, now)
         logger.info(
             "meme_summary_done group=%s msgs=%d candidates=%d written=%d",
@@ -231,9 +240,6 @@ class MemeSummaryService:
                            group_id, reason, len(messages),
                            extra={"event": "meme_summary_give_up"})
             return True, 0  # 放弃该批（不再占用缓冲），但不算失败重试
-        # 放回缓冲（排在队尾），下轮重试
-        for m in messages:
-            self.meme_manager.record_message(group_id, 0, m)
         logger.warning("meme_summary_retry group=%s reason=%s attempt=%d",
                        group_id, reason, self._retry_count[group_id],
                        extra={"event": "meme_summary_retry"})

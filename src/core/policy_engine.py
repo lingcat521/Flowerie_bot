@@ -78,8 +78,8 @@ class PolicyEngine:
         return self.cooldown.record_bot_reply(group_id)
 
     # ---------- 委托：复读 ----------
-    def check_and_record_repeat(self, content: str, group_id: int) -> bool:
-        return self.repeat.check_and_record_repeat(content, group_id)
+    def check_and_record_repeat(self, content: str, group_id: int, user_id: int | None = None) -> bool:
+        return self.repeat.check_and_record_repeat(content, group_id, user_id)
 
     # ---------- 委托：记忆解析 ----------
     def parse_memory_update(self, memory_update: str, default_user_id: int) -> Tuple[int, str]:

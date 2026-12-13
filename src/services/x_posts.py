@@ -11,7 +11,7 @@
 - ``publish(draft_id)``：草稿标记 ``published`` 后打 ``POST /2/tweets``，结果落 publish 记录；
 - **写请求已发出未收到回执 → ``pending_receipt``，绝不自动重发**（X 侧可能已发出，
   重发会造成重复发帖）；``resolve_pending(publish_id, tweet_id=...)`` 供事后**人工**核对；
-- 非 2xx → ``failed``（带错误体摘要）；HTTP 成功但响应体缺 ``data`` → ``pending_receipt``。
+- 服务端 5xx、写入后失联或成功响应缺少有效 ID → ``pending_receipt``；明确拒绝 → ``failed``。
 
 回复格式：``in_reply_to`` 生成 ``{"reply": {"in_reply_to_tweet_id": ...}}``。
 依赖全部构造注入：``client``、``store``（草稿 + publish 记录），可选 ``credential_service``
@@ -20,10 +20,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
+import threading
 import time
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -46,7 +50,12 @@ ERROR_SUMMARY_LIMIT = 200
 
 
 class PostsStore(Protocol):
-    """草稿与 publish 记录的存储协议（生产实现由集成阶段接 config_store）。"""
+    """草稿与回执的基础接口。
+
+    多进程共享后端应提供 publication_transaction() 异步事务上下文，让读后写
+    跨连接互斥。可选 list_publish(account_id) 列举回执，get_draft_publish(draft_id)
+    可查旧版本使用随机 publish_id 的记录。新草稿回执的主键由 draft_id 确定。
+    """
 
     def save_draft(self, draft: dict[str, Any]) -> None: ...
 
@@ -107,21 +116,51 @@ class InMemoryPostsStore:
     def __init__(self) -> None:
         self._drafts: dict[str, dict[str, Any]] = {}
         self._publish: dict[str, dict[str, Any]] = {}
+        self._by_draft: dict[str, str] = {}
+        self._lock = threading.RLock()
+
+    @asynccontextmanager
+    async def publication_transaction(self):
+        # All operations on this backend are synchronous while the lock is held.
+        with self._lock:
+            yield
 
     def save_draft(self, draft: dict[str, Any]) -> None:
-        self._drafts[draft["draft_id"]] = dict(draft)
+        with self._lock:
+            self._drafts[draft["draft_id"]] = dict(draft)
 
     def get_draft(self, draft_id: str) -> dict[str, Any] | None:
-        return self._drafts.get(draft_id)
+        with self._lock:
+            row = self._drafts.get(draft_id)
+            return dict(row) if row else None
 
     def list_drafts(self, account_id: str) -> list[dict[str, Any]]:
-        return [d for d in self._drafts.values() if d["account_id"] == account_id]
+        with self._lock:
+            return [dict(d) for d in self._drafts.values() if d["account_id"] == account_id]
 
     def save_publish(self, record: dict[str, Any]) -> None:
-        self._publish[record["publish_id"]] = dict(record)
+        with self._lock:
+            self._publish[record["publish_id"]] = dict(record)
+            if record.get("draft_id"):
+                self._by_draft[record["draft_id"]] = record["publish_id"]
 
     def get_publish(self, publish_id: str) -> dict[str, Any] | None:
-        return self._publish.get(publish_id)
+        with self._lock:
+            row = self._publish.get(publish_id)
+            return dict(row) if row else None
+
+    def get_draft_publish(self, draft_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            return self.get_publish(self._by_draft.get(draft_id, ""))
+
+    def list_publish(self, account_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._publish.values() if r["account_id"] == account_id]
+
+
+# Older injected stores may use async get/save methods. Share their critical
+# section across workflows on the same loop and release unused locks.
+_journal_locks: WeakValueDictionary = WeakValueDictionary()
 
 
 class XPosts:
@@ -176,11 +215,8 @@ class XPosts:
         draft = await self.get_draft(draft_id)
         if draft is None:
             raise KeyError(f"草稿不存在: {draft_id}")
-        record = await self._post(draft.account_id, draft.text, in_reply_to=draft.in_reply_to,
-                                  draft_id=draft.draft_id)
-        draft.status = DRAFT_STATUS_PUBLISHED
-        await _coerce(self._store.save_draft(draft.to_dict()))
-        return record
+        return await self._post(draft.account_id, draft.text, in_reply_to=draft.in_reply_to,
+                                draft_id=draft.draft_id)
 
     async def create_post(self, account: Any, text: str, *, in_reply_to: str | None = None) -> PublishRecord:
         """直接发帖（跳过草稿）。同样受状态机约束：``pending_receipt`` 不自动重发。"""
@@ -189,7 +225,7 @@ class XPosts:
         return await self._post(account_id_of(account), text, in_reply_to=in_reply_to)
 
     async def resolve_pending(self, publish_id: str, *, tweet_id: str | None = None,
-                              note: str = "") -> PublishRecord:
+                              note: str = "", account_id: str | None = None) -> PublishRecord:
         """人工核对 ``pending_receipt`` 记录。
 
         - 不传 ``tweet_id``：仅返回当前记录（供人工在 X 应用里查证）；
@@ -198,68 +234,138 @@ class XPosts:
 
         ⚠️ 本方法不调任何 X API；它是登记台，不是重发器。
         """
-        row = await _coerce(self._store.get_publish(publish_id))
-        if row is None:
-            raise KeyError(f"publish 记录不存在: {publish_id}")
-        record = PublishRecord.from_dict(row)
-        if record.status != STATUS_PENDING:
-            return record
-        if tweet_id:
-            record.status = STATUS_SENT
-            record.tweet_id = tweet_id
+        async with self._journal():
+            row = await _coerce(self._store.get_publish(publish_id))
+            if row is None:
+                raise KeyError(f"publish 记录不存在: {publish_id}")
+            record = PublishRecord.from_dict(row)
+            if account_id is not None and record.account_id != account_id:
+                raise ValueError(f"发布记录 {publish_id} 不属于账号 {account_id}")
+            if tweet_id is not None and (not isinstance(tweet_id, str) or not tweet_id.strip()):
+                raise ValueError("tweet_id 不能为空")
+            if record.status != STATUS_PENDING or (tweet_id is None and not note):
+                return record
+            if tweet_id is not None:
+                record.status = STATUS_SENT
+                record.tweet_id = tweet_id.strip()
+                logger.info("publish %s 人工核对为已发送（tweet_id=%s）", publish_id, record.tweet_id)
             if note:
                 record.error = note
-            logger.info("publish %s 人工核对为已发送（tweet_id=%s）", publish_id, tweet_id)
-        else:
-            record.error = note or "待人工核对：写请求已发出，未收到回执"
-        record.updated_at = time.time()
-        await _coerce(self._store.save_publish(record.to_dict()))
-        return record
+            record.updated_at = time.time()
+            await _coerce(self._store.save_publish(record.to_dict()))
+            return record
+
+    async def list_pending(self, account_id: str) -> list[PublishRecord]:
+        async with self._journal():
+            listing = getattr(self._store, "list_publish", None)
+            if listing is not None:
+                rows = await _coerce(listing(account_id))
+            else:
+                # Legacy stores have no publish listing. New draft attempts have a
+                # stable key so their receipts remain discoverable after reopening.
+                drafts = await self.list_drafts(account_id)
+                rows = [await self._draft_receipt(d.draft_id) for d in drafts]
+            return [PublishRecord.from_dict(r) for r in rows
+                    if r and r["account_id"] == account_id and r["status"] == STATUS_PENDING]
 
     # ------------------------------------------------------------- 内部方法
+
+    @asynccontextmanager
+    async def _journal(self):
+        key = id(asyncio.get_running_loop()), id(self._store)
+        lock = _journal_locks.setdefault(key, asyncio.Lock())
+        transaction = getattr(self._store, "publication_transaction", nullcontext)
+        async with lock, transaction():
+            yield
+
+    async def _draft_receipt(self, draft_id: str) -> dict[str, Any] | None:
+        lookup = getattr(self._store, "get_draft_publish", None)
+        if lookup is not None:
+            return await _coerce(lookup(draft_id))
+        return await _coerce(self._store.get_publish(f"pub_{draft_id}"))
+
+    async def _claim(self, record: PublishRecord) -> PublishRecord | None:
+        async with self._journal():
+            draft = None
+            if record.draft_id:
+                draft = await self.get_draft(record.draft_id)
+                if draft is None:
+                    raise KeyError(f"草稿不存在: {record.draft_id}")
+                existing = await self._draft_receipt(record.draft_id)
+                if existing:
+                    if draft.status == DRAFT_STATUS_DRAFT:
+                        draft.status = DRAFT_STATUS_PUBLISHED
+                        await _coerce(self._store.save_draft(draft.to_dict()))
+                    return PublishRecord.from_dict(existing)
+                if draft.status != DRAFT_STATUS_DRAFT:
+                    raise ValueError(f"草稿 {record.draft_id} 已尝试发布，请人工核对")
+            await _coerce(self._store.save_publish(record.to_dict()))
+            if draft:
+                draft.status = DRAFT_STATUS_PUBLISHED
+                await _coerce(self._store.save_draft(draft.to_dict()))
+            return None
+
+    async def _finish(self, record: PublishRecord) -> PublishRecord:
+        async with self._journal():
+            row = await _coerce(self._store.get_publish(record.publish_id))
+            # A manual confirmation during the HTTP request takes precedence.
+            if row and row["status"] != STATUS_PENDING:
+                return PublishRecord.from_dict(row)
+            if row and row.get("error") and record.status == STATUS_PENDING:
+                record.error = row["error"]
+            record.updated_at = time.time()
+            await _coerce(self._store.save_publish(record.to_dict()))
+            return record
 
     async def _post(self, account_id: str, text: str, *, in_reply_to: str | None = None,
                     draft_id: str | None = None) -> PublishRecord:
         record = PublishRecord(
-            publish_id=self._new_id("pub_"),
+            publish_id=f"pub_{draft_id}" if draft_id else self._new_id("pub_"),
             account_id=account_id,
             text=text,
             in_reply_to=in_reply_to,
             draft_id=draft_id,
             status=STATUS_PENDING,
         )
+        existing = await self._claim(record)
+        if existing is not None:
+            return existing
+        try:
+            headers = await self._auth_headers(account_id)
+        except Exception:
+            record.status = STATUS_FAILED
+            record.error = "获取发布凭据失败，请求未发出"
+            await self._finish(record)
+            raise
         body: dict[str, Any] = {"text": text}
         if in_reply_to:
             body["reply"] = {"in_reply_to_tweet_id": in_reply_to}
         try:
-            resp = await self._client.post(f"{API_BASE}/tweets", json=body, headers=await self._auth_headers(account_id))
+            resp = await self._client.post(f"{API_BASE}/tweets", json=body, headers=headers)
         except httpx.HTTPError as exc:
-            record.status = STATUS_FAILED
+            record.status = STATUS_FAILED if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)) else STATUS_PENDING
             record.error = f"网络错误: {exc}"
-            record.updated_at = time.time()
-            await _coerce(self._store.save_publish(record.to_dict()))
             logger.warning("账号 %s 发帖网络失败: %s", account_id, exc)
-            return record
+            return await self._finish(record)
         if self._rate is not None:
             if resp.status_code == 429:
                 self._rate.pause_on_429(account_id, POSTS_ENDPOINT, resp.headers)
             else:
                 self._rate.update(account_id, POSTS_ENDPOINT, resp.headers)
-        if resp.status_code >= 400:
-            record.status = STATUS_FAILED
+        if not resp.is_success:
+            record.status = STATUS_PENDING if resp.is_server_error else STATUS_FAILED
             record.error = _error_summary(resp)
         else:
             # HTTP 成功：有 data.id → sent；响应体缺 data → pending_receipt（绝不自动重发）。
             data = _safe_json(resp).get("data") or {}
-            tweet_id = data.get("id")
-            if tweet_id:
+            tweet_id = data.get("id") if isinstance(data, dict) else None
+            if type(tweet_id) in (str, int) and str(tweet_id).strip():
                 record.status = STATUS_SENT
                 record.tweet_id = str(tweet_id)
             else:
                 record.status = STATUS_PENDING
                 record.error = "响应体缺少 data（写请求已发出，结果待人工核对）"
-        record.updated_at = time.time()
-        await _coerce(self._store.save_publish(record.to_dict()))
+        record = await self._finish(record)
         logger.info("账号 %s 发帖结果 %s（tweet_id=%s）", account_id, record.status, record.tweet_id)
         return record
 
@@ -273,7 +379,7 @@ class XPosts:
 
     @staticmethod
     def _new_id(prefix: str) -> str:
-        return f"{prefix}{secrets.token_hex(4)}"
+        return f"{prefix}{secrets.token_hex(16)}"
 
 
 def _error_summary(resp: httpx.Response, limit: int = ERROR_SUMMARY_LIMIT) -> str:

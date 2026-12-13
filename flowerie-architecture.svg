@@ -1,0 +1,280 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1730" font-family="Noto Sans CJK SC, Segoe UI, sans-serif">
+<rect width="1600" height="1730" fill="#f7f9fc"/>
+<text x="45" y="52" fill="#0f172a" font-size="31" font-weight="700">Flowerie_bot 花璃 · 分层架构</text>
+<text x="45" y="80" fill="#475569" font-size="14">192 个模块 / 522 条依赖边 · 6 层 · 189 个 src 模块 · v2.19.6</text>
+<text x="45" y="102" fill="#94a3b8" font-size="12.5">左：各层代表模块（每层按 入×3+出×2+行数 取样）　下：层间依赖矩阵（行=发起方，列=被依赖方，含同层）　由 AST import 关系生成</text>
+<rect x="45" y="136" width="1510" height="94" rx="13" fill="#e11d74" opacity="0.065"/>
+<rect x="45" y="136" width="3.5" height="94" rx="2" fill="#e11d74" opacity="0.9"/>
+<text x="59" y="157" fill="#e11d74" font-size="14.5" font-weight="700">入口 · 组合根</text>
+<text x="1541" y="157" fill="#8a99ad" font-size="11.5" text-anchor="end">1 模块 · 42 出 / 0 入</text>
+<rect x="59" y="166" width="180" height="50" rx="8" fill="#ffffff" stroke="#e11d74" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="166" width="5" height="50" rx="2.5" fill="#e11d74" opacity="0.85"/>
+<text x="72" y="186" fill="#111827" font-size="12.2" font-weight="600">main</text>
+<text x="72" y="202" fill="#7c8798" font-size="10">481L · 入0 出43</text>
+<rect x="45" y="244" width="1510" height="94" rx="13" fill="#0284c7" opacity="0.065"/>
+<rect x="45" y="244" width="3.5" height="94" rx="2" fill="#0284c7" opacity="0.9"/>
+<text x="59" y="265" fill="#0284c7" font-size="14.5" font-weight="700">适配器 · 协议接入</text>
+<text x="1541" y="265" fill="#8a99ad" font-size="11.5" text-anchor="end">22 模块 · 51 出 / 45 入</text>
+<rect x="59" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="72" y="294" fill="#111827" font-size="12.2" font-weight="600">onebot_parser</text>
+<text x="72" y="310" fill="#7c8798" font-size="10">434L · 入6 出2</text>
+<rect x="249" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="249" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="262" y="294" fill="#111827" font-size="12.2" font-weight="600">resource</text>
+<text x="262" y="310" fill="#7c8798" font-size="10">349L · 入5 出4</text>
+<rect x="439" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="439" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="452" y="294" fill="#111827" font-size="12.2" font-weight="600">proto</text>
+<text x="452" y="310" fill="#7c8798" font-size="10">150L · 入8 出0</text>
+<rect x="629" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="629" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="642" y="294" fill="#111827" font-size="12.2" font-weight="600">milky_parser</text>
+<text x="642" y="310" fill="#7c8798" font-size="10">389L · 入3 出3</text>
+<rect x="819" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="819" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="832" y="294" fill="#111827" font-size="12.2" font-weight="600">container</text>
+<text x="832" y="310" fill="#7c8798" font-size="10">107L · 入2 出5</text>
+<rect x="1009" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="1009" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="1022" y="294" fill="#111827" font-size="12.2" font-weight="600">capabilities</text>
+<text x="1022" y="310" fill="#7c8798" font-size="10">233L · 入5 出0</text>
+<rect x="1199" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="1199" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="1212" y="294" fill="#111827" font-size="12.2" font-weight="600">onebot.adapter</text>
+<text x="1212" y="310" fill="#7c8798" font-size="10">264L · 入1 出4</text>
+<rect x="1389" y="274" width="180" height="50" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3" opacity="0.95"/>
+<rect x="1389" y="274" width="5" height="50" rx="2.5" fill="#0284c7" opacity="0.85"/>
+<text x="1402" y="294" fill="#111827" font-size="12.2" font-weight="600">contract</text>
+<text x="1402" y="310" fill="#7c8798" font-size="10">206L · 入0 出5</text>
+<rect x="45" y="352" width="1510" height="94" rx="13" fill="#7c3aed" opacity="0.065"/>
+<rect x="45" y="352" width="3.5" height="94" rx="2" fill="#7c3aed" opacity="0.9"/>
+<text x="59" y="373" fill="#7c3aed" font-size="14.5" font-weight="700">核心 · 网关/路由/回复</text>
+<text x="1541" y="373" fill="#8a99ad" font-size="11.5" text-anchor="end">22 模块 · 78 出 / 55 入</text>
+<rect x="59" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="72" y="402" fill="#111827" font-size="12.2" font-weight="600">message_router</text>
+<text x="72" y="418" fill="#7c8798" font-size="10">613L · 入2 出33</text>
+<rect x="249" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="249" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="262" y="402" fill="#111827" font-size="12.2" font-weight="600">sanitizer</text>
+<text x="262" y="418" fill="#7c8798" font-size="10">255L · 入20 出0</text>
+<rect x="439" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="439" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="452" y="402" fill="#111827" font-size="12.2" font-weight="600">policy_engine</text>
+<text x="452" y="418" fill="#7c8798" font-size="10">133L · 入2 出10</text>
+<rect x="629" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="629" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="642" y="402" fill="#111827" font-size="12.2" font-weight="600">message_assembler</text>
+<text x="642" y="418" fill="#7c8798" font-size="10">342L · 入1 出8</text>
+<rect x="819" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="819" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="832" y="402" fill="#111827" font-size="12.2" font-weight="600">reply_plan</text>
+<text x="832" y="418" fill="#7c8798" font-size="10">130L · 入6 出1</text>
+<rect x="1009" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="1009" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="1022" y="402" fill="#111827" font-size="12.2" font-weight="600">ai_gateway</text>
+<text x="1022" y="418" fill="#7c8798" font-size="10">390L · 入1 出7</text>
+<rect x="1199" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="1199" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="1212" y="402" fill="#111827" font-size="12.2" font-weight="600">command_handler</text>
+<text x="1212" y="418" fill="#7c8798" font-size="10">319L · 入1 出5</text>
+<rect x="1389" y="382" width="180" height="50" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.3" opacity="0.95"/>
+<rect x="1389" y="382" width="5" height="50" rx="2.5" fill="#7c3aed" opacity="0.85"/>
+<text x="1402" y="402" fill="#111827" font-size="12.2" font-weight="600">budget_manager</text>
+<text x="1402" y="418" fill="#7c8798" font-size="10">135L · 入2 出4</text>
+<rect x="45" y="460" width="1510" height="155" rx="13" fill="#059669" opacity="0.065"/>
+<rect x="45" y="460" width="3.5" height="155" rx="2" fill="#059669" opacity="0.9"/>
+<text x="59" y="481" fill="#059669" font-size="14.5" font-weight="700">服务 · 业务能力</text>
+<text x="1541" y="481" fill="#8a99ad" font-size="11.5" text-anchor="end">86 模块 · 225 出 / 197 入</text>
+<rect x="59" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="72" y="510" fill="#111827" font-size="12.2" font-weight="600">web_ui_assets</text>
+<text x="72" y="526" fill="#7c8798" font-size="10">57L · 入12 出13</text>
+<rect x="249" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="249" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="262" y="510" fill="#111827" font-size="12.2" font-weight="600">webui_render.graphics</text>
+<text x="262" y="526" fill="#7c8798" font-size="10">127L · 入13 出0</text>
+<rect x="439" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="439" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="452" y="510" fill="#111827" font-size="12.2" font-weight="600">webui_render.util</text>
+<text x="452" y="526" fill="#7c8798" font-size="10">11L · 入13 出0</text>
+<rect x="629" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="629" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="642" y="510" fill="#111827" font-size="12.2" font-weight="600">config_service</text>
+<text x="642" y="526" fill="#7c8798" font-size="10">652L · 入4 出10</text>
+<rect x="819" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="819" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="832" y="510" fill="#111827" font-size="12.2" font-weight="600">ai_client</text>
+<text x="832" y="526" fill="#7c8798" font-size="10">395L · 入5 出9</text>
+<rect x="1009" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="1009" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="1022" y="510" fill="#111827" font-size="12.2" font-weight="600">web_ui</text>
+<text x="1022" y="526" fill="#7c8798" font-size="10">424L · 入1 出14</text>
+<rect x="1199" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="1199" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="1212" y="510" fill="#111827" font-size="12.2" font-weight="600">web_search</text>
+<text x="1212" y="526" fill="#7c8798" font-size="10">810L · 入7 出3</text>
+<rect x="1389" y="490" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="1389" y="490" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="1402" y="510" fill="#111827" font-size="12.2" font-weight="600">memory_manager</text>
+<text x="1402" y="526" fill="#7c8798" font-size="10">409L · 入6 出5</text>
+<rect x="59" y="551" width="180" height="50" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="551" width="5" height="50" rx="2.5" fill="#059669" opacity="0.85"/>
+<text x="72" y="571" fill="#111827" font-size="12.2" font-weight="600">webui_render.config_p…</text>
+<text x="72" y="587" fill="#7c8798" font-size="10">452L · 入6 出4</text>
+<rect x="45" y="629" width="1510" height="94" rx="13" fill="#d97706" opacity="0.065"/>
+<rect x="45" y="629" width="3.5" height="94" rx="2" fill="#d97706" opacity="0.9"/>
+<text x="59" y="650" fill="#d97706" font-size="14.5" font-weight="700">仓储 · 持久化</text>
+<text x="1541" y="650" fill="#8a99ad" font-size="11.5" text-anchor="end">10 模块 · 3 出 / 19 入</text>
+<rect x="59" y="659" width="180" height="50" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="659" width="5" height="50" rx="2.5" fill="#d97706" opacity="0.85"/>
+<text x="72" y="679" fill="#111827" font-size="12.2" font-weight="600">settings_repository</text>
+<text x="72" y="695" fill="#7c8798" font-size="10">446L · 入5 出0</text>
+<rect x="249" y="659" width="180" height="50" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.3" opacity="0.95"/>
+<rect x="249" y="659" width="5" height="50" rx="2.5" fill="#d97706" opacity="0.85"/>
+<text x="262" y="679" fill="#111827" font-size="12.2" font-weight="600">meme_knowledge_reposi…</text>
+<text x="262" y="695" fill="#7c8798" font-size="10">261L · 入3 出0</text>
+<rect x="439" y="659" width="180" height="50" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.3" opacity="0.95"/>
+<rect x="439" y="659" width="5" height="50" rx="2.5" fill="#d97706" opacity="0.85"/>
+<text x="452" y="679" fill="#111827" font-size="12.2" font-weight="600">base</text>
+<text x="452" y="695" fill="#7c8798" font-size="10">79L · 入3 出0</text>
+<rect x="629" y="659" width="180" height="50" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.3" opacity="0.95"/>
+<rect x="629" y="659" width="5" height="50" rx="2.5" fill="#d97706" opacity="0.85"/>
+<text x="642" y="679" fill="#111827" font-size="12.2" font-weight="600">blossom_memory_reposi…</text>
+<text x="642" y="695" fill="#7c8798" font-size="10">173L · 入2 出0</text>
+<rect x="819" y="659" width="180" height="50" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.3" opacity="0.95"/>
+<rect x="819" y="659" width="5" height="50" rx="2.5" fill="#d97706" opacity="0.85"/>
+<text x="832" y="679" fill="#111827" font-size="12.2" font-weight="600">sticker_repository</text>
+<text x="832" y="695" fill="#7c8798" font-size="10">113L · 入2 出0</text>
+<rect x="45" y="737" width="1510" height="155" rx="13" fill="#64748b" opacity="0.065"/>
+<rect x="45" y="737" width="3.5" height="155" rx="2" fill="#64748b" opacity="0.9"/>
+<text x="59" y="758" fill="#64748b" font-size="14.5" font-weight="700">扩展 · 插件/SDK/传输</text>
+<text x="1541" y="758" fill="#8a99ad" font-size="11.5" text-anchor="end">48 模块 · 84 出 / 167 入</text>
+<rect x="59" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="72" y="787" fill="#111827" font-size="12.2" font-weight="600">utils.logging_setup</text>
+<text x="72" y="803" fill="#7c8798" font-size="10">194L · 入65 出1</text>
+<rect x="249" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="249" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="262" y="787" fill="#111827" font-size="12.2" font-weight="600">plugins.manager</text>
+<text x="262" y="803" fill="#7c8798" font-size="10">2463L · 入2 出27</text>
+<rect x="439" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="439" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="452" y="787" fill="#111827" font-size="12.2" font-weight="600">utils.metrics</text>
+<text x="452" y="803" fill="#7c8798" font-size="10">157L · 入12 出0</text>
+<rect x="629" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="629" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="642" y="787" fill="#111827" font-size="12.2" font-weight="600">utils.message_analysi…</text>
+<text x="642" y="803" fill="#7c8798" font-size="10">46L · 入8 出0</text>
+<rect x="819" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="819" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="832" y="787" fill="#111827" font-size="12.2" font-weight="600">plugins.platform_acti…</text>
+<text x="832" y="803" fill="#7c8798" font-size="10">377L · 入2 出6</text>
+<rect x="1009" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="1009" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="1022" y="787" fill="#111827" font-size="12.2" font-weight="600">plugins.permissions</text>
+<text x="1022" y="803" fill="#7c8798" font-size="10">463L · 入5 出0</text>
+<rect x="1199" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="1199" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="1212" y="787" fill="#111827" font-size="12.2" font-weight="600">sdk.message</text>
+<text x="1212" y="803" fill="#7c8798" font-size="10">138L · 入6 出0</text>
+<rect x="1389" y="767" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="1389" y="767" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="1402" y="787" fill="#111827" font-size="12.2" font-weight="600">sdk.bot</text>
+<text x="1402" y="803" fill="#7c8798" font-size="10">223L · 入2 出5</text>
+<rect x="59" y="828" width="180" height="50" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.3" opacity="0.95"/>
+<rect x="59" y="828" width="5" height="50" rx="2.5" fill="#64748b" opacity="0.85"/>
+<text x="72" y="848" fill="#111827" font-size="12.2" font-weight="600">utils.llm_headers</text>
+<text x="72" y="864" fill="#7c8798" font-size="10">33L · 入5 出1</text>
+<text x="500" y="944" fill="#0f172a" font-size="17" font-weight="700">层间依赖矩阵</text>
+<text x="500" y="964" fill="#64748b" font-size="12">行 = 发起 import 的层　列 = 被 import 的层　对角线 = 同层依赖</text>
+<text x="662.0" y="992" fill="#e11d74" font-size="11.5" font-weight="600" text-anchor="middle">入口</text>
+<text x="770.0" y="992" fill="#0284c7" font-size="11.5" font-weight="600" text-anchor="middle">适配器</text>
+<text x="878.0" y="992" fill="#7c3aed" font-size="11.5" font-weight="600" text-anchor="middle">核心</text>
+<text x="986.0" y="992" fill="#059669" font-size="11.5" font-weight="600" text-anchor="middle">服务</text>
+<text x="1094.0" y="992" fill="#d97706" font-size="11.5" font-weight="600" text-anchor="middle">仓储</text>
+<text x="1202.0" y="992" fill="#64748b" font-size="11.5" font-weight="600" text-anchor="middle">扩展</text>
+<text x="488" y="1047.0" fill="#e11d74" font-size="11.5" font-weight="600" text-anchor="end">入口</text>
+<rect x="608" y="1002" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1045.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1002" width="100" height="74" rx="6" fill="rgba(5,150,105,0.19)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1045.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">3</text>
+<rect x="824" y="1002" width="100" height="74" rx="6" fill="rgba(5,150,105,0.19)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1045.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">3</text>
+<rect x="932" y="1002" width="100" height="74" rx="6" fill="rgba(5,150,105,0.39)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1045.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">23</text>
+<rect x="1040" y="1002" width="100" height="74" rx="6" fill="rgba(5,150,105,0.22)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1045.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">5</text>
+<rect x="1148" y="1002" width="100" height="74" rx="6" fill="rgba(5,150,105,0.26)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1045.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">8</text>
+<text x="488" y="1129.0" fill="#0284c7" font-size="11.5" font-weight="600" text-anchor="end">适配器</text>
+<rect x="608" y="1084" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1127.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1084" width="100" height="74" rx="6" fill="rgba(148,163,184,0.50)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1127.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">42</text>
+<rect x="824" y="1084" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1127.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="932" y="1084" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1127.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="1040" y="1084" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1127.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="1148" y="1084" width="100" height="74" rx="6" fill="rgba(5,150,105,0.27)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1127.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">9</text>
+<text x="488" y="1211.0" fill="#7c3aed" font-size="11.5" font-weight="600" text-anchor="end">核心</text>
+<rect x="608" y="1166" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1209.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1166" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1209.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="824" y="1166" width="100" height="74" rx="6" fill="rgba(148,163,184,0.43)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1209.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">30</text>
+<rect x="932" y="1166" width="100" height="74" rx="6" fill="rgba(5,150,105,0.40)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1209.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">25</text>
+<rect x="1040" y="1166" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1209.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="1148" y="1166" width="100" height="74" rx="6" fill="rgba(5,150,105,0.39)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1209.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">23</text>
+<text x="488" y="1293.0" fill="#059669" font-size="11.5" font-weight="600" text-anchor="end">服务</text>
+<rect x="608" y="1248" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1291.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1248" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1291.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="824" y="1248" width="100" height="74" rx="6" fill="rgba(5,150,105,0.30)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1291.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">12</text>
+<rect x="932" y="1248" width="100" height="74" rx="6" fill="rgba(148,163,184,0.88)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1291.0" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">141</text>
+<rect x="1040" y="1248" width="100" height="74" rx="6" fill="rgba(5,150,105,0.28)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1291.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">10</text>
+<rect x="1148" y="1248" width="100" height="74" rx="6" fill="rgba(5,150,105,0.60)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1291.0" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">62</text>
+<text x="488" y="1375.0" fill="#d97706" font-size="11.5" font-weight="600" text-anchor="end">仓储</text>
+<rect x="608" y="1330" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1373.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1330" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1373.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="824" y="1330" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1373.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="932" y="1330" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1373.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="1040" y="1330" width="100" height="74" rx="6" fill="rgba(148,163,184,0.19)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1373.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">3</text>
+<rect x="1148" y="1330" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1373.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<text x="488" y="1457.0" fill="#64748b" font-size="11.5" font-weight="600" text-anchor="end">扩展</text>
+<rect x="608" y="1412" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="658.0" y="1455.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="716" y="1412" width="100" height="74" rx="6" fill="#eef2f7" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="766.0" y="1455.0" fill="#b6c2d1" font-size="15" font-weight="700" text-anchor="middle">·</text>
+<rect x="824" y="1412" width="100" height="74" rx="6" fill="rgba(5,150,105,0.28)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="874.0" y="1455.0" fill="#0f172a" font-size="16" font-weight="700" text-anchor="middle">10</text>
+<rect x="932" y="1412" width="100" height="74" rx="6" fill="rgba(5,150,105,0.26)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="982.0" y="1455.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">8</text>
+<rect x="1040" y="1412" width="100" height="74" rx="6" fill="rgba(5,150,105,0.15)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1090.0" y="1455.0" fill="#0f172a" font-size="15" font-weight="700" text-anchor="middle">1</text>
+<rect x="1148" y="1412" width="100" height="74" rx="6" fill="rgba(148,163,184,0.61)" stroke="#dde4ee" stroke-width="0.8"/>
+<text x="1198.0" y="1455.0" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">65</text>
+<text x="500" y="1516" fill="#64748b" font-size="12">同层依赖 281 条，占比最高 —— 层内耦合大于层间</text>
+<text x="500" y="1535" fill="#64748b" font-size="12">服务→核心 12 条、服务→仓储 10 条为跨层主干</text>
+<text x="500" y="1554" fill="#64748b" font-size="12">适配器与核心互不直连（依赖注入，见 ADR-003）</text>
+<text x="500" y="1573" fill="#94a3b8" font-size="11.5">跨出 src 的引用 39 条（标准库/第三方）未计入</text>
+</svg>

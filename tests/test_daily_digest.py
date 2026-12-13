@@ -242,3 +242,73 @@ def test_add_context_digest_text_full():
     # digest 拿全文
     assert seen and seen[0][2] == long_text
 
+
+
+async def test_digest_preserves_messages_received_during_generation(tmp_path):
+    class Arrivals(_FakeAI):
+        async def chat_once(self, *args, **kwargs):
+            # Force the bounded deque to evict the original batch during the call.
+            for _ in range(55):
+                svc.record_message(100, 200, "same text", ts=123)
+            return "摘要", None
+
+    _, svc, _ = _make(tmp_path, ai=Arrivals())
+    for _ in range(5):
+        svc.record_message(100, 200, "same text", ts=123)
+    assert (await svc.run_once())["groups_processed"] == 1
+    assert svc.buffered_count(100) == 50
+
+
+async def test_digest_keeps_rows_outside_prompt_budget(tmp_path):
+    ai = _FakeAI("短")
+    _, svc, _ = _make(tmp_path, ai=ai)
+    svc.max_chars = 42
+    _feed(svc, n=6)
+    assert (await svc.run_once())["groups_processed"] == 1
+    sent = sum(f"msg-{i}" in ai.calls[0] for i in range(6))
+    assert 0 < sent < 6
+    assert svc.buffered_count(100) == 6 - sent
+
+
+async def test_digest_failed_commit_preserves_input_and_other_groups(tmp_path, monkeypatch):
+    _, svc, store = _make(tmp_path, ai=_FakeAI("短"))
+    save = store.save
+
+    def fail_one_group(gid, *args):
+        if gid == 100:
+            raise OSError("storage unavailable")
+        save(gid, *args)
+
+    monkeypatch.setattr(store, "save", fail_one_group)
+    _feed(svc, group_id=100)
+    _feed(svc, group_id=200)
+    stats = await svc.run_once()
+    assert (stats["groups_failed"], stats["groups_processed"]) == (1, 1)
+    assert svc.buffered_count(100) == 5 and 100 not in svc.context.checkpoints
+    monkeypatch.setattr(store, "save", save)
+    assert (await svc.run_once())["groups_processed"] == 1
+    assert svc.buffered_count(100) == 0
+
+
+async def test_digest_checkpoint_uses_batch_day_across_midnight(tmp_path):
+    _, svc, store = _make(tmp_path)
+    _feed(svc)
+    await svc.run_once(now=1792684801)
+    assert store.load(100)[0] == "2026-10-23"
+
+
+async def test_digest_failed_export_count(tmp_path):
+    blocked = tmp_path / "occupied"
+    blocked.write_text("file")
+    _, svc, store = _make(tmp_path, export_dir=str(blocked))
+    _feed(svc)
+    stats = await svc.run_once()
+    assert store.load(100) and stats["groups_processed"] == 1
+    assert stats["exported"] == 0
+
+
+def test_digest_uses_elapsed_seconds_across_clock_change():
+    from datetime import datetime
+
+    for iso, hours in [("2026-03-08T00:00:00-05:00", 3), ("2026-11-01T00:00:00-04:00", 5)]:
+        assert _seconds_to_next(4, 0, "America/New_York", datetime.fromisoformat(iso).timestamp()) == hours * 3600

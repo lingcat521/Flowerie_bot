@@ -411,6 +411,53 @@ def test_decode_base64_json_file_response_stays_strict():
 
     body = '{"retcode":0,"data":{"base64":"%s"}}' % _b64.b64encode(b"ok-content").decode()
     assert fp.decode_base64_json_file_response(body, "a.txt") == ("ok-content", True)
+    # Python's permissive decoder otherwise ignores non-base64 characters and
+    # could turn a malformed adapter response into apparently valid content.
+    malformed = '{"retcode":0,"data":{"base64":"b2s=@@"}}'
+    assert fp.decode_base64_json_file_response(malformed, "a.txt") == ("", False)
+
+
+@pytest.mark.asyncio
+async def test_shared_http_pool_keeps_request_specific_timeouts():
+    """A forward lookup running first must not shrink later file downloads to 10s."""
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"retcode": 0, "data": {"messages": [{"text": "inside"}]}}
+
+        async def aiter_bytes(self):
+            yield b"file"
+
+    class Stream:
+        async def __aenter__(self):
+            return Response()
+
+        async def __aexit__(self, *_):
+            return False
+
+    class Client:
+        is_closed = False
+
+        async def get(self, url, *, params, timeout):
+            calls.append(("get", timeout))
+            return Response()
+
+        def stream(self, method, url, *, timeout):
+            calls.append(("stream", timeout))
+            return Stream()
+
+    fp = _decoder()
+    fp.config.HTTP_API_BASE = "http://127.0.0.1:3000"
+    fp._client = Client()
+    text, _, found = await fp.extract_forward_messages([
+        {"type": "forward", "data": {"id": "forward-1"}},
+    ])
+    assert found and "inside" in text
+    assert await fp.fetch_url_bytes("https://example.invalid/file") == (b"file", True)
+    assert calls == [("get", 10), ("stream", 30)]
 
 
 @pytest.mark.parametrize("override", [

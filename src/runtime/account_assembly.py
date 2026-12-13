@@ -30,6 +30,12 @@ reverse_ws 建任何 ``UniversalConnection``（``universal_connections`` 的阶�
 跳过的账号以 ``status="skipped_reverse_ws"`` 返回，组合根据此分流到存量路径。
 ``http_poll`` 同理标 ``skipped_unsupported``（标 UNSUPPORTED 跳过，不编造能力）。
 
+B5a 追加（不改上述行为）：组合根注入 ``reverse_ws_production``（见
+``src/runtime/ws_multi_production.py``）后，reverse_ws 账号改走
+MultiAccountWSServer，产物状态 ``STATUS_ASSEMBLED_REVERSE_WS``（不建
+UniversalConnection，出站经 ``AccountRuntime.reverse_ws_server``）；默认 QQ
+账号仍交还存量路径（单所有者）。
+
 证据等级：装配逻辑 [CODE]（依据本仓库既有模块契约）；双协议回环验收 [FIXTURE]
 （进程内 ReferenceGateway，见 tests/test_account_assembly.py，非真机协议端）。
 """
@@ -67,6 +73,10 @@ STATUS_ASSEMBLED = "assembled"
 STATUS_FAILED = "failed"
 STATUS_SKIPPED_REVERSE_WS = "skipped_reverse_ws"
 STATUS_SKIPPED_UNSUPPORTED = "skipped_unsupported"
+#: B5a：reverse_ws 账号经 MultiAccountWSServer 装配成功（b0d §5.3-2）。
+#: 与 STATUS_ASSEMBLED 区分：该账号不持有 UniversalConnection，出站经
+#: AccountRuntime.reverse_ws_server（MultiAccountWSServer）。
+STATUS_ASSEMBLED_REVERSE_WS = "assembled_reverse_ws"
 
 #: 传输筛选：只有这两种传输进 UniversalConnection（design.md §9 第 3 条）
 _TRANSPORTS_ASSEMBLED = ("forward_ws", "http_webhook")
@@ -156,6 +166,108 @@ def _milky_message(message: Any) -> Any:
     return message
 
 
+# --------------------------------------------------------------------------
+# 发送回执三态（§二.3「上游已接受 / 明确失败 / 结果未知」）
+# --------------------------------------------------------------------------
+#: 平台消息 id 的候选键：OB11/OB12 用 data.message_id，Milky 用 data.message_seq
+#: （兼容口径与 sender.py:198-207 的 send_msg_raw 一致）
+_MESSAGE_ID_KEYS = ("message_id", "message_seq")
+
+#: 3.0 出站链路的响应阅读器 ``_onebot_response_reader``（transports.py:59-64）把
+#: OneBot async 帧（status="async", retcode=1）**压平**成
+#: ``{"ok": False, "error": "retcode=1 status=async"}``——ok 位取自
+#: ``(status in (None,"ok")) and (retcode in (None,0))``，async 帧落进失败分支。
+#: 该阅读器在多 wave 共享文件 ``transports.py`` 内，本轮按「不改既有行为」纪律
+#: 不动它，而是在 :func:`_receipt_from_result` 里按其错误签名把 async 从「明确失败」
+#: 中还原出来。[CODE] 证据：transports.py:59-64 + tests/test_business_outbox.py 回环
+_ASYNC_ERROR = "retcode=1 status=async"
+
+
+@dataclass(frozen=True)
+class AccountSendReceipt:
+    """结构化发送回执：三态 + 平台消息 id（§二.3）。
+
+    - ``ok``：上游未明确拒绝（对齐 ``parse_onebot_response`` 的 ok 位）；
+    - ``async_pending``：上游已受理、**结果未知**（OneBot async，retcode=1）；
+    - ``message_id``：上游回执里的平台消息 id（accepted 态应有值）；无 message_id
+      的受理不能声称成功——``state`` 记为 ``unknown``；
+    - ``error``：明确失败时的错误文案。
+
+    ``state`` 与 ``BusinessRepository.OPERATION_STATUSES`` 逐字对齐
+    （accepted / failed / unknown），发件落库直接消费。
+    """
+
+    ok: bool
+    async_pending: bool = False
+    message_id: Optional[str] = None
+    error: Optional[str] = None
+
+    @property
+    def state(self) -> str:
+        """三态：accepted=上游已接受（有平台消息 id）/ failed=明确失败 / unknown=结果未知。"""
+        if self.async_pending:
+            return "unknown"  # 已受理但成败未知：禁止当成成功（§二.3）
+        if not self.ok:
+            return "failed"
+        return "accepted" if self.message_id is not None else "unknown"
+
+    def as_bool(self) -> bool:
+        """旧 bool 表面层语义：仅在「上游明确接受且非 async」时为 True。
+
+        既有调用方（``send_group``/``send_private``）经真实传输链路时，async 帧本就
+        被压平成 ok=False（旧 bool 也返回 False），此处行为与之逐例一致；
+        规范形态（``{"ok": True, "async": True}``）下旧 bool 会把 async 误当成功，
+        此处显式纠正——这正是本卡要修的塌缩（b0d §4.3）。
+        """
+        return self.ok and not self.async_pending
+
+
+def _extract_message_id(data: Any) -> Optional[str]:
+    """从回执 data 里取平台消息 id（OB11/OB12 message_id；Milky message_seq）。"""
+    if not isinstance(data, dict):
+        return None
+    for key in _MESSAGE_ID_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+        if isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
+    return None
+
+
+def _is_async_error(error: Any) -> bool:
+    """传输层压平的 async 错误签名（``retcode=1`` 与 ``status=async`` 同时出现）。"""
+    return error == _ASYNC_ERROR
+
+
+def _receipt_from_result(result: Dict[str, Any]) -> AccountSendReceipt:
+    """出站动作回执 → 三态结构化回执。
+
+    输入两种形态都吃：
+
+    - 规范形态（``parse_onebot_response`` 直出，HTTP 通道 / 未来传输层升级后）：
+      ``{"ok": True, "data": ...}`` / ``{"ok": True, "async": True, "data": None}`` /
+      ``{"ok": False, "error": ...}``；
+    - 3.0 WS/HTTP 传输层压平形态（transports.py:205 / :397）：async 帧变成
+      ``{"ok": False, "error": "retcode=1 status=async"}``——按错误签名还原成
+      「上游已受理、结果未知」，**不当作明确失败**。
+    """
+    ok = bool(result.get("ok"))
+    async_pending = bool(result.get("async"))
+    error = result.get("error")
+    if not ok and (result.get("delivery_unknown") or error in ("timeout", "connection_closed")):
+        async_pending = True
+    if not ok and not async_pending and _is_async_error(error):
+        ok, async_pending = True, True
+        error = None  # 压平的 async 错误串不是失败证据
+    return AccountSendReceipt(
+        ok=ok,
+        async_pending=async_pending,
+        message_id=_extract_message_id(result.get("data")),
+        error=None if ok else (str(error) if error is not None else "send failed"),
+    )
+
+
 class AccountScopeSender:
     """账号作用域出站句柄：把「回复沿原账号出站」落到该账号的连接上。
 
@@ -169,14 +281,18 @@ class AccountScopeSender:
     - milky：动名词映射沿用 ``action_channels._MILKY_ACTIONS``（send_group_msg →
       send_group_message 等，只读引用），消息字符串转 text 段。
 
-    出站结果 ``{"ok": bool, ...}`` 转 bool；**失败记日志不抛**（ScopeSender 契约）。
+    出站结果三态（§二.3）：``send_group_receipt`` / ``send_private_receipt`` 返回
+    :class:`AccountSendReceipt`（accepted / failed / unknown + 平台消息 id）；
+    旧 bool 方法 ``send_group`` / ``send_private`` 保留，语义不变（失败记日志不抛，
+    ScopeSender 契约）。
     """
 
     def __init__(self, account_id: str, protocol: str, manager: UniversalConnectionManager, *,
-                 self_identity: Optional[Dict[str, Any]] = None) -> None:
+                 self_identity: Optional[Dict[str, Any]] = None, account_lookup: Optional[Callable] = None) -> None:
         self.account_id = account_id
         self.protocol = str(protocol or "").strip().lower()
         self._manager = manager
+        self._account_lookup = account_lookup
         identity = self_identity or {}
         # OB12 序列化器按本连接的机器人账号身份给非元动作帧带 self（多账号共享连接
         # 时必须；此处 per-account 专用连接，带上是规范容错，不影响专用连接语义）
@@ -186,14 +302,33 @@ class AccountScopeSender:
         ) if self.protocol == "onebot12" else None
 
     async def send_group(self, session_key: SessionKey, message: str) -> bool:
-        """发群消息；成功 True，失败/异常兜底 False（不抛）。"""
-        return await self._send("group", session_key, message)
+        """发群消息；成功 True，失败/async 受理/异常兜底 False（不抛）。【既有 bool 语义】"""
+        return (await self._send_receipt("group", session_key, message)).as_bool()
 
     async def send_private(self, session_key: SessionKey, message: str) -> bool:
-        """发私聊消息；语义同上。"""
-        return await self._send("private", session_key, message)
+        """发私聊消息；语义同上。【既有 bool 语义】"""
+        return (await self._send_receipt("private", session_key, message)).as_bool()
 
-    async def _send(self, conversation_type: str, session_key: SessionKey, message: Any) -> bool:
+    async def send_group_receipt(self, session_key: SessionKey, message: str) -> AccountSendReceipt:
+        """发群消息并返回三态回执（§二.3）：accepted / failed / unknown + 平台消息 id。"""
+        return await self._send_receipt("group", session_key, message)
+
+    async def send_private_receipt(self, session_key: SessionKey, message: str) -> AccountSendReceipt:
+        """发私聊消息并返回三态回执；语义同上。"""
+        return await self._send_receipt("private", session_key, message)
+
+    async def _send_receipt(self, conversation_type: str, session_key: SessionKey,
+                            message: Any) -> AccountSendReceipt:
+        """组协议动作出站 → 结构化三态回执；失败/异常记日志不抛（ScopeSender 契约）。"""
+        if session_key.account_id != self.account_id or session_key.conversation_type != conversation_type:
+            return AccountSendReceipt(ok=False, error="account or conversation type mismatch")
+        if self._account_lookup is not None:
+            try:
+                account = self._account_lookup(self.account_id)
+                if account is None or account.status != "active":
+                    return AccountSendReceipt(ok=False, error="account inactive")
+            except Exception:
+                return AccountSendReceipt(ok=False, error="account status unavailable")
         try:
             external_id = str(session_key.external_id)
             id_key = "group_id" if conversation_type == "group" else "user_id"
@@ -210,18 +345,24 @@ class AccountScopeSender:
                 action = "send_group_msg" if conversation_type == "group" else "send_private_msg"
                 params = {id_key: external_id, "message": message}
             result = await self._manager.dispatch_action(self.account_id, action, params)
-            ok = bool(result.get("ok"))
-            if not ok:
+            receipt = _receipt_from_result(result)
+            if receipt.state == "failed":
                 logger.warning("account_send_failed account=%s action=%s error=%s",
-                               self.account_id, action, result.get("error"),
+                               self.account_id, action, receipt.error,
                                extra={"event": "send_failed", "account_id": self.account_id,
                                       "action": action})
-            return ok
+            elif receipt.state == "unknown":
+                logger.info("account_send_pending account=%s action=%s（发送结果待核对）",
+                            self.account_id, action,
+                            extra={"event": "send_unknown", "account_id": self.account_id,
+                                   "action": action})
+            return receipt
         except Exception as exc:  # noqa: BLE001 - ScopeSender 契约：出站失败绝不抛
+            # 请求可能已发出：按「结果未知」回报，调用方据此进待核对而非盲重发（§二.3）
             logger.error("account_send_exception account=%s session=%s: %s",
                          self.account_id, session_key.composite(), exc,
                          extra={"event": "send_failed", "account_id": self.account_id})
-            return False
+            return AccountSendReceipt(ok=False, async_pending=True, error="%s: %s" % (type(exc).__name__, exc))
 
 
 # --------------------------------------------------------------------------
@@ -243,6 +384,9 @@ class AccountRuntime:
     sender: Optional[AccountScopeSender] = None
     connection_record: Optional[ConnectionRecord] = None
     connection: Optional[UniversalConnection] = None
+    # B5a：reverse_ws 装配产物持有的 MultiAccountWSServer（用于出站与可观测；
+    # transport 为 reverse_ws 时不建 UniversalConnection，此字段替代连接引用）
+    reverse_ws_server: Optional[Any] = None
     impl_report: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
 
@@ -295,6 +439,12 @@ class AccountRuntimeAssembler:
     :param on_event_out: 装配完成后的总事件回调；None 时事件仅记日志（组合根未接入）。
     :param probe: start_all 后是否对 online 的 OB11/OB12 连接做只读实现探测
         （best-effort，不阻塞启动；结果写 ``runtime.impl_report``）。
+    :param reverse_ws_production: B5a 反向 WS 生产装配器
+        （``WSMultiProductionService``，duck-type：有 ``assemble_reverse_ws``）。
+        注入后 ``reverse_ws`` 账号改走 MultiAccountWSServer（产物状态
+        ``STATUS_ASSEMBLED_REVERSE_WS``）；None 时维持既有跳过语义（默认 QQ
+        走存量 ``ws_server``，design.md §9 第 5 条）。为避免循环导入按
+        ``Any`` 声明，实现见 ``src/runtime/ws_multi_production.py``。
     """
 
     def __init__(
@@ -308,6 +458,7 @@ class AccountRuntimeAssembler:
         on_event_out: Optional[EventOutCallback] = None,
         probe: bool = True,
         probe_timeout: float = 5.0,
+        reverse_ws_production: Optional[Any] = None,
     ) -> None:
         self._account_repo = account_repo
         self._config_store = config_store
@@ -317,6 +468,7 @@ class AccountRuntimeAssembler:
         self._on_event_out = on_event_out
         self._probe = bool(probe)
         self._probe_timeout = float(probe_timeout)
+        self._reverse_ws_production = reverse_ws_production
         self._runtimes: List[AccountRuntime] = []
 
     # ---------- 查询 ----------
@@ -345,6 +497,12 @@ class AccountRuntimeAssembler:
                 logger.debug("assemble_skip account=%s status=%s", account.account_id, account.status)
                 continue
             try:
+                if account.platform_id == "x":
+                    bindings = self._account_repo.list_bindings(account.account_id)
+                    if len(bindings) == 1:
+                        conn = self._account_repo.get_connection(bindings[0].connection_id)
+                        if conn and conn.protocol == conn.transport == "x_api":
+                            continue  # Only a dedicated native connection is owned by XStudio.
                 runtimes.append(await self._assemble_account(account))
             except Exception as exc:  # noqa: BLE001 - 隔离不变式：单账号失败不拖停装配
                 logger.error("assemble_failed account=%s err=%s", account.account_id, exc,
@@ -373,6 +531,11 @@ class AccountRuntimeAssembler:
             raise ValueError("绑定指向不存在的连接 connection_id=%s" % binding.connection_id)
 
         # 传输筛选（design.md §9 第 5 条：reverse_ws 走存量 ws_server 兼容路径）
+        if connection.transport == "reverse_ws" and self._reverse_ws_production is not None:
+            # B5a（b0d §5.3-2）：reverse_ws 账号改走 MultiAccountWSServer 生产装配；
+            # 生产装配器未注入时落到下面的既有跳过分支（_TRANSPORTS_ASSEMBLED
+            # 语义不变，默认 QQ 的单所有者兼容路径由生产装配器自行判定交还）。
+            return self._reverse_ws_production.assemble_reverse_ws(account, binding, connection)
         if connection.transport == "reverse_ws":
             logger.info("assemble_skip_reverse_ws account=%s connection=%s（走存量 ws_server 兼容路径）",
                         account.account_id, connection.connection_id)
@@ -399,7 +562,7 @@ class AccountRuntimeAssembler:
 
         parser = make_account_parser(connection, bot_qq=bot_qq)
         sender = AccountScopeSender(account.account_id, connection.protocol,
-                                    self._connection_manager, self_identity=identity)
+                                    self._connection_manager, self_identity=identity, account_lookup=self._account_repo.get)
         scope = AccountScope(account.account_id, account.platform_id, sender,
                              _AccountConfigView(self._config_store, account.account_id,
                                                 account.platform_id))

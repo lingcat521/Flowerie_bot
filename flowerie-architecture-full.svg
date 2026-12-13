@@ -1,0 +1,950 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1794" font-family="Noto Sans CJK SC, Segoe UI, sans-serif">
+<rect width="1600" height="1794" fill="#f7f9fc"/>
+<text x="46" y="52" fill="#0f172a" font-size="30" font-weight="700">Flowerie_bot 花璃 · 全量模块依赖图</text>
+<text x="46" y="78" fill="#475569" font-size="13.5">192 个模块 / 522 条 import 依赖 / 2443 个顶层符号 · v2.19.6</text>
+<text x="46" y="98" fill="#94a3b8" font-size="12">节点=src 下每个 Python 模块（__init__ 不单独成节点）· 线=跨层 import 方向（同层 import 见分层图的矩阵）· 放大查看 · 由 tools/gen_full_graph.py 生成</text>
+<rect x="46" y="130" width="1508" height="82" rx="12" fill="#e11d74" opacity="0.055"/>
+<rect x="46" y="130" width="3" height="82" rx="1.5" fill="#e11d74" opacity="0.9"/>
+<text x="58" y="148" fill="#e11d74" font-size="13.5" font-weight="700">入口 · 组合根</text>
+<rect x="46" y="230" width="1508" height="184" rx="12" fill="#0284c7" opacity="0.055"/>
+<rect x="46" y="230" width="3" height="184" rx="1.5" fill="#0284c7" opacity="0.9"/>
+<text x="58" y="248" fill="#0284c7" font-size="13.5" font-weight="700">适配器 · 协议接入</text>
+<rect x="46" y="432" width="1508" height="184" rx="12" fill="#7c3aed" opacity="0.055"/>
+<rect x="46" y="432" width="3" height="184" rx="1.5" fill="#7c3aed" opacity="0.9"/>
+<text x="58" y="450" fill="#7c3aed" font-size="13.5" font-weight="700">核心 · 网关/路由</text>
+<rect x="46" y="634" width="1508" height="592" rx="12" fill="#059669" opacity="0.055"/>
+<rect x="46" y="634" width="3" height="592" rx="1.5" fill="#059669" opacity="0.9"/>
+<text x="58" y="652" fill="#059669" font-size="13.5" font-weight="700">服务 · 业务能力</text>
+<rect x="46" y="1244" width="1508" height="133" rx="12" fill="#d97706" opacity="0.055"/>
+<rect x="46" y="1244" width="3" height="133" rx="1.5" fill="#d97706" opacity="0.9"/>
+<text x="58" y="1262" fill="#d97706" font-size="13.5" font-weight="700">仓储 · 持久化</text>
+<rect x="46" y="1395" width="1508" height="337" rx="12" fill="#64748b" opacity="0.055"/>
+<rect x="46" y="1395" width="3" height="337" rx="1.5" fill="#64748b" opacity="0.9"/>
+<text x="58" y="1413" fill="#64748b" font-size="13.5" font-weight="700">扩展 · 插件/SDK/传输</text>
+<path d="M172,179 L1082,734" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1082,532 L718,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,785 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L172,683" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1446,279 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L536,481" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L1446,1444" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,989 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,1444 L718,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L172,381" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M354,481 L900,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,989 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1446,887 L1264,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,683 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1082,785 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L536,785" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,1444 L718,683" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,989 L1264,1495" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,1444 L1082,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L354,785" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L1264,683" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1446,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,887 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M354,938 L1446,1597" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M354,481 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,785 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L354,683" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,836 L1264,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1264,683 L536,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,836 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,836 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M354,481 L718,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,734 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L1082,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L1446,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M900,1444 L1446,734" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M354,481 L354,887" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,734 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1446,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,785 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,887 L1082,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,532 L1446,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L1446,836" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,887 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,683 L536,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L718,734" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,938 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,785 L718,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L1264,1293" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,481 L536,887" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1264,785 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M354,938 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L900,734" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,938 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L172,683" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M354,532 L536,734" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M900,330 L900,1546" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,532 L718,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,785 L172,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,887 L900,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,279 L354,1597" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L172,1344" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,836 L1082,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L718,785" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,1444 L1264,734" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L718,836" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L900,1597" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,887 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L536,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L1082,1293" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L536,532" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,1648 L536,532" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,1444 L536,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,330 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,785 L1264,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,683 L1264,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L354,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,785 L1446,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L354,734" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L718,887" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L1082,836" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,1444 L1082,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L718,683" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L1446,683" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,938 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L1082,532" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,481 L718,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L1264,785" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,481 L354,683" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,938 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,989 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,887 L354,1597" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L900,1444" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,330 L1446,1546" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1082,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L900,1293" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,532 L536,836" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,887 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,481 L1082,836" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M900,1444 L900,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,887 L900,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L718,1293" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,532 L1446,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,1444 L172,938" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,1444 L1082,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L1264,836" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,1091 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,1546 L718,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L536,887" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,785 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L354,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L536,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,1444 L1264,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L172,836" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1446,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,785 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,938 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L172,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L354,938" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,532 L172,683" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L172,785" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,785 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,481 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M900,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1446,1444 L536,683" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,330 L1446,1546" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,481 L536,887" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,1444 L536,734" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1082,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1446,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M354,683 L1082,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,583 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,532 L718,887" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L1082,836" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,683 L354,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1264,938 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,734 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1446,734 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,330 L718,1546" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1082,836 L1264,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,887 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,532 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1082,785 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M900,1444 L1264,683" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L900,1699" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,683 L1082,583" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M718,887 L172,1344" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M354,683 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M900,1444 L1264,785" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M718,785 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L900,1444" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,683 L1264,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1264,887 L1264,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,887 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L172,938" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,532 L718,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,532 L536,887" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1082,785 L1264,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M354,330 L354,1546" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,179 L354,330" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M718,887 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,785 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L172,836" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M172,179 L536,381" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,1546 L536,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,785 L354,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,381 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M172,836 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1082,785 L900,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M1446,938 L1446,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,785 L718,1648" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M536,532 L172,785" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M1446,1444 L1082,583" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M536,532 L536,734" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<path d="M536,532 L718,1699" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M1264,683 L172,1699" stroke="#334155" stroke-width="0.85" opacity="0.2"/>
+<path d="M172,179 L536,734" stroke="#334155" stroke-width="0.85" opacity="0.1"/>
+<path d="M354,785 L718,1293" stroke="#334155" stroke-width="1.1" opacity="0.4"/>
+<rect x="86" y="158" width="172" height="42" rx="7" fill="#ffffff" stroke="#e11d74" stroke-width="1.2"/>
+<rect x="86" y="158" width="4.5" height="42" rx="2" fill="#e11d74" opacity="0.85"/>
+<text x="97" y="175" fill="#111827" font-size="11.5" font-weight="600">main</text>
+<text x="97" y="189" fill="#7c8798" font-size="9.5">481L · 7sym · 入0 出43</text>
+<rect x="86" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="86" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="97" y="275" fill="#111827" font-size="11.5" font-weight="600">capabilities</text>
+<text x="97" y="289" fill="#7c8798" font-size="9.5">233L · 17sym · 入5 出0</text>
+<rect x="268" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="268" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="279" y="275" fill="#111827" font-size="11.5" font-weight="600">client_profile</text>
+<text x="279" y="289" fill="#7c8798" font-size="9.5">281L · 7sym · 入3 出0</text>
+<rect x="450" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="450" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="461" y="275" fill="#111827" font-size="11.5" font-weight="600">compat</text>
+<text x="461" y="289" fill="#7c8798" font-size="9.5">50L · 2sym · 入1 出3</text>
+<rect x="632" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="632" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="643" y="275" fill="#111827" font-size="11.5" font-weight="600">container</text>
+<text x="643" y="289" fill="#7c8798" font-size="9.5">107L · 5sym · 入2 出5</text>
+<rect x="814" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="814" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="825" y="275" fill="#111827" font-size="11.5" font-weight="600">contract</text>
+<text x="825" y="289" fill="#7c8798" font-size="9.5">206L · 8sym · 入0 出5</text>
+<rect x="996" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="996" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1007" y="275" fill="#111827" font-size="11.5" font-weight="600">instance</text>
+<text x="1007" y="289" fill="#7c8798" font-size="9.5">169L · 21sym · 入1 出3</text>
+<rect x="1178" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="1178" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1189" y="275" fill="#111827" font-size="11.5" font-weight="600">milky_parser</text>
+<text x="1189" y="289" fill="#7c8798" font-size="9.5">389L · 12sym · 入3 出3</text>
+<rect x="1360" y="258" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="1360" y="258" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1371" y="275" fill="#111827" font-size="11.5" font-weight="600">milky_resource_fetcher</text>
+<text x="1371" y="289" fill="#7c8798" font-size="9.5">54L · 3sym · 入1 出2</text>
+<rect x="86" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="86" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="97" y="326" fill="#111827" font-size="11.5" font-weight="600">milky_serializer</text>
+<text x="97" y="340" fill="#7c8798" font-size="9.5">157L · 2sym · 入1 出1</text>
+<rect x="268" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="268" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="279" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot.adapter</text>
+<text x="279" y="340" fill="#7c8798" font-size="9.5">264L · 52sym · 入1 出4</text>
+<rect x="450" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="450" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="461" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot.dto</text>
+<text x="461" y="340" fill="#7c8798" font-size="9.5">31L · 2sym · 入1 出0</text>
+<rect x="632" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="632" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="643" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot.resource_fetcher</text>
+<text x="643" y="340" fill="#7c8798" font-size="9.5">91L · 3sym · 入1 出2</text>
+<rect x="814" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="814" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="825" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot.transformer</text>
+<text x="825" y="340" fill="#7c8798" font-size="9.5">182L · 9sym · 入1 出3</text>
+<rect x="996" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="996" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1007" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot12_parser</text>
+<text x="1007" y="340" fill="#7c8798" font-size="9.5">178L · 6sym · 入1 出2</text>
+<rect x="1178" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="1178" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1189" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot_parser</text>
+<text x="1189" y="340" fill="#7c8798" font-size="9.5">434L · 18sym · 入6 出2</text>
+<rect x="1360" y="309" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="1360" y="309" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="1371" y="326" fill="#111827" font-size="11.5" font-weight="600">onebot_serializer</text>
+<text x="1371" y="340" fill="#7c8798" font-size="9.5">256L · 4sym · 入1 出1</text>
+<rect x="86" y="360" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="86" y="360" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="97" y="377" fill="#111827" font-size="11.5" font-weight="600">outgoing</text>
+<text x="97" y="391" fill="#7c8798" font-size="9.5">93L · 4sym · 入1 出3</text>
+<rect x="268" y="360" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="268" y="360" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="279" y="377" fill="#111827" font-size="11.5" font-weight="600">proto</text>
+<text x="279" y="391" fill="#7c8798" font-size="9.5">150L · 41sym · 入8 出0</text>
+<rect x="450" y="360" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="450" y="360" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="461" y="377" fill="#111827" font-size="11.5" font-weight="600">resource</text>
+<text x="461" y="391" fill="#7c8798" font-size="9.5">349L · 36sym · 入5 出4</text>
+<rect x="632" y="360" width="172" height="42" rx="7" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+<rect x="632" y="360" width="4.5" height="42" rx="2" fill="#0284c7" opacity="0.85"/>
+<text x="643" y="377" fill="#111827" font-size="11.5" font-weight="600">testkit.test_protocol</text>
+<text x="643" y="391" fill="#7c8798" font-size="9.5">182L · 9sym · 入2 出2</text>
+<rect x="86" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="86" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="97" y="477" fill="#111827" font-size="11.5" font-weight="600">active_chat_manager</text>
+<text x="97" y="491" fill="#7c8798" font-size="9.5">69L · 6sym · 入1 出4</text>
+<rect x="268" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="268" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="279" y="477" fill="#111827" font-size="11.5" font-weight="600">ai_gateway</text>
+<text x="279" y="491" fill="#7c8798" font-size="9.5">390L · 15sym · 入1 出7</text>
+<rect x="450" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="450" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="461" y="477" fill="#111827" font-size="11.5" font-weight="600">budget_manager</text>
+<text x="461" y="491" fill="#7c8798" font-size="9.5">135L · 7sym · 入2 出4</text>
+<rect x="632" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="632" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="643" y="477" fill="#111827" font-size="11.5" font-weight="600">command_handler</text>
+<text x="643" y="491" fill="#7c8798" font-size="9.5">319L · 15sym · 入1 出5</text>
+<rect x="814" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="814" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="825" y="477" fill="#111827" font-size="11.5" font-weight="600">context_backup</text>
+<text x="825" y="491" fill="#7c8798" font-size="9.5">199L · 8sym · 入1 出1</text>
+<rect x="996" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="996" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1007" y="477" fill="#111827" font-size="11.5" font-weight="600">context_manager</text>
+<text x="1007" y="491" fill="#7c8798" font-size="9.5">211L · 16sym · 入1 出5</text>
+<rect x="1178" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="1178" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1189" y="477" fill="#111827" font-size="11.5" font-weight="600">cooldown_manager</text>
+<text x="1189" y="491" fill="#7c8798" font-size="9.5">57L · 7sym · 入2 出3</text>
+<rect x="1360" y="460" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="1360" y="460" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1371" y="477" fill="#111827" font-size="11.5" font-weight="600">memory_hook</text>
+<text x="1371" y="491" fill="#7c8798" font-size="9.5">52L · 2sym · 入2 出2</text>
+<rect x="86" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="86" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="97" y="528" fill="#111827" font-size="11.5" font-weight="600">memory_parser</text>
+<text x="97" y="542" fill="#7c8798" font-size="9.5">50L · 3sym · 入1 出0</text>
+<rect x="268" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="268" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="279" y="528" fill="#111827" font-size="11.5" font-weight="600">message_assembler</text>
+<text x="279" y="542" fill="#7c8798" font-size="9.5">342L · 12sym · 入1 出8</text>
+<rect x="450" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="450" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="461" y="528" fill="#111827" font-size="11.5" font-weight="600">message_router</text>
+<text x="461" y="542" fill="#7c8798" font-size="9.5">613L · 21sym · 入2 出33</text>
+<rect x="632" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="632" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="643" y="528" fill="#111827" font-size="11.5" font-weight="600">name_mention</text>
+<text x="643" y="542" fill="#7c8798" font-size="9.5">44L · 1sym · 入1 出0</text>
+<rect x="814" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="814" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="825" y="528" fill="#111827" font-size="11.5" font-weight="600">poke_manager</text>
+<text x="825" y="542" fill="#7c8798" font-size="9.5">25L · 3sym · 入1 出3</text>
+<rect x="996" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="996" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1007" y="528" fill="#111827" font-size="11.5" font-weight="600">policy_engine</text>
+<text x="1007" y="542" fill="#7c8798" font-size="9.5">133L · 21sym · 入2 出10</text>
+<rect x="1178" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="1178" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1189" y="528" fill="#111827" font-size="11.5" font-weight="600">private_chat</text>
+<text x="1189" y="542" fill="#7c8798" font-size="9.5">115L · 5sym · 入1 出3</text>
+<rect x="1360" y="511" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="1360" y="511" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1371" y="528" fill="#111827" font-size="11.5" font-weight="600">repeat_detector</text>
+<text x="1371" y="542" fill="#7c8798" font-size="9.5">63L · 4sym · 入1 出3</text>
+<rect x="86" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="86" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="97" y="579" fill="#111827" font-size="11.5" font-weight="600">reply_dispatch</text>
+<text x="97" y="593" fill="#7c8798" font-size="9.5">201L · 6sym · 入1 出4</text>
+<rect x="268" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="268" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="279" y="579" fill="#111827" font-size="11.5" font-weight="600">reply_guard</text>
+<text x="279" y="593" fill="#7c8798" font-size="9.5">35L · 3sym · 入1 出0</text>
+<rect x="450" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="450" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="461" y="579" fill="#111827" font-size="11.5" font-weight="600">reply_plan</text>
+<text x="461" y="593" fill="#7c8798" font-size="9.5">130L · 11sym · 入6 出1</text>
+<rect x="632" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="632" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="643" y="579" fill="#111827" font-size="11.5" font-weight="600">reply_sender</text>
+<text x="643" y="593" fill="#7c8798" font-size="9.5">60L · 3sym · 入3 出1</text>
+<rect x="814" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="814" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="825" y="579" fill="#111827" font-size="11.5" font-weight="600">reply_splitter</text>
+<text x="825" y="593" fill="#7c8798" font-size="9.5">55L · 4sym · 入4 出0</text>
+<rect x="996" y="562" width="172" height="42" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2"/>
+<rect x="996" y="562" width="4.5" height="42" rx="2" fill="#7c3aed" opacity="0.85"/>
+<text x="1007" y="579" fill="#111827" font-size="11.5" font-weight="600">sanitizer</text>
+<text x="1007" y="593" fill="#7c8798" font-size="9.5">255L · 7sym · 入20 出0</text>
+<rect x="86" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="679" fill="#111827" font-size="11.5" font-weight="600">ai_client</text>
+<text x="97" y="693" fill="#7c8798" font-size="9.5">395L · 14sym · 入5 出9</text>
+<rect x="268" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="679" fill="#111827" font-size="11.5" font-weight="600">ai_tools</text>
+<text x="279" y="693" fill="#7c8798" font-size="9.5">702L · 43sym · 入2 出3</text>
+<rect x="450" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="679" fill="#111827" font-size="11.5" font-weight="600">automation_config</text>
+<text x="461" y="693" fill="#7c8798" font-size="9.5">16L · 0sym · 入2 出0</text>
+<rect x="632" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="679" fill="#111827" font-size="11.5" font-weight="600">blossom_memory</text>
+<text x="643" y="693" fill="#7c8798" font-size="9.5">295L · 24sym · 入2 出4</text>
+<rect x="814" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="679" fill="#111827" font-size="11.5" font-weight="600">config_persistence</text>
+<text x="825" y="693" fill="#7c8798" font-size="9.5">70L · 1sym · 入1 出1</text>
+<rect x="996" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="679" fill="#111827" font-size="11.5" font-weight="600">config_schema</text>
+<text x="1007" y="693" fill="#7c8798" font-size="9.5">490L · 0sym · 入3 出0</text>
+<rect x="1178" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="679" fill="#111827" font-size="11.5" font-weight="600">config_service</text>
+<text x="1189" y="693" fill="#7c8798" font-size="9.5">652L · 32sym · 入4 出10</text>
+<rect x="1360" y="662" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="662" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="679" fill="#111827" font-size="11.5" font-weight="600">daily_digest</text>
+<text x="1371" y="693" fill="#7c8798" font-size="9.5">444L · 26sym · 入1 出2</text>
+<rect x="86" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="730" fill="#111827" font-size="11.5" font-weight="600">ddg_html</text>
+<text x="97" y="744" fill="#7c8798" font-size="9.5">58L · 6sym · 入1 出0</text>
+<rect x="268" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="730" fill="#111827" font-size="11.5" font-weight="600">env_template</text>
+<text x="279" y="744" fill="#7c8798" font-size="9.5">126L · 4sym · 入1 出2</text>
+<rect x="450" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="730" fill="#111827" font-size="11.5" font-weight="600">file_parser</text>
+<text x="461" y="744" fill="#7c8798" font-size="9.5">513L · 18sym · 入6 出2</text>
+<rect x="632" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="730" fill="#111827" font-size="11.5" font-weight="600">group_admin</text>
+<text x="643" y="744" fill="#7c8798" font-size="9.5">212L · 20sym · 入1 出1</text>
+<rect x="814" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="730" fill="#111827" font-size="11.5" font-weight="600">group_nicknames</text>
+<text x="825" y="744" fill="#7c8798" font-size="9.5">136L · 15sym · 入2 出0</text>
+<rect x="996" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="730" fill="#111827" font-size="11.5" font-weight="600">group_style_rules</text>
+<text x="1007" y="744" fill="#7c8798" font-size="9.5">73L · 8sym · 入1 出0</text>
+<rect x="1178" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="730" fill="#111827" font-size="11.5" font-weight="600">mcp_auth</text>
+<text x="1189" y="744" fill="#7c8798" font-size="9.5">271L · 28sym · 入5 出0</text>
+<rect x="1360" y="713" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="713" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="730" fill="#111827" font-size="11.5" font-weight="600">mcp_client</text>
+<text x="1371" y="744" fill="#7c8798" font-size="9.5">179L · 13sym · 入2 出3</text>
+<rect x="86" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="781" fill="#111827" font-size="11.5" font-weight="600">mcp_tool_manager</text>
+<text x="97" y="795" fill="#7c8798" font-size="9.5">274L · 14sym · 入3 出7</text>
+<rect x="268" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="781" fill="#111827" font-size="11.5" font-weight="600">meme_knowledge_manager</text>
+<text x="279" y="795" fill="#7c8798" font-size="9.5">303L · 18sym · 入3 出4</text>
+<rect x="450" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="781" fill="#111827" font-size="11.5" font-weight="600">meme_summary</text>
+<text x="461" y="795" fill="#7c8798" font-size="9.5">295L · 10sym · 入2 出5</text>
+<rect x="632" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="781" fill="#111827" font-size="11.5" font-weight="600">memory_manager</text>
+<text x="643" y="795" fill="#7c8798" font-size="9.5">409L · 20sym · 入6 出5</text>
+<rect x="814" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="781" fill="#111827" font-size="11.5" font-weight="600">message_analysis_service</text>
+<text x="825" y="795" fill="#7c8798" font-size="9.5">103L · 4sym · 入1 出2</text>
+<rect x="996" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="781" fill="#111827" font-size="11.5" font-weight="600">message_analyzer</text>
+<text x="1007" y="795" fill="#7c8798" font-size="9.5">142L · 7sym · 入1 出5</text>
+<rect x="1178" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="781" fill="#111827" font-size="11.5" font-weight="600">model_ping</text>
+<text x="1189" y="795" fill="#7c8798" font-size="9.5">190L · 9sym · 入3 出5</text>
+<rect x="1360" y="764" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="764" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="781" fill="#111827" font-size="11.5" font-weight="600">multimodal</text>
+<text x="1371" y="795" fill="#7c8798" font-size="9.5">101L · 6sym · 入6 出1</text>
+<rect x="86" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="832" fill="#111827" font-size="11.5" font-weight="600">persona_manager</text>
+<text x="97" y="846" fill="#7c8798" font-size="9.5">289L · 20sym · 入3 出3</text>
+<rect x="268" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="832" fill="#111827" font-size="11.5" font-weight="600">persona_presets</text>
+<text x="279" y="846" fill="#7c8798" font-size="9.5">250L · 0sym · 入2 出0</text>
+<rect x="450" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="832" fill="#111827" font-size="11.5" font-weight="600">privacy_archive</text>
+<text x="461" y="846" fill="#7c8798" font-size="9.5">78L · 2sym · 入1 出1</text>
+<rect x="632" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="832" fill="#111827" font-size="11.5" font-weight="600">profile_manager</text>
+<text x="643" y="846" fill="#7c8798" font-size="9.5">517L · 31sym · 入1 出3</text>
+<rect x="814" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="832" fill="#111827" font-size="11.5" font-weight="600">prompt_builder</text>
+<text x="825" y="846" fill="#7c8798" font-size="9.5">210L · 3sym · 入1 出4</text>
+<rect x="996" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="832" fill="#111827" font-size="11.5" font-weight="600">prompt_manager</text>
+<text x="1007" y="846" fill="#7c8798" font-size="9.5">71L · 9sym · 入3 出2</text>
+<rect x="1178" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="832" fill="#111827" font-size="11.5" font-weight="600">qzone</text>
+<text x="1189" y="846" fill="#7c8798" font-size="9.5">221L · 15sym · 入1 出2</text>
+<rect x="1360" y="815" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="815" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="832" fill="#111827" font-size="11.5" font-weight="600">qzone_auto</text>
+<text x="1371" y="846" fill="#7c8798" font-size="9.5">142L · 7sym · 入1 出1</text>
+<rect x="86" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="883" fill="#111827" font-size="11.5" font-weight="600">reply_parser</text>
+<text x="97" y="897" fill="#7c8798" font-size="9.5">159L · 5sym · 入1 出2</text>
+<rect x="268" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="883" fill="#111827" font-size="11.5" font-weight="600">reply_tool</text>
+<text x="279" y="897" fill="#7c8798" font-size="9.5">109L · 6sym · 入1 出0</text>
+<rect x="450" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="883" fill="#111827" font-size="11.5" font-weight="600">sender</text>
+<text x="461" y="897" fill="#7c8798" font-size="9.5">559L · 68sym · 入4 出5</text>
+<rect x="632" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="883" fill="#111827" font-size="11.5" font-weight="600">sticker_manager</text>
+<text x="643" y="897" fill="#7c8798" font-size="9.5">174L · 11sym · 入2 出6</text>
+<rect x="814" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="883" fill="#111827" font-size="11.5" font-weight="600">storage_migrate</text>
+<text x="825" y="897" fill="#7c8798" font-size="9.5">129L · 6sym · 入0 出0</text>
+<rect x="996" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="883" fill="#111827" font-size="11.5" font-weight="600">system_status</text>
+<text x="1007" y="897" fill="#7c8798" font-size="9.5">81L · 3sym · 入1 出0</text>
+<rect x="1178" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="883" fill="#111827" font-size="11.5" font-weight="600">toxic_detector</text>
+<text x="1189" y="897" fill="#7c8798" font-size="9.5">159L · 4sym · 入1 出2</text>
+<rect x="1360" y="866" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="866" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="883" fill="#111827" font-size="11.5" font-weight="600">vision</text>
+<text x="1371" y="897" fill="#7c8798" font-size="9.5">304L · 11sym · 入1 出4</text>
+<rect x="86" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="934" fill="#111827" font-size="11.5" font-weight="600">web_search</text>
+<text x="97" y="948" fill="#7c8798" font-size="9.5">810L · 48sym · 入7 出3</text>
+<rect x="268" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="934" fill="#111827" font-size="11.5" font-weight="600">web_ui</text>
+<text x="279" y="948" fill="#7c8798" font-size="9.5">424L · 15sym · 入1 出14</text>
+<rect x="450" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="934" fill="#111827" font-size="11.5" font-weight="600">web_ui_assets</text>
+<text x="461" y="948" fill="#7c8798" font-size="9.5">57L · 0sym · 入12 出13</text>
+<rect x="632" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="934" fill="#111827" font-size="11.5" font-weight="600">webui_panels.account_pan</text>
+<text x="643" y="948" fill="#7c8798" font-size="9.5">188L · 7sym · 入1 出5</text>
+<rect x="814" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="934" fill="#111827" font-size="11.5" font-weight="600">webui_panels.admin_panel</text>
+<text x="825" y="948" fill="#7c8798" font-size="9.5">74L · 4sym · 入1 出1</text>
+<rect x="996" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="934" fill="#111827" font-size="11.5" font-weight="600">webui_panels.appearance_</text>
+<text x="1007" y="948" fill="#7c8798" font-size="9.5">316L · 16sym · 入2 出3</text>
+<rect x="1178" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="934" fill="#111827" font-size="11.5" font-weight="600">webui_panels.auth_panel</text>
+<text x="1189" y="948" fill="#7c8798" font-size="9.5">191L · 15sym · 入1 出3</text>
+<rect x="1360" y="917" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="917" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="934" fill="#111827" font-size="11.5" font-weight="600">webui_panels.automation_</text>
+<text x="1371" y="948" fill="#7c8798" font-size="9.5">63L · 3sym · 入1 出3</text>
+<rect x="86" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.config_pane</text>
+<text x="97" y="999" fill="#7c8798" font-size="9.5">157L · 9sym · 入1 出4</text>
+<rect x="268" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.knowledge_p</text>
+<text x="279" y="999" fill="#7c8798" font-size="9.5">129L · 9sym · 入1 出1</text>
+<rect x="450" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.mcp_panel</text>
+<text x="461" y="999" fill="#7c8798" font-size="9.5">180L · 10sym · 入1 出2</text>
+<rect x="632" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.nickname_pa</text>
+<text x="643" y="999" fill="#7c8798" font-size="9.5">83L · 7sym · 入1 出2</text>
+<rect x="814" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.persona_pan</text>
+<text x="825" y="999" fill="#7c8798" font-size="9.5">181L · 10sym · 入1 出1</text>
+<rect x="996" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.plugin_pane</text>
+<text x="1007" y="999" fill="#7c8798" font-size="9.5">278L · 14sym · 入1 出4</text>
+<rect x="1178" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.plugin_webu</text>
+<text x="1189" y="999" fill="#7c8798" font-size="9.5">71L · 3sym · 入1 出1</text>
+<rect x="1360" y="968" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="968" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="985" fill="#111827" font-size="11.5" font-weight="600">webui_panels.private_pan</text>
+<text x="1371" y="999" fill="#7c8798" font-size="9.5">78L · 5sym · 入1 出1</text>
+<rect x="86" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_panels.profile_pan</text>
+<text x="97" y="1050" fill="#7c8798" font-size="9.5">86L · 6sym · 入1 出1</text>
+<rect x="268" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_panels.prompt_pane</text>
+<text x="279" y="1050" fill="#7c8798" font-size="9.5">54L · 3sym · 入1 出0</text>
+<rect x="450" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_panels.qzone_panel</text>
+<text x="461" y="1050" fill="#7c8798" font-size="9.5">67L · 5sym · 入1 出1</text>
+<rect x="632" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_panels.search_pane</text>
+<text x="643" y="1050" fill="#7c8798" font-size="9.5">231L · 8sym · 入1 出3</text>
+<rect x="814" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_render.account</text>
+<text x="825" y="1050" fill="#7c8798" font-size="9.5">149L · 2sym · 入2 出2</text>
+<rect x="996" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_render.admin</text>
+<text x="1007" y="1050" fill="#7c8798" font-size="9.5">75L · 1sym · 入1 出2</text>
+<rect x="1178" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_render.appearance</text>
+<text x="1189" y="1050" fill="#7c8798" font-size="9.5">95L · 1sym · 入2 出3</text>
+<rect x="1360" y="1019" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="1019" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="1036" fill="#111827" font-size="11.5" font-weight="600">webui_render.assets</text>
+<text x="1371" y="1050" fill="#7c8798" font-size="9.5">61L · 6sym · 入4 出0</text>
+<rect x="86" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.background</text>
+<text x="97" y="1101" fill="#7c8798" font-size="9.5">151L · 9sym · 入3 出0</text>
+<rect x="268" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.category_co</text>
+<text x="279" y="1101" fill="#7c8798" font-size="9.5">46L · 0sym · 入3 出0</text>
+<rect x="450" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.config_pane</text>
+<text x="461" y="1101" fill="#7c8798" font-size="9.5">452L · 18sym · 入6 出4</text>
+<rect x="632" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.file_parse</text>
+<text x="643" y="1101" fill="#7c8798" font-size="9.5">33L · 1sym · 入1 出0</text>
+<rect x="814" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.graphics</text>
+<text x="825" y="1101" fill="#7c8798" font-size="9.5">127L · 10sym · 入13 出0</text>
+<rect x="996" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.knowledge</text>
+<text x="1007" y="1101" fill="#7c8798" font-size="9.5">144L · 1sym · 入2 出3</text>
+<rect x="1178" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.logs</text>
+<text x="1189" y="1101" fill="#7c8798" font-size="9.5">34L · 1sym · 入1 出1</text>
+<rect x="1360" y="1070" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="1070" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="1087" fill="#111827" font-size="11.5" font-weight="600">webui_render.markdown_mi</text>
+<text x="1371" y="1101" fill="#7c8798" font-size="9.5">137L · 3sym · 入2 出0</text>
+<rect x="86" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.nicknames</text>
+<text x="97" y="1152" fill="#7c8798" font-size="9.5">84L · 3sym · 入1 出1</text>
+<rect x="268" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.pages</text>
+<text x="279" y="1152" fill="#7c8798" font-size="9.5">100L · 6sym · 入4 出4</text>
+<rect x="450" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.persona</text>
+<text x="461" y="1152" fill="#7c8798" font-size="9.5">308L · 1sym · 入2 出3</text>
+<rect x="632" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.plugin_dsl</text>
+<text x="643" y="1152" fill="#7c8798" font-size="9.5">334L · 27sym · 入1 出1</text>
+<rect x="814" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="814" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="825" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.plugin_webu</text>
+<text x="825" y="1152" fill="#7c8798" font-size="9.5">32L · 1sym · 入1 出5</text>
+<rect x="996" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="996" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1007" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.plugins</text>
+<text x="1007" y="1152" fill="#7c8798" font-size="9.5">151L · 1sym · 入1 出2</text>
+<rect x="1178" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1178" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1189" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.private_cha</text>
+<text x="1189" y="1152" fill="#7c8798" font-size="9.5">51L · 1sym · 入1 出2</text>
+<rect x="1360" y="1121" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="1360" y="1121" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="1371" y="1138" fill="#111827" font-size="11.5" font-weight="600">webui_render.profiles</text>
+<text x="1371" y="1152" fill="#7c8798" font-size="9.5">111L · 3sym · 入1 出3</text>
+<rect x="86" y="1172" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="86" y="1172" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="97" y="1189" fill="#111827" font-size="11.5" font-weight="600">webui_render.qzone</text>
+<text x="97" y="1203" fill="#7c8798" font-size="9.5">92L · 3sym · 入1 出2</text>
+<rect x="268" y="1172" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="268" y="1172" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="279" y="1189" fill="#111827" font-size="11.5" font-weight="600">webui_render.theme</text>
+<text x="279" y="1203" fill="#7c8798" font-size="9.5">164L · 9sym · 入5 出1</text>
+<rect x="450" y="1172" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="450" y="1172" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="461" y="1189" fill="#111827" font-size="11.5" font-weight="600">webui_render.util</text>
+<text x="461" y="1203" fill="#7c8798" font-size="9.5">11L · 2sym · 入13 出0</text>
+<rect x="632" y="1172" width="172" height="42" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.2"/>
+<rect x="632" y="1172" width="4.5" height="42" rx="2" fill="#059669" opacity="0.85"/>
+<text x="643" y="1189" fill="#111827" font-size="11.5" font-weight="600">webui_static</text>
+<text x="643" y="1203" fill="#7c8798" font-size="9.5">46L · 2sym · 入1 出1</text>
+<rect x="86" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="86" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="97" y="1289" fill="#111827" font-size="11.5" font-weight="600">base</text>
+<text x="97" y="1303" fill="#7c8798" font-size="9.5">79L · 15sym · 入3 出0</text>
+<rect x="268" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="268" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="279" y="1289" fill="#111827" font-size="11.5" font-weight="600">blossom_memory_repositor</text>
+<text x="279" y="1303" fill="#7c8798" font-size="9.5">173L · 21sym · 入2 出0</text>
+<rect x="450" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="450" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="461" y="1289" fill="#111827" font-size="11.5" font-weight="600">env_store</text>
+<text x="461" y="1303" fill="#7c8798" font-size="9.5">258L · 13sym · 入1 出0</text>
+<rect x="632" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="632" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="643" y="1289" fill="#111827" font-size="11.5" font-weight="600">meme_knowledge_repositor</text>
+<text x="643" y="1303" fill="#7c8798" font-size="9.5">261L · 21sym · 入3 出0</text>
+<rect x="814" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="814" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="825" y="1289" fill="#111827" font-size="11.5" font-weight="600">postgres_blossom_reposit</text>
+<text x="825" y="1303" fill="#7c8798" font-size="9.5">133L · 12sym · 入1 出1</text>
+<rect x="996" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="996" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="1007" y="1289" fill="#111827" font-size="11.5" font-weight="600">postgres_memory_reposito</text>
+<text x="1007" y="1303" fill="#7c8798" font-size="9.5">174L · 18sym · 入1 出1</text>
+<rect x="1178" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="1178" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="1189" y="1289" fill="#111827" font-size="11.5" font-weight="600">settings_repository</text>
+<text x="1189" y="1303" fill="#7c8798" font-size="9.5">446L · 42sym · 入5 出0</text>
+<rect x="1360" y="1272" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="1360" y="1272" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="1371" y="1289" fill="#111827" font-size="11.5" font-weight="600">sqlite_repository</text>
+<text x="1371" y="1303" fill="#7c8798" font-size="9.5">180L · 19sym · 入1 出1</text>
+<rect x="86" y="1323" width="172" height="42" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
+<rect x="86" y="1323" width="4.5" height="42" rx="2" fill="#d97706" opacity="0.85"/>
+<text x="97" y="1340" fill="#111827" font-size="11.5" font-weight="600">sticker_repository</text>
+<text x="97" y="1354" fill="#7c8798" font-size="9.5">113L · 12sym · 入2 出0</text>
+<rect x="86" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.comm</text>
+<text x="97" y="1454" fill="#7c8798" font-size="9.5">619L · 47sym · 入2 出2</text>
+<rect x="268" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.document_file</text>
+<text x="279" y="1454" fill="#7c8798" font-size="9.5">36L · 1sym · 入1 出0</text>
+<rect x="450" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.http_action</text>
+<text x="461" y="1454" fill="#7c8798" font-size="9.5">128L · 5sym · 入2 出2</text>
+<rect x="632" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.installer</text>
+<text x="643" y="1454" fill="#7c8798" font-size="9.5">358L · 14sym · 入1 出3</text>
+<rect x="814" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.manager</text>
+<text x="825" y="1454" fill="#7c8798" font-size="9.5">2463L · 80sym · 入2 出27</text>
+<rect x="996" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="996" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1007" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.manifest</text>
+<text x="1007" y="1454" fill="#7c8798" font-size="9.5">377L · 13sym · 入3 出2</text>
+<rect x="1178" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1178" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1189" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.permissions</text>
+<text x="1189" y="1454" fill="#7c8798" font-size="9.5">463L · 12sym · 入5 出0</text>
+<rect x="1360" y="1423" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1360" y="1423" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1371" y="1440" fill="#111827" font-size="11.5" font-weight="600">plugins.platform_actions</text>
+<text x="1371" y="1454" fill="#7c8798" font-size="9.5">377L · 17sym · 入2 出6</text>
+<rect x="86" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.protocol</text>
+<text x="97" y="1505" fill="#7c8798" font-size="9.5">148L · 5sym · 入3 出0</text>
+<rect x="268" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.router</text>
+<text x="279" y="1505" fill="#7c8798" font-size="9.5">459L · 35sym · 入1 出3</text>
+<rect x="450" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.runner.python_ru</text>
+<text x="461" y="1505" fill="#7c8798" font-size="9.5">1777L · 294sym · 入0 出0</text>
+<rect x="632" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.runtime</text>
+<text x="643" y="1505" fill="#7c8798" font-size="9.5">613L · 35sym · 入1 出4</text>
+<rect x="814" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.scheduler</text>
+<text x="825" y="1505" fill="#7c8798" font-size="9.5">140L · 10sym · 入1 出1</text>
+<rect x="996" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="996" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1007" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.webui_host</text>
+<text x="1007" y="1505" fill="#7c8798" font-size="9.5">582L · 24sym · 入1 出4</text>
+<rect x="1178" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1178" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1189" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.webui_loader</text>
+<text x="1189" y="1505" fill="#7c8798" font-size="9.5">102L · 7sym · 入3 出0</text>
+<rect x="1360" y="1474" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1360" y="1474" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1371" y="1491" fill="#111827" font-size="11.5" font-weight="600">plugins.webui_security</text>
+<text x="1371" y="1505" fill="#7c8798" font-size="9.5">342L · 20sym · 入1 出0</text>
+<rect x="86" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1542" fill="#111827" font-size="11.5" font-weight="600">plugins.webui_view</text>
+<text x="97" y="1556" fill="#7c8798" font-size="9.5">188L · 11sym · 入1 出0</text>
+<rect x="268" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.adapter</text>
+<text x="279" y="1556" fill="#7c8798" font-size="9.5">88L · 18sym · 入2 出2</text>
+<rect x="450" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.bot</text>
+<text x="461" y="1556" fill="#7c8798" font-size="9.5">223L · 35sym · 入2 出5</text>
+<rect x="632" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.errors</text>
+<text x="643" y="1556" fill="#7c8798" font-size="9.5">26L · 6sym · 入3 出0</text>
+<rect x="814" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.event</text>
+<text x="825" y="1556" fill="#7c8798" font-size="9.5">102L · 16sym · 入4 出1</text>
+<rect x="996" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="996" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1007" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.listener</text>
+<text x="1007" y="1556" fill="#7c8798" font-size="9.5">70L · 10sym · 入1 出0</text>
+<rect x="1178" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1178" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1189" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.matcher</text>
+<text x="1189" y="1556" fill="#7c8798" font-size="9.5">183L · 18sym · 入1 出0</text>
+<rect x="1360" y="1525" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1360" y="1525" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1371" y="1542" fill="#111827" font-size="11.5" font-weight="600">sdk.message</text>
+<text x="1371" y="1556" fill="#7c8798" font-size="9.5">138L · 18sym · 入6 出0</text>
+<rect x="86" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1593" fill="#111827" font-size="11.5" font-weight="600">sdk.permissions</text>
+<text x="97" y="1607" fill="#7c8798" font-size="9.5">57L · 5sym · 入1 出0</text>
+<rect x="268" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.action_channel</text>
+<text x="279" y="1607" fill="#7c8798" font-size="9.5">215L · 12sym · 入2 出3</text>
+<rect x="450" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.contract</text>
+<text x="461" y="1607" fill="#7c8798" font-size="9.5">192L · 23sym · 入2 出0</text>
+<rect x="632" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.milky_response</text>
+<text x="643" y="1607" fill="#7c8798" font-size="9.5">22L · 1sym · 入1 出0</text>
+<rect x="814" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.milky_ws_clien</text>
+<text x="825" y="1607" fill="#7c8798" font-size="9.5">94L · 6sym · 入1 出0</text>
+<rect x="996" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="996" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1007" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.onebot_respons</text>
+<text x="1007" y="1607" fill="#7c8798" font-size="9.5">45L · 1sym · 入1 出0</text>
+<rect x="1178" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1178" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1189" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.transports</text>
+<text x="1189" y="1607" fill="#7c8798" font-size="9.5">483L · 39sym · 入1 出2</text>
+<rect x="1360" y="1576" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1360" y="1576" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1371" y="1593" fill="#111827" font-size="11.5" font-weight="600">transport.webui_lifecycl</text>
+<text x="1371" y="1607" fill="#7c8798" font-size="9.5">56L · 4sym · 入1 出1</text>
+<rect x="86" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1644" fill="#111827" font-size="11.5" font-weight="600">transport.ws_forward_cli</text>
+<text x="97" y="1658" fill="#7c8798" font-size="9.5">245L · 12sym · 入1 出3</text>
+<rect x="268" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1644" fill="#111827" font-size="11.5" font-weight="600">transport.ws_server</text>
+<text x="279" y="1658" fill="#7c8798" font-size="9.5">256L · 8sym · 入1 出5</text>
+<rect x="450" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.banner</text>
+<text x="461" y="1658" fill="#7c8798" font-size="9.5">193L · 12sym · 入1 出0</text>
+<rect x="632" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.circuit_breaker</text>
+<text x="643" y="1658" fill="#7c8798" font-size="9.5">111L · 9sym · 入3 出0</text>
+<rect x="814" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.expiring_map</text>
+<text x="825" y="1658" fill="#7c8798" font-size="9.5">101L · 11sym · 入4 出0</text>
+<rect x="996" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="996" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1007" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.file_source</text>
+<text x="1007" y="1658" fill="#7c8798" font-size="9.5">35L · 2sym · 入3 出0</text>
+<rect x="1178" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1178" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1189" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.llm_headers</text>
+<text x="1189" y="1658" fill="#7c8798" font-size="9.5">33L · 2sym · 入5 出1</text>
+<rect x="1360" y="1627" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="1360" y="1627" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="1371" y="1644" fill="#111827" font-size="11.5" font-weight="600">utils.logging_setup</text>
+<text x="1371" y="1658" fill="#7c8798" font-size="9.5">194L · 16sym · 入65 出1</text>
+<rect x="86" y="1678" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="86" y="1678" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="97" y="1695" fill="#111827" font-size="11.5" font-weight="600">utils.message_analysis_c</text>
+<text x="97" y="1709" fill="#7c8798" font-size="9.5">46L · 4sym · 入8 出0</text>
+<rect x="268" y="1678" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="268" y="1678" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="279" y="1695" fill="#111827" font-size="11.5" font-weight="600">utils.metrics</text>
+<text x="279" y="1709" fill="#7c8798" font-size="9.5">157L · 18sym · 入12 出0</text>
+<rect x="450" y="1678" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="450" y="1678" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="461" y="1695" fill="#111827" font-size="11.5" font-weight="600">utils.password</text>
+<text x="461" y="1709" fill="#7c8798" font-size="9.5">48L · 3sym · 入1 出0</text>
+<rect x="632" y="1678" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="632" y="1678" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="643" y="1695" fill="#111827" font-size="11.5" font-weight="600">utils.task_manager</text>
+<text x="643" y="1709" fill="#7c8798" font-size="9.5">100L · 8sym · 入1 出1</text>
+<rect x="814" y="1678" width="172" height="42" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+<rect x="814" y="1678" width="4.5" height="42" rx="2" fill="#64748b" opacity="0.85"/>
+<text x="825" y="1695" fill="#111827" font-size="11.5" font-weight="600">utils.trace</text>
+<text x="825" y="1709" fill="#7c8798" font-size="9.5">43L · 4sym · 入5 出0</text>
+</svg>

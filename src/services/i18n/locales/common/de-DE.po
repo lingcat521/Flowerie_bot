@@ -1,0 +1,92 @@
+# Flowerie i18n common namespace — de-DE（P1-P3 占位：空译文）
+# 翻译交付属 L5 的卡；空状态下 check_resources() 必须报错，不得冒充已交付。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 占位条目（待 L5 翻译交付）
+msgid "save"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "delete"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "edit"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "view"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "refresh"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "cancel"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "ok"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "back"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "confirm"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "close"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "copy"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "search"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "all"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "empty"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "unknown"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "enabled"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "disabled"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "retry"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "greeting"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "i18n.missing_notice"
+msgstr ""

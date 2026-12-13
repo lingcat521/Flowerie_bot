@@ -49,6 +49,7 @@ class PluginApi {
   nickname_resolve(payload = {}) { return this._sendAction('nickname_resolve', payload); }
   qzone_history(payload = {}) { return this._sendAction('qzone_history', payload); }
   qzone_rights(payload = {}) { return this._sendAction('qzone_rights', payload); }
+  reminder_policy(payload = {}) { return this._sendAction('reminder_policy', payload); }
   automation_status(payload = {}) { return this._sendAction('automation_status', payload); }
   schedule_register(payload = {}) { return this._sendAction('schedule_register', payload); }
   schedule_cancel(payload = {}) { return this._sendAction('schedule_cancel', payload); }

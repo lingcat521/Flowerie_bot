@@ -4,6 +4,8 @@ from typing import Any, List, Optional, Tuple
 
 import httpx
 
+from src.business.models import compose_job, select_model
+from src.business.privacy import current_view
 from src.config import Settings
 from src.services import reply_parser
 from src.services.memory_manager import MemoryManager
@@ -74,6 +76,7 @@ class AIClient:
         tool_quota: Optional[dict] = None,
         profile_context: str = "",
         images: tuple[str | Path, ...] = (),
+        purpose: str = "chat",
     ) -> Tuple[Optional[str], Optional[str]]:
         """单次真实 API 尝试，返回 (reply_text, memory_update)。内部不重试。
 
@@ -86,6 +89,17 @@ class AIClient:
         """
         self._api_backoff = 0.0  # 429 时置为更长退避，供准入层重试等待
         self._retryable = True  # 本次失败是否值得重试（4xx 业务错误置 False）
+        standalone = purpose in ("editorial", "digest", "profile")
+        if standalone:
+            tools, images = None, ()
+        elif (view := current_view.get()) is not None:
+            if getattr(self.config, "AI_MEMORY_ENABLED", True):
+                view.attach("群友画像", profile_context)
+                view.attach("相关群聊片段", retrieved_memory)
+            profile_context = retrieved_memory = ""
+            tools, tool_caller = view.wrap(tools, tool_caller)
+            if tool_quota is None:
+                max_tool_calls = max(0, int(getattr(self.config, "MCP_MAX_TOOL_CALLS", 5)))
         # 工具调用（MCP）：有 tools、提供 tool_caller 且额度 > 0 时走多轮工具循环。
         # max_tool_calls 是"一次 logical request 的硬上限"：tool_quota 由准入层在
         # 逻辑请求开始时创建并跨 retry 复用，重试不会重新获得新额度。
@@ -102,13 +116,15 @@ class AIClient:
         if not context or len(context.strip()) < 5:
             context = "（暂无历史聊天记录）"
 
-        # 统一预处理：截断 / 清洗 / 记忆 / system prompt 构建（与工具循环共用）
-        user_message, system_prompt = self._prepare_chat_inputs(
-            user_message, context, user_id, group_id, custom_prompt, is_mentioned,
-            persona_text=persona_text, meme_context=meme_context,
-            retrieved_memory=retrieved_memory,
-            bot_nickname=bot_nickname, default_nickname=default_nickname,
-            group_style_rules=group_style_rules, profile_context=profile_context)
+        if standalone:
+            user_message, system_prompt = compose_job(self.config, purpose, user_message)
+        else:
+            user_message, system_prompt = self._prepare_chat_inputs(
+                user_message, context, user_id, group_id, custom_prompt, is_mentioned,
+                persona_text=persona_text, meme_context=meme_context,
+                retrieved_memory=retrieved_memory,
+                bot_nickname=bot_nickname, default_nickname=default_nickname,
+                group_style_rules=group_style_rules, profile_context=profile_context)
 
 
         # 多模态组装（拆到 multimodal.py：本地图 base64 / GIF 首帧 / 多段 content）
@@ -117,7 +133,7 @@ class AIClient:
         _max_tokens = _vision_budget or (max_tokens or int(getattr(self.config, "DEEPSEEK_MAX_TOKENS", 200) or 200))
 
         payload = {
-            "model": self.config.DEEPSEEK_MODEL,
+            "model": select_model(self.config, "vision" if images else purpose),
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": _user_content},
@@ -163,6 +179,10 @@ class AIClient:
                     logger.warning("API returned empty content")
                     return None, None
 
+                if standalone:
+                    return content, None
+                if (view := current_view.get()) is not None and view.blocks(content):
+                    return "这部分不适合在群里展开。", None
                 return self._parse_reply_content(content)
             else:
                 logger.error(f"API unexpected response: {data}")
@@ -226,6 +246,9 @@ class AIClient:
             group_id=group_id, user_id=user_id)
         if final_content is None:
             return None, None
+        view = current_view.get()
+        if view is not None and view.blocks(final_content):
+            return "这部分不适合在群里展开。", None
         return self._parse_reply_content(final_content)
 
     async def chat_with_messages(self, messages: list, tools: Optional[list] = None,
@@ -246,7 +269,7 @@ class AIClient:
 
         async def _request(include_tools: bool = True) -> dict:
             payload = {
-                "model": self.config.DEEPSEEK_MODEL,
+                "model": select_model(self.config, "tools"),
                 "messages": messages,
                 "temperature": 0.7,
                 "max_tokens": 1024,

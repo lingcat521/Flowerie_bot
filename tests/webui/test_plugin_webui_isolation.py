@@ -66,7 +66,7 @@ def test_static_file_of_other_plugin_is_not_reachable(web):
         assert resp.status == 404, "%s 竟然可通过 A 的通道访问（HTTP %s）" % (probe, resp.status)
 
 
-def test_upload_and_download_space_is_isolated(web, peer_with_files):
+def _upload_pair(web, peer_with_files):
     name_a = "iso_probe_a.txt"
     name_b = "iso_probe_b.txt"
     body_a, ctype_a = web.multipart({}, [("file", name_a, b"content-from-plugin-a")])
@@ -77,6 +77,11 @@ def test_upload_and_download_space_is_isolated(web, peer_with_files):
     resp = web.request("POST", web.upload_url(peer_with_files, "index"), body=body_b,
                        content_type=ctype_b)
     assert resp.status in (302, 303), "上传到 B' 失败：HTTP %s" % resp.status
+    return name_a, name_b
+
+
+def test_upload_and_download_space_is_isolated(web, peer_with_files):
+    name_a, name_b = _upload_pair(web, peer_with_files)
 
     got_a = web.get(web.file_url(web.plugin_a, name_a))
     assert got_a.status == 200 and got_a.body == b"content-from-plugin-a", \
@@ -95,6 +100,7 @@ def test_upload_and_download_space_is_isolated(web, peer_with_files):
 
 def test_upload_dir_is_per_plugin_on_disk(web, peer_with_files):
     """黑盒之外的结构性证据：两个插件的 webui 空间是不同目录。"""
+    _upload_pair(web, peer_with_files)
     dir_a = os.path.realpath(os.path.join(web.plugin_dir, web.plugin_a, "webui"))
     dir_b = os.path.realpath(os.path.join(web.plugin_dir, peer_with_files, "webui"))
     assert dir_a != dir_b

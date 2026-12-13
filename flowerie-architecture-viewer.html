@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>Flowerie_bot 架构图 · 无级缩放查看器</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e2e8f0; }
+  #stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+  #stage:active { cursor: grabbing; }
+  #svgwrap { transform-origin: 0 0; }
+  #hud {
+    position: fixed; left: 12px; top: 12px; z-index: 10;
+    background: rgba(15,23,42,.84); color: #e2e8f0; border-radius: 10px;
+    padding: 10px 14px; font: 13px/1.6 "Segoe UI", system-ui, sans-serif;
+    max-width: min(92vw, 430px); backdrop-filter: blur(4px);
+  }
+  #hud b { color: #7dd3fc; }
+  #hud .hint { color: #94a3b8; font-size: 12px; }
+  #hud a { color: #7dd3fc; }
+  button {
+    margin-top: 6px; padding: 5px 12px; border: 0; border-radius: 6px;
+    background: #38bdf8; color: #0b1220; font-weight: 600; cursor: pointer;
+  }
+  button + button { margin-left: 6px; background: #475569; color: #e2e8f0; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <b id="title">Flowerie_bot 花璃 · 架构图</b><br>
+  <span class="hint" id="meta">加载中…</span><br>
+  <span class="hint">滚轮/双指缩放 · 拖拽平移 · 矢量 SVG 无损放大</span><br>
+  <button onclick="zoomBy(1.3)">放大</button>
+  <button onclick="zoomBy(1/1.3)">缩小</button>
+  <button onclick="resetView()">复位</button>
+  <span id="zlabel" class="hint"></span><br>
+  <span class="hint"><a href="?f=flowerie-architecture.svg&t=分层架构">分层架构</a> · <a href="?f=flowerie-architecture-full.svg&t=全量模块依赖图">全量依赖图</a></span>
+</div>
+<div id="stage"><div id="svgwrap"></div></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const SVG_URL = Q.get('f') || 'flowerie-architecture.svg';
+const TITLE = Q.get('t') || '分层架构';
+const wrap = document.getElementById('svgwrap');
+const stage = document.getElementById('stage');
+const zlabel = document.getElementById('zlabel');
+const metaEl = document.getElementById('meta');
+let scale = 1, ox = 0, oy = 0, natural = { w: 1600, h: 1730 };
+document.getElementById('title').textContent = 'Flowerie_bot 花璃 · ' + TITLE;
+document.title = 'Flowerie_bot · ' + TITLE;
+
+function apply() {
+  wrap.style.transform = `translate(${ox}px,${oy}px) scale(${scale})`;
+  zlabel.textContent = Math.round(scale * 100) + '%';
+}
+function fit() {
+  const r = stage.getBoundingClientRect();
+  scale = Math.min(r.width / natural.w, r.height / natural.h) * 0.98;
+  ox = (r.width - natural.w * scale) / 2;
+  oy = Math.max(8, (r.height - natural.h * scale) / 2);
+  apply();
+}
+function resetView() { fit(); }
+function zoomBy(f) {
+  const r = stage.getBoundingClientRect();
+  const cx = r.width / 2, cy = r.height / 2;
+  const ns = Math.min(12, Math.max(0.03, scale * f));
+  ox = cx - (cx - ox) * (ns / scale);
+  oy = cy - (cy - oy) * (ns / scale);
+  scale = ns; apply();
+}
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const ns = Math.min(12, Math.max(0.03, scale * f));
+  ox = e.clientX - (e.clientX - ox) * (ns / scale);
+  oy = e.clientY - (e.clientY - oy) * (ns / scale);
+  scale = ns; apply();
+}, { passive: false });
+let drag = null;
+stage.addEventListener('pointerdown', e => { drag = { x: e.clientX - ox, y: e.clientY - oy }; stage.setPointerCapture(e.pointerId); });
+stage.addEventListener('pointermove', e => { if (!drag) return; ox = e.clientX - drag.x; oy = e.clientY - drag.y; apply(); });
+stage.addEventListener('pointerup', () => { drag = null; });
+stage.addEventListener('pointercancel', () => { drag = null; });
+
+fetch(SVG_URL).then(r => r.text()).then(t => {
+  wrap.innerHTML = t;
+  const svg = wrap.querySelector('svg');
+  if (svg) {
+    const vb = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+    if (vb.length === 4 && vb[2]) {
+      natural = { w: vb[2], h: vb[3] };
+      svg.setAttribute('width', vb[2]); svg.setAttribute('height', vb[3]);
+      const txt = [...svg.querySelectorAll('text')].slice(1, 2).map(e => e.textContent).join('');
+      metaEl.textContent = `${vb[2]}×${vb[3]} · ${txt}`;
+    }
+  }
+  fit();
+}).catch(() => { wrap.innerHTML = '<p style="padding:20px;font:14px system-ui">无法加载 ' + SVG_URL + '</p>'; });
+window.addEventListener('resize', fit);
+</script>
+</body>
+</html>

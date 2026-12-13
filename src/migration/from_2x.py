@@ -229,7 +229,7 @@ def _read_env(repo_root: Path) -> tuple[dict[str, str], bool]:
         return {}, False
     values: dict[str, str] = {}
     try:
-        for key, value in dotenv_values(str(env_path)).items():
+        for key, value in dotenv_values(str(env_path), encoding="utf-8-sig").items():
             if key is not None and value is not None:
                 values[str(key)] = str(value)
     except Exception as exc:  # noqa: BLE001 - 解析失败不阻断预览，降级为告警
@@ -243,7 +243,7 @@ def _read_legacy_db(db_path: Path) -> Optional[dict[str, Any]]:
     if not db_path.is_file():
         return None
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
     except sqlite3.Error as exc:
         logger.warning("迁移: 旧库无法只读打开（%s）: %s", db_path, exc)
@@ -255,22 +255,41 @@ def _read_legacy_db(db_path: Path) -> Optional[dict[str, Any]]:
 
     try:
         tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "app_config" in tables:
-            data["app_config"] = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM app_config")}
-        if "app_config_env_pending" in tables:
-            data["pending"] = {r["key"] for r in conn.execute("SELECT key FROM app_config_env_pending")}
-        if "personas" in tables:
-            data["personas"] = rows("SELECT id, name, builtin FROM personas ORDER BY id")
-        if "group_persona" in tables:
-            data["group_persona"] = rows("SELECT group_id, persona_id FROM group_persona ORDER BY group_id")
-        if "plugin_kv" in tables:
-            data["plugin_kv"] = rows(
-                "SELECT plugin_id, COUNT(*) AS kv_count FROM plugin_kv GROUP BY plugin_id ORDER BY plugin_id"
-            )
     except sqlite3.Error as exc:
-        logger.warning("迁移: 旧库读取失败（%s）: %s", db_path, exc)
-    finally:
-        conn.close()
+        logger.warning("迁移: 旧库表清单读取失败（%s）: %s", db_path, exc)
+        tables = set()
+
+    def read_part(name: str, loader) -> None:
+        if name not in tables:
+            return
+        try:
+            loader()
+        except sqlite3.Error as exc:
+            # One optional/old table must not hide otherwise readable legacy data.
+            logger.warning("迁移: 旧库表 %s 读取失败（%s）: %s", name, db_path, exc)
+
+    read_part("app_config", lambda: data.__setitem__(
+        "app_config", {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM app_config")}
+    ))
+    read_part("app_config_env_pending", lambda: data.__setitem__(
+        "pending", {r["key"] for r in conn.execute("SELECT key FROM app_config_env_pending")}
+    ))
+
+    def read_personas() -> None:
+        columns = {str(r["name"]) for r in conn.execute("PRAGMA table_info(personas)")}
+        builtin = "builtin" if "builtin" in columns else "0 AS builtin"
+        data["personas"] = rows(f"SELECT id, name, {builtin} FROM personas ORDER BY id")
+
+    read_part("personas", read_personas)
+    read_part("group_persona", lambda: data.__setitem__(
+        "group_persona", rows("SELECT group_id, persona_id FROM group_persona ORDER BY group_id")
+    ))
+    read_part("plugin_kv", lambda: data.__setitem__(
+        "plugin_kv", rows(
+            "SELECT plugin_id, COUNT(*) AS kv_count FROM plugin_kv GROUP BY plugin_id ORDER BY plugin_id"
+        )
+    ))
+    conn.close()
     return data
 
 
@@ -304,9 +323,12 @@ def _valid_bot_qq(raw: str) -> Optional[str]:
     if raw is None:
         return None
     text = str(raw).strip()
-    if not text or not text.isdigit() or int(text) <= 0:
+    if not text.isdecimal():
         return None
-    return text
+    try:
+        return text if int(text) > 0 else None
+    except ValueError:
+        return None  # 超出 Python 整数转换长度限制的旧配置同样按非法处理
 
 
 def build_migration_plan(repo_root: str | Path, *, account_repo=None, config_store=None) -> MigrationPlan:

@@ -1,0 +1,466 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "qq"
+msgstr "QQ 群組問答"
+
+msgid "wechat"
+msgstr "微信接待台"
+
+msgid "instagram"
+msgstr "Instagram 私訊工單"
+
+msgid "feishu"
+msgstr "飛書會議紀錄"
+
+msgid "qqHint"
+msgstr "從本群最近 80 則來訊合併重複問題。每群保留一份待審核答覆。"
+
+msgid "wechatHint"
+msgstr "接管後暫停此對話的自動回覆。已提交的訊息無法撤回。跟進提醒僅在這裡顯示。"
+
+msgid "instagramHint"
+msgstr "僅處理一對一私訊。認領後可儲存並確認傳送。回覆時限未知，以閘道回執為準。"
+
+msgid "feishuHint"
+msgstr "從當前群組及話題最近 80 則訊息選 1 至 12 則。按原文整理決議和待辦，重新選取會替換原草稿。"
+
+msgid "all"
+msgstr "全部"
+
+msgid "qqTitle"
+msgstr "Group Questions"
+
+msgid "wechatTitle"
+msgstr "WeChat Service"
+
+msgid "instagramTitle"
+msgstr "Direct Messages"
+
+msgid "feishuTitle"
+msgstr "Meeting Notes"
+
+msgid "qqOpen"
+msgstr "未整理"
+
+msgid "wechatOpen"
+msgstr "沿用帳號策略"
+
+msgid "instagramOpen"
+msgstr "待認領"
+
+msgid "feishuOpen"
+msgstr "未選材"
+
+msgid "content"
+msgstr "正文與來源"
+
+msgid "manual"
+msgstr "人工接待"
+
+msgid "taken"
+msgstr "處理中"
+
+msgid "resolved"
+msgstr "已結單"
+
+msgid "selected"
+msgstr "已選材"
+
+msgid "review"
+msgstr "待審核"
+
+msgid "service"
+msgstr "人工接待與跟進"
+
+msgid "empty"
+msgstr "暫無符合內容"
+
+msgid "gateway"
+msgstr "連接相容閘道，收到符合條件的訊息後可處理。"
+
+msgid "inbox"
+msgstr "對話列表"
+
+msgid "process"
+msgstr "開啟處理"
+
+msgid "questions"
+msgstr "群組問題"
+
+msgid "operator"
+msgstr "操作工作階段"
+
+msgid "private"
+msgstr "私聊"
+
+msgid "group"
+msgstr "群聊"
+
+msgid "overdue"
+msgstr "已到期"
+
+msgid "due"
+msgstr "下次跟進"
+
+msgid "back"
+msgstr "返回佇列"
+
+msgid "context"
+msgstr "查看原對話"
+
+msgid "accepted"
+msgstr "閘道已受理"
+
+msgid "unknown"
+msgstr "傳送結果未知，請先核對回執"
+
+msgid "failed"
+msgstr "傳送失敗，修改草稿後可重新確認"
+
+msgid "pending"
+msgstr "核對回執"
+
+msgid "offline"
+msgstr "帳號或傳送通道不可用"
+
+msgid "history"
+msgstr "最近操作"
+
+msgid "stale"
+msgstr "對話或來源已變更，請重新整理並審核"
+
+msgid "scope"
+msgstr "閘道無法確認原話題，已停用傳送"
+
+msgid "send"
+msgstr "確認傳送"
+
+msgid "consent"
+msgstr "已核對上方帳號、目標和完整正文"
+
+msgid "take"
+msgstr "接管對話"
+
+msgid "follow"
+msgstr "儲存跟進"
+
+msgid "note"
+msgstr "內部備註"
+
+msgid "hours"
+msgstr "幾小時後跟進"
+
+msgid "save"
+msgstr "儲存並預覽"
+
+msgid "draft"
+msgstr "回覆草稿"
+
+msgid "resume"
+msgstr "結束接管"
+
+msgid "resumeHint"
+msgstr "清除跟進和草稿，恢復原帳號策略"
+
+msgid "resolvedHint"
+msgstr "收到新私訊後自動回到待處理"
+
+msgid "claim"
+msgstr "認領私訊"
+
+msgid "release"
+msgstr "釋放認領"
+
+msgid "override"
+msgstr "確認解除其他工作階段的認領"
+
+msgid "resolve"
+msgstr "結單"
+
+msgid "resolveHint"
+msgstr "無需繼續回覆，清除當前草稿"
+
+msgid "sources"
+msgstr "會議來源"
+
+msgid "collect"
+msgstr "整理所選訊息"
+
+msgid "minutes"
+msgstr "會議紀錄草稿"
+
+msgid "clear"
+msgstr "清除選材和草稿"
+
+msgid "answer"
+msgstr "儲存群組答覆"
+
+msgid "decision"
+msgstr "決議"
+
+msgid "todo"
+msgstr "待辦"
+
+msgid "owner"
+msgstr "請先認領"
+
+msgid "expired"
+msgstr "表單已過期，請重新整理"
+
+msgid "invalid"
+msgstr "請檢查輸入、選材數量和目標對話"
+
+msgid "memo"
+msgstr "紀錄"
+
+msgid "wechatBoard"
+msgstr "聯絡與約定"
+
+msgid "instagramBoard"
+msgstr "內容日曆"
+
+msgid "feishuBoard"
+msgstr "專案追蹤"
+
+msgid "promise"
+msgstr "約定"
+
+msgid "birthday"
+msgstr "生日提醒"
+
+msgid "preference"
+msgstr "聯絡偏好"
+
+msgid "reconnect"
+msgstr "再次聯絡"
+
+msgid "post"
+msgstr "圖文貼文"
+
+msgid "story"
+msgstr "限時動態"
+
+msgid "reel"
+msgstr "短影片腳本"
+
+msgid "collab"
+msgstr "合作提案"
+
+msgid "task"
+msgstr "待辦任務"
+
+msgid "decisionLog"
+msgstr "決策追蹤"
+
+msgid "meeting"
+msgstr "會議計畫"
+
+msgid "risk"
+msgstr "專案風險"
+
+msgid "planned"
+msgstr "待處理"
+
+msgid "contacting"
+msgstr "跟進中"
+
+msgid "working"
+msgstr "執行中"
+
+msgid "finished"
+msgstr "已完成"
+
+msgid "idea"
+msgstr "構思"
+
+msgid "checking"
+msgstr "審核中"
+
+msgid "ready"
+msgstr "已審核"
+
+msgid "work_add"
+msgstr "新增事項"
+
+msgid "work_edit"
+msgstr "儲存修改"
+
+msgid "work_import"
+msgstr "從選材擷取待辦與決定"
+
+msgid "work_next"
+msgstr "進入下一步"
+
+msgid "work_remove"
+msgstr "刪除事項"
+
+msgid "work_reset"
+msgstr "重新開始"
+
+msgid "removeHint"
+msgstr "確認永久刪除"
+
+msgid "workEmpty"
+msgstr "暫無待處理事項"
+
+msgid "workTime"
+msgstr "計畫時間（UTC+8）"
+
+msgid "workKind"
+msgstr "類型"
+
+msgid "workTitle"
+msgstr "標題"
+
+msgid "wechatDetail"
+msgstr "聯絡偏好與備註"
+
+msgid "instagramDetail"
+msgstr "文案、腳本與標籤"
+
+msgid "feishuDetail"
+msgstr "負責人及執行說明"
+
+msgid "localOnly"
+msgstr "預設僅在面板提示。啟用提醒後會將標題傳送到目前會話，請勿包含隱私資訊。"
+
+msgid "wechatExtra"
+msgstr "聯絡人或稱呼"
+
+msgid "feishuExtra"
+msgstr "負責人"
+
+msgid "instagramExtra"
+msgstr "主題標籤"
+
+msgid "lastContact"
+msgstr "最近來訊"
+
+msgid "noOwner"
+msgstr "未分配"
+
+msgid "slotConflict"
+msgstr "此會話排程衝突"
+
+msgid "work_arm"
+msgstr "開啟一次提醒"
+
+msgid "work_disarm"
+msgstr "取消提醒"
+
+msgid "armHint"
+msgstr "同意到期向目前會話傳送標題，群內所有人可見"
+
+msgid "notice_armed"
+msgstr "已排程"
+
+msgid "notice_sending"
+msgstr "傳送中或待核對"
+
+msgid "notice_failed"
+msgstr "傳送失敗"
+
+msgid "notice_unknown"
+msgstr "結果待核對"
+
+msgid "notice_accepted"
+msgstr "已受理"
+
+msgid "notice_missed"
+msgstr "已錯過"
+
+msgid "native_archive"
+msgstr "封存待核對紀錄"
+
+msgid "archiveHint"
+msgstr "已到平台核對，僅封存不重發"
+
+msgid "job_archived"
+msgstr "已封存，結果未確認"
+
+msgid "media_photo"
+msgstr "圖文貼文"
+
+msgid "media_reels"
+msgstr "Reels短影片"
+
+msgid "media_stories"
+msgstr "圖片限時動態（正文僅本機儲存）"
+
+msgid "mediaUrl"
+msgstr "公開素材網址（JPEG或Reels影片）"
+
+msgid "native_minutes"
+msgstr "複製紀要到雲端文件草稿"
+
+msgid "wechatcalendar"
+msgstr "匯出聯絡日曆"
+
+msgid "feishucalendar"
+msgstr "匯出任務日曆"
+
+msgid "instagramstudio"
+msgstr "圖文發佈台"
+
+msgid "feishustudio"
+msgstr "雲端文件"
+
+msgid "native_add"
+msgstr "儲存獨立草稿"
+
+msgid "native_delete"
+msgstr "刪除本機記錄"
+
+msgid "instagramnative_prepare"
+msgstr "建立媒體容器"
+
+msgid "instagramnative_commit"
+msgstr "確認公開發佈"
+
+msgid "feishunative_prepare"
+msgstr "建立空白雲端文件"
+
+msgid "feishunative_commit"
+msgstr "寫入正文"
+
+msgid "cloudConfirm"
+msgstr "已核對帳號與內容，允許本次外部操作"
+
+msgid "localDelete"
+msgstr "僅刪除本機記錄，雲端內容不變"
+
+msgid "configured"
+msgstr "已設定憑證，權限待驗證"
+
+msgid "needConfig"
+msgstr "未設定平台憑證，僅可儲存草稿"
+
+msgid "jpeg"
+msgstr "公開JPEG圖片網址"
+
+msgid "job_draft"
+msgstr "草稿"
+
+msgid "job_prepared"
+msgstr "已建立，等待確認"
+
+msgid "job_sent"
+msgstr "平台已確認"
+
+msgid "job_uncertain"
+msgstr "處理中或結果未知，請到平台核對"
+
+msgid "docLink"
+msgstr "開啟文件"
+
+msgid "checkStatus"
+msgstr "暫未就緒，請稍後檢查"
+
+msgid "expiredMedia"
+msgstr "媒體失效，請重新準備"
+
+msgid "rejected"
+msgstr "平台拒絕，請檢查憑證及內容"

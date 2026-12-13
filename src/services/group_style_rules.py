@@ -6,9 +6,10 @@
 """
 import json
 import logging
-import os
 import threading
 from typing import Dict, Optional
+
+from src.repositories.group_settings_file import write_group_settings
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ class GroupStyleRuleStore:
 
     def _load(self) -> None:
         try:
-            with open(self._path, encoding="utf-8") as f:  # noqa: PTH123
+            with open(self._path, encoding="utf-8-sig") as f:  # noqa: PTH123
                 raw = json.load(f)
         except (OSError, ValueError):
             raw = {}
@@ -39,13 +40,6 @@ class GroupStyleRuleStore:
                         data[k] = rule
         self._data = data
 
-    def _persist(self) -> None:
-        os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
-        tmp = self._path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:  # noqa: PTH123
-            json.dump(self._data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self._path)
-
     def get(self, group_id) -> Optional[str]:
         """群专属发言规则；无 → None（回退全局）。"""
         gid = str(int(group_id))
@@ -57,11 +51,13 @@ class GroupStyleRuleStore:
         gid = str(int(group_id))
         clean = str(rules or "").strip()[: _MAX_LEN]
         with self._lock:
+            updated = self._data.copy()
             if clean:
-                self._data[gid] = clean
+                updated[gid] = clean
             else:
-                self._data.pop(gid, None)
-            self._persist()
+                updated.pop(gid, None)
+            write_group_settings(self._path, updated)
+            self._data = updated
         return clean or None
 
     def delete(self, group_id) -> None:

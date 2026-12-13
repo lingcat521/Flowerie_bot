@@ -1,0 +1,58 @@
+# Flowerie i18n ui namespace — ja-JP (P0)
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 外観設定：インターフェース言語ラベル
+msgid "appearance.language.label"
+msgstr "インターフェース言語"
+
+#. 外観設定：言語設定を適用
+msgid "appearance.language.apply"
+msgstr "言語設定を適用"
+
+#. 外観設定：切替完了通知；{locale} は対象言語タグ（機械値）
+msgid "appearance.language.applied"
+msgstr "言語を {locale} に切り替えました"
+
+#. 外観設定：言語と地域ドロワーのタイトル
+msgid "appearance.language.section"
+msgstr "言語と地域"
+
+#. 外観設定：自動オプション
+msgid "appearance.language.auto"
+msgstr "自動"
+
+#. 外観設定：自動オプションの説明
+msgid "appearance.language.auto_hint"
+msgstr "ブラウザーの要求から協商します。ログイン後は手動選択をユーザーごとに記憶します。"
+
+#. 外観設定：表示タイムゾーンのラベル
+msgid "appearance.language.timezone"
+msgstr "表示タイムゾーン"
+
+#. 外観設定：現在の言語；{locale} は言語名（タグ）
+msgid "appearance.language.current_locale"
+msgstr "現在の言語：{locale}"
+
+#. 外観設定：現在のタイムゾーン；{timezone} は IANA タイムゾーン名
+msgid "appearance.language.current_timezone"
+msgstr "現在のタイムゾーン：{timezone}"
+
+#. 外観設定：ローカル時刻の例；{time} は言語別に書式化された時刻
+msgid "appearance.language.current_time"
+msgstr "ローカル時刻の例：{time}"
+
+#. 外観設定：ドロワーの注記（インターフェース言語のみ）
+msgid "appearance.language.hint"
+msgstr "インターフェースの表示言語のみ変更します。ボットの返信言語と他者のメッセージ履歴は変わりません。"
+
+#. 外観設定：言語の検証失敗
+msgid "appearance.language.error_language"
+msgstr "言語が無効です（自動または対応言語を選択）"
+
+#. 外観設定：タイムゾーンの検証失敗
+msgid "appearance.language.error_timezone"
+msgstr "タイムゾーンが無効です（自動または IANA タイムゾーン名）"

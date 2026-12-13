@@ -1,0 +1,280 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "title"
+msgstr "業務デスク"
+
+msgid "eyebrow"
+msgstr "Business Desk"
+
+msgid "switch"
+msgstr "アカウントの切り替え"
+
+msgid "default"
+msgstr "既定の QQ"
+
+msgid "agenda"
+msgstr "グループ議題"
+
+msgid "cases"
+msgstr "報告の確認"
+
+msgid "memory"
+msgstr "メモリ管理"
+
+msgid "activity"
+msgstr "動作診断"
+
+msgid "drafts"
+msgstr "Qzone 下書き"
+
+msgid "readonly"
+msgstr "ここでは議題の閲覧のみ可能です。"
+
+msgid "empty"
+msgstr "該当する記録はありません。"
+
+msgid "group_only"
+msgstr "グループ議題または報告のみ。変更はローカルに保存され、投稿されません。"
+
+msgid "all"
+msgstr "すべて表示"
+
+msgid "active_only"
+msgstr "進行中のみ"
+
+msgid "open"
+msgstr "未完了"
+
+msgid "unknown"
+msgstr "到達未確認"
+
+msgid "missed"
+msgstr "時間超過"
+
+msgid "failed"
+msgstr "配信失敗"
+
+msgid "pending"
+msgstr "未対応"
+
+msgid "active"
+msgstr "有効"
+
+msgid "answered"
+msgstr "回答済み"
+
+msgid "cancelled"
+msgstr "取消済み"
+
+msgid "review"
+msgstr "確認"
+
+msgid "closed"
+msgstr "解決済み"
+
+msgid "case"
+msgstr "報告"
+
+msgid "decision"
+msgstr "決定"
+
+msgid "question"
+msgstr "質問"
+
+msgid "signal"
+msgstr "自動検出、要確認"
+
+msgid "report"
+msgstr "メンバーからの報告"
+
+msgid "history"
+msgstr "最近の変更"
+
+msgid "answer"
+msgstr "回答を記録"
+
+msgid "revise"
+msgstr "決定の修正"
+
+msgid "withdraw"
+msgstr "撤回"
+
+msgid "close"
+msgstr "理由を記入して解決"
+
+msgid "confirm"
+msgstr "操作を確認"
+
+msgid "versions"
+msgstr "通常メモリの版"
+
+msgid "privacy"
+msgstr "このアカウントの通常の v4 記録のみを出所別に集計します。本文、保護項目、連携先は非表示です。"
+
+msgid "group"
+msgstr "グループ"
+
+msgid "private"
+msgstr "個別"
+
+msgid "current"
+msgstr "現在"
+
+msgid "expired"
+msgstr "過去"
+
+msgid "latest"
+msgstr "最終記録"
+
+msgid "global"
+msgstr "全アカウント共通のメモリ設定"
+
+msgid "MEMORY_ENABLED"
+msgstr "長期メモリ"
+
+msgid "AI_MEMORY_ENABLED"
+msgstr "モデルのタグ閲覧"
+
+msgid "PRIVATE_CHAT_MEMORY_ENABLED"
+msgstr "個別メモリの保存と参照"
+
+msgid "on"
+msgstr "オン"
+
+msgid "off"
+msgstr "オフ"
+
+msgid "save"
+msgstr "共通設定を保存"
+
+msgid "saved"
+msgstr "保存しました"
+
+msgid "sync"
+msgstr "データベースに保存しました。ファイルは同期待ちです。"
+
+msgid "invalid_form"
+msgstr "ページを再読み込みしてください。"
+
+msgid "conflict"
+msgstr "記録、権限、設定の変更または入力エラーです。再読み込みしてください。"
+
+msgid "offline"
+msgstr "業務サービスは未接続です。"
+
+msgid "log_hint"
+msgstr "直近 500 件からこのアカウントの種別と結果を表示します。再起動で消去されます。"
+
+msgid "task"
+msgstr "タスク"
+
+msgid "document"
+msgstr "資料"
+
+msgid "send"
+msgstr "送信"
+
+msgid "handled"
+msgstr "処理済み"
+
+msgid "denied"
+msgstr "ポリシーで拒否"
+
+msgid "invalid"
+msgstr "入力または状態が無効"
+
+msgid "error"
+msgstr "エラー"
+
+msgid "accepted"
+msgstr "受付済み"
+
+msgid "draft"
+msgstr "承認待ち"
+
+msgid "published"
+msgstr "公開済み"
+
+msgid "review_on"
+msgstr "本文と画像 ID を確認してください。公開すると外部に送信されます。"
+
+msgid "review_off"
+msgstr "承認不可。既定 QQ と FLOWERIE_QZONE_REVIEW を確認してください。"
+
+msgid "images"
+msgstr "画像 ID"
+
+msgid "publish"
+msgstr "Qzone に公開"
+
+msgid "cancel"
+msgstr "下書きを取り消す"
+
+msgid "uncertain"
+msgstr "公開未確認。再送信前にサービス側を確認してください。"
+
+msgid "prev"
+msgstr "前へ"
+
+msgid "next"
+msgstr "次へ"
+
+msgid "quote"
+msgstr "引用"
+
+msgid "topic"
+msgstr "関連話題"
+
+msgid "new"
+msgstr "新規話題"
+
+msgid "ambiguous"
+msgstr "参照先不明"
+
+msgid "follow_up"
+msgstr "続き"
+
+msgid "candidate"
+msgstr "返信候補"
+
+msgid "listen"
+msgstr "聞き取りのみ"
+
+msgid "reply"
+msgstr "自動返信"
+
+msgid "bot_cooldown"
+msgstr "ボット待機中"
+
+msgid "user_cooldown"
+msgstr "ユーザー待機中"
+
+msgid "budget"
+msgstr "上限または速度制限"
+
+msgid "sent"
+msgstr "送信済み"
+
+msgid "unsent"
+msgstr "未送信または未確認"
+
+msgid "allowed"
+msgstr "モデル呼び出し許可"
+
+msgid "business_disabled"
+msgstr "業務無効"
+
+msgid "policy_off"
+msgstr "自動返信無効"
+
+msgid "not_allowed_session"
+msgstr "対象外の会話"
+
+msgid "no_send_capability"
+msgstr "送信不可"
+
+msgid "config_error"
+msgstr "設定取得失敗"

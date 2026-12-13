@@ -28,6 +28,11 @@ class SessionKey:
     scope_extra: str = ""  # 可选 "tenant/channel/topic" 归一化串
 
     def __post_init__(self) -> None:
+        for value in (self.account_id, self.external_id):
+            if not isinstance(value, str) or not value or _SEPARATOR in value:
+                raise ValueError("SessionKey identity components must be nonempty strings without separators")
+        if not isinstance(self.scope_extra, str):
+            raise ValueError("SessionKey scope_extra must be a string")
         if self.conversation_type not in CONVERSATION_TYPES:
             logger.error("SessionKey: 非法 conversation_type=%r（合法集合=%s）",
                          self.conversation_type, sorted(CONVERSATION_TYPES))

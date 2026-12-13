@@ -2,7 +2,7 @@
 # layout_ts 的构建（参照 examples/multilang-sdk/typescript/build.sh）：
 #   - 把仓库 SDK（sdk/typescript/flowerie_sdk.ts）物化进组件目录的 .build/，
 #     让组件被整体拷到仓库外（安装/测试）时仍可构建，不在运行期回读仓库；
-#   - Node >= 22.6 直接执行 .ts（类型擦除）；旧 Node 用 tsc 编译到 .build/js/。
+#   - 支持直接执行 TS 的 Node 直接执行 .ts（类型擦除）；旧 Node 用 tsc 编译到 .build/js/。
 #   - 任何一步失败都非零退出（缺工具链不是构建成功）。
 set -eu
 
@@ -52,18 +52,18 @@ sed 's#"[^"]*sdk/typescript/flowerie_sdk\.ts"#"./flowerie_sdk.ts"#' \
 # ---------- 3. 直接执行 or tsc 编译 ----------
 if [ "${FLOWERIE_FORCE_TSC:-0}" != "1" ] && command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -e 'process.stdout.write(String(process.versions.node.split(".")[0]))' 2>/dev/null || echo 0)"
-  if [ "$NODE_MAJOR" -ge 22 ] 2>/dev/null; then
+  if node -e 'process.exit(process.features.typescript ? 0 : 1)'; then
     echo "build ok: $BUILD/index.ts（node $NODE_MAJOR 直接执行 TS）"
     exit 0
   fi
 fi
-command -v tsc >/dev/null 2>&1 || { echo "[layout_ts] 需要 Node >= 22.6 或 tsc" >&2; exit 1; }
+command -v tsc >/dev/null 2>&1 || { echo "[layout_ts] 需要支持直接执行 TS 的 Node 或 tsc" >&2; exit 1; }
 # tsc 不带 .ts 后缀的模块说明符
 sed 's/\.ts"/"/g' "$BUILD/index.ts" > "$BUILD/index_cjs.ts"
 set -- "$BUILD/index_cjs.ts" "$BUILD/flowerie_sdk.ts"
-if ! node -e 'require.resolve("@types/node/package.json")' >/dev/null 2>&1; then
-  cp "$SDK_DIR/shims/node.d.ts" "$BUILD/node.d.ts" 2>/dev/null || true
-  set -- "$@" "$BUILD/node.d.ts"
-fi
+# NODE_PATH 中的 @types/node 不一定对临时目录里的 tsc 可见。只加载 SDK 自带的声明。
+mkdir -p "$BUILD/type-roots"
+cp "$SDK_DIR/shims/node.d.ts" "$BUILD/node.d.ts"
+set -- "$@" "$BUILD/node.d.ts" --typeRoots "$BUILD/type-roots"
 tsc "$@" --target es2022 --module commonjs --outDir "$BUILD/js" >&2
 echo "build ok: $BUILD/js/index_cjs.js"

@@ -221,8 +221,15 @@ def _load_registry(db_path: Path, errors: List[str]) -> Dict[str, Dict[str, Any]
             errors.append(f"settings.db 不存在，注册表与 KV 盘点为空：{db_path}")
         return {}
     try:
+        columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(plugins)")}
+        if "id" not in columns:
+            raise sqlite3.OperationalError("plugins 表缺少 id 列")
+        enabled = "enabled" if "enabled" in columns else "0 AS enabled"
+        permissions = ("approved_permissions" if "approved_permissions" in columns
+                       else "'' AS approved_permissions")
+        status = "status" if "status" in columns else "'discovered' AS status"
         rows = conn.execute(
-            "SELECT id, enabled, approved_permissions, status FROM plugins"
+            f"SELECT id, {enabled}, {permissions}, {status} FROM plugins"
         ).fetchall()
         return {
             str(r["id"]): {

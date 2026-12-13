@@ -26,5 +26,5 @@ class EventDTO:
         self.message_id = raw.get("message_id")
         self.time = raw.get("time")
         self.message = raw.get("message")            # str（CQ 码）或 list（段数组）
-        self.raw_message = str(raw.get("raw_message") or "")[:4000]
+        self.raw_message = str(raw.get("raw_message") or "")
         self.extras: Dict[str, Any] = raw            # 兜底（仅下层内部使用）

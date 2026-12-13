@@ -1,0 +1,187 @@
+# Flowerie i18n page 命名空间资源 — ja-JP (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 配置管理页标题
+msgid "config.title"
+msgstr "設定管理"
+
+#. 配置管理页 eyebrow（§4.2：简中沿用英文装饰文案）
+msgid "config.eyebrow"
+msgstr "設定"
+
+#. 配置管理页描述
+msgid "config.description"
+msgstr "モデル、接続、機能パラメータを管理します。"
+
+#. 人格管理页标题
+msgid "persona.title"
+msgstr "ペルソナ管理"
+
+#. 人格管理页 eyebrow
+msgid "persona.eyebrow"
+msgstr "ペルソナスタジオ"
+
+#. 人格管理页描述
+msgid "persona.description"
+msgstr "ペルソナ、プロンプト、グループ発言ルールを編集します。"
+
+#. 群聊知识管理页标题
+msgid "knowledge.title"
+msgstr "グループ知識管理"
+
+#. 群聊知识管理页 eyebrow
+msgid "knowledge.eyebrow"
+msgstr "ナレッジライブラリ"
+
+#. 群聊知识管理页描述
+msgid "knowledge.description"
+msgstr "グループごとにミームやスラングを閲覧・検索・管理します。"
+
+#. 群友画像页标题
+msgid "profiles.title"
+msgstr "メンバープロフィール"
+
+#. 群友画像页 eyebrow
+msgid "profiles.eyebrow"
+msgstr "メンバーアトラス"
+
+#. 群友画像页描述
+msgid "profiles.description"
+msgstr "各グループのメンバープロフィールを確認・管理します。"
+
+#. 群管理页标题
+msgid "admin.title"
+msgstr "グループ管理（Bot 管理者）"
+
+#. 群管理页 eyebrow
+msgid "admin.eyebrow"
+msgstr "グループガード"
+
+#. 群管理页描述
+msgid "admin.description"
+msgstr "指定グループやメンバーに管理操作を行います。"
+
+#. QQ空间页标题
+msgid "qzone.title"
+msgstr "QQ空間"
+
+#. QQ空间页 eyebrow
+msgid "qzone.eyebrow"
+msgstr "QQ空間ギャラリー"
+
+#. QQ空间页描述
+msgid "qzone.description"
+msgstr "つぶやきを投稿し、本機の投稿履歴を確認します。"
+
+#. 私聊页标题
+msgid "private.title"
+msgstr "個人チャット"
+
+#. 私聊页 eyebrow
+msgid "private.eyebrow"
+msgstr "個人チャット"
+
+#. 私聊页描述
+msgid "private.description"
+msgstr "個人チャットの許可リストとユーザー記憶を管理します。"
+
+#. 群特色昵称页标题
+msgid "nicknames.title"
+msgstr "グループニックネーム"
+
+#. 群特色昵称页 eyebrow
+msgid "nicknames.eyebrow"
+msgstr "ネームプレートワークショップ"
+
+#. 群特色昵称页描述
+msgid "nicknames.description"
+msgstr "グループとペルソナごとにBotの呼び名を設定します。"
+
+#. 插件管理页标题
+msgid "plugins.title"
+msgstr "プラグイン管理"
+
+#. 插件管理页 eyebrow
+msgid "plugins.eyebrow"
+msgstr "エクステンションベイ"
+
+#. 插件管理页描述
+msgid "plugins.description"
+msgstr "プラグインと拡張権限をインストール・設定・管理します。"
+
+#. 文件解析页标题
+msgid "files.title"
+msgstr "ファイル解析"
+
+#. 文件解析页 eyebrow
+msgid "files.eyebrow"
+msgstr "ファイル解析"
+
+#. 文件解析页描述
+msgid "files.description"
+msgstr "グループファイル処理を制御、またはファイルをアップロードして抽出結果をプレビューします。"
+
+#. 网页搜索页标题
+msgid "search.title"
+msgstr "ウェブ検索"
+
+#. 网页搜索页 eyebrow
+msgid "search.eyebrow"
+msgstr "検索オブザーバトリー"
+
+#. 网页搜索页描述
+msgid "search.description"
+msgstr "検索サービスを設定し、可用性をテストします。"
+
+#. 自动化页标题
+msgid "automation.title"
+msgstr "オートメーション"
+
+#. 自动化页 eyebrow
+msgid "automation.eyebrow"
+msgstr "オートメーションフロー"
+
+#. 自动化页描述
+msgid "automation.description"
+msgstr "AI自動化機能とその実行条件を設定します。"
+
+#. 外观美化页标题
+msgid "appearance.title"
+msgstr "外観"
+
+#. 外观美化页 eyebrow
+msgid "appearance.eyebrow"
+msgstr "外観ラボ"
+
+#. 外观美化页描述
+msgid "appearance.description"
+msgstr "テーマを選び、背景とパネルの材質を調整します。"
+
+#. 日志页标题
+msgid "logs.title"
+msgstr "ログ"
+
+#. 日志页 eyebrow
+msgid "logs.eyebrow"
+msgstr "イベントストリーム"
+
+#. 日志页描述
+msgid "logs.description"
+msgstr "ページ読み込み時の実行ログを確認します。"
+
+#. 用户状态页标题
+msgid "account.title"
+msgstr "ユーザー状態"
+
+#. 用户状态页 eyebrow
+msgid "account.eyebrow"
+msgstr "アカウントID"
+
+#. 用户状态页描述
+msgid "account.description"
+msgstr "管理者アカウントを管理し、読み込み時のサービス状態を確認します。"

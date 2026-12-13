@@ -1,0 +1,44 @@
+[PASS] 验收环境 — python 3.14.10 / linux / aiohttp 实际启动
+[PASS] 实际启动 main.py — Web UI 端口 18080 响应
+[PASS] 登录（黑盒 POST /panel/login 后 GET /panel） — 认证成功（显式携带 fb_token）
+[PASS] 保存 MAX_REPLY_LENGTH(int) — .env 已 update
+[PASS] 保存 ONLY_REPLY_WHEN_AT(bool) — .env 已 update
+[PASS] 保存 BOT_NICKNAME(特殊字符串) — .env 已 update
+[PASS] 保存 POKE_REPLIES(textarea) — .env 已 update
+[PASS] 保存 ALLOWED_GROUP_IDS(list-int) — .env 已 update
+[PASS] 保存 MCP_SERVERS(JSON) — .env 已 update
+[PASS] 重启后 Settings 加载 — MAX_REPLY_LENGTH=88 (期望 88)
+[PASS] Secret 留空不覆盖 — 已配置，与预期一致
+[PASS] Secret 修改后保存 — .env key 已更新
+[PASS] 热更新值写入 .env — load_config MAX_REPLY_LENGTH=50 (期望 50)
+[PASS] 重启项 UI 提示 — WS_PORT 保存后页面提示'部分配置需重启生效'
+[PASS] .env 注释与未修改变量保留 — 注释/原变量仍在
+[PASS] 特殊字符 round-trip — {'DEEPSEEK_API_KEY': 'sk-original', 'BOT_QQ': '10001', 'WS_PORT': '3001', 'WEB_UI_PASSWORD': 'secret123', 'MAX_REPLY_LENGTH': '77', 'A': 'hello world', 'B': 'a#b', 'C': 'a=b', 'D': 'say "hi"', 'E': '中文🍰', 'F': ''}
+[PASS] 非法值拒绝 — update 返回 False
+[PASS] 非法值不写入 .env — before=77 after=77
+[PASS] 并发提交不互相覆盖 — errs=0
+[PASS] 7 个主题逐个保存并渲染 — 全部通过
+[PASS] 上传合法 PNG — 已保存 background.png
+[PASS] 刷新后背景图仍可访问 — HTTP 200 content-type=image/png 字节=72
+[PASS] 拒绝 HTML/JS — 已被拒绝
+[PASS] 拒绝 SVG — 已被拒绝
+[PASS] 拒绝超 5MB — 已被拒绝
+[PASS] 拒绝非图片 — 已被拒绝
+[PASS] 路径穿越 ../ 被安全化 — 未发生路径穿越（固定名保存）
+[PASS] 绝对路径被安全化 — 未发生路径穿越（固定名保存）
+[PASS] 图片重启后仍存在 — data/webui_accept/background/background.png 存在=True
+[PASS] 人格/群聊知识页签渲染（黑盒） — persona=200 knowledge=200
+[PASS] 人格/群聊知识页零 JavaScript — 无脚本特征
+[PASS] 群聊知识新增+查看（黑盒） — group 77777
+[PASS] 群聊知识跨群隔离（黑盒） — group 88888 不可见 77777 的知识
+[PASS] 人格创建+列表（黑盒） — accept_test
+[PASS] 零 JavaScript 检查 — 命中 0 条
+[diag] pydantic 2.14.4 /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/pydantic/__init__.py | pydantic_settings /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/pydantic_settings/__init__.py | sys.path[:3] ['', '/home/agent/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python314.zip', '/home/agent/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14']
+[PASS] pytest —  = FakeWsServer(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3798 passed, 136 skipped, 1 xpassed, 322 warnings in 396.25s (0:06:36)
+[PASS] ruff check — All checks passed!
+
+========== 验收汇总 ==========
+通过 37/37

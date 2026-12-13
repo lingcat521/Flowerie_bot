@@ -97,6 +97,15 @@ class PlatformActions:
                     return {"ok": True, "rights": self.qzone.rights(),
                             "default_ugc_right": self.qzone.default_ugc_right()}
                 return {"ok": True, "items": self.qzone.history()[:_number(payload, "limit", 20, 100)]}
+            if action == "reminder_policy":
+                import time
+
+                from src.business.agenda import zone
+                from src.business.delivery import Reminders
+                tz=zone(getattr(self.config,"DIGEST_TIMEZONE","Asia/Shanghai"))
+                return {"ok":True,"timezone":str(tz),"quiet":Reminders(None,self.config,tz,None,None).quiet(time.time()),
+                        "start":getattr(self.config,"NIGHT_SILENCE_START",0),
+                        "end":getattr(self.config,"NIGHT_SILENCE_END",8),"grace_seconds":43200}
             if action == "automation_status":
                 return {"ok": True, "features": {key: bool(getattr(self.config, key, False))
                                                   for key in _AUTOMATION_FLAGS}}

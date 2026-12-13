@@ -1,7 +1,11 @@
 """记忆业务层（MemoryManager）：只负责业务规则，不感知存储细节。
 
-业务职责：
-- 去重 / 矛盾替换 / 数量上限 / TTL 分级清理 / 审计日志
+业务职责（3.1 版本化改造）：
+- 版本链写入：同 (user_id, group_id, attribute) 的新值把旧 current 标记 expired
+- 完全相同的值跳过（唯一保留的跳过；不允许扩展成相似度跳过）
+- 追加式事件日志：current 与 expired 都永久保留，历史按 created_at 可追溯
+  （默认永久保留；仅显式启用时按日历周期执行保留策略）
+- 安全闸门（validate_memory_content）与审计日志不变
 - 旧版 memory.json 一次性迁移（写入走 repository 接口）
 - 对外保持原有接口（get_user_memory / append_memory_text / ...）
 
@@ -14,13 +18,16 @@ import os
 import re
 import threading
 import time
-from difflib import SequenceMatcher
+from collections.abc import Callable
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 from unicodedata import normalize
 
+from src.core.conversation import terms
 from src.core.sanitizer import validate_memory_content
 from src.repositories.base import MemoryNote, MemoryRepository
 from src.repositories.sqlite_repository import SQLiteMemoryRepository
+from src.services.memory_cleanup import CHECKPOINT, cleanup_notes
 from src.utils.logging_setup import get_logger
 from src.utils.metrics import registry
 
@@ -30,7 +37,6 @@ logger = get_logger(__name__)
 # Metrics
 _M_READ = registry.counter("memory_read_total", "记忆库读取次数")
 _M_WRITE = registry.counter("memory_write_total", "记忆库写入次数")
-_M_ERROR = registry.counter("memory_error_total", "记忆库操作异常次数")
 
 
 def _resolve_db_path(path: str) -> str:
@@ -45,11 +51,13 @@ class MemoryManager:
 
     def __init__(self, memory_path: str, ttl_days: int = 0, audit_log_path: Optional[str] = None,
                  model_memory_ttl_days: int = 30, repository: Optional[MemoryRepository] = None,
-                 memory_enabled: bool = True, audit_max_mb: float = 0):
+                 memory_enabled: bool | Callable[[], bool] = True, audit_max_mb: float = 0, cleanup_settings=None):
         # MEMORY_ENABLED 开关：关=不读/写长期记忆（短期 Context 不受影响）
-        self._enabled = bool(memory_enabled)
+        self._memory_enabled = memory_enabled
+        self._cleanup_settings = cleanup_settings or (lambda: {})
         self.memory_path = memory_path
         self.db_path = _resolve_db_path(memory_path)
+        # 3.1 口径：记忆永久保留。TTL 配置字段保留（签名兼容）但不再触发任何自动清理。
         self.ttl_days = max(0, int(ttl_days or 0))
         self.model_memory_ttl_days = max(0, int(model_memory_ttl_days or 0))
         self.audit_log_path = audit_log_path
@@ -63,10 +71,25 @@ class MemoryManager:
         # 存储层注入：默认 SQLite；测试或未来替换可传其他实现
         self.repository: MemoryRepository = repository or SQLiteMemoryRepository(self.db_path)
         self._migrate_from_json()
-        self._prune_expired()
+
+    @property
+    def enabled(self) -> bool:
+        setting = self._memory_enabled
+        return bool(setting() if callable(setting) else setting)
 
     def close(self) -> None:
         self.repository.close()
+
+    @contextmanager
+    def _note_transaction(self, user_id=None, group_id=None):
+        transaction = getattr(self.repository, "note_transaction", None)
+        if transaction is None:
+            # Older injected repositories implement only the commit-based interface.
+            yield
+            self.repository.commit()
+        else:
+            with transaction(user_id, group_id):
+                yield
 
     # ---------- 旧版 JSON 迁移（一次性） ----------
     def _migrate_from_json(self) -> None:
@@ -75,9 +98,6 @@ class MemoryManager:
         if not legacy or not str(legacy).lower().endswith(".json"):
             return
         if not os.path.exists(legacy):
-            return
-        if self.repository.list_all_notes():
-            logger.info("SQLite 记忆库已有数据，跳过 JSON 迁移")
             return
         try:
             with open(legacy, 'r', encoding='utf-8') as f:
@@ -89,6 +109,22 @@ class MemoryManager:
             logger.warning("旧记忆库 JSON 格式异常，跳过迁移")
             return
         inserted = 0
+        with self._note_transaction():
+            if self.repository.list_all_notes():
+                logger.info("记忆库已有数据，跳过 JSON 迁移")
+                return
+            for note in self._legacy_notes(data):
+                self.repository.insert_note(note)
+                inserted += 1
+        try:
+            os.replace(legacy, legacy + ".migrated")
+            logger.info("旧记忆库 JSON 已备份为: %s.migrated", legacy)
+        except OSError as e:
+            logger.warning("旧记忆库 JSON 备份改名失败（可手动删除）: %s", e)
+        logger.info("记忆库已从 JSON 迁移: %d 条记忆 -> %s", inserted, self.db_path)
+
+    @staticmethod
+    def _legacy_notes(data):
         for key, mem in data.items():
             if "_" not in key:
                 continue
@@ -110,53 +146,19 @@ class MemoryManager:
                     src = note
                 else:
                     continue
-                if not text or not text.strip():
+                if not isinstance(text, str) or not text.strip():
                     continue
                 # 无可靠时间戳的旧数据 → 存 None（永不因 TTL 删除，不误删）
                 if not isinstance(created, (int, float)):
                     created = None
-                self.repository.insert_note(MemoryNote(
+                yield MemoryNote(
                     user_id=uid, group_id=gid, text=text.strip(),
                     source_user=src.get("source_user"),
                     source_group=src.get("source_group"),
                     source_message_id=src.get("source_message_id"),
                     created_at=created,
-                    confidence=conf,
-                ))
-                inserted += 1
-        self.repository.commit()
-        try:
-            os.replace(legacy, legacy + ".migrated")
-            logger.info("旧记忆库 JSON 已备份为: %s.migrated", legacy)
-        except OSError as e:
-            logger.warning("旧记忆库 JSON 备份改名失败（可手动删除）: %s", e)
-        logger.info("记忆库已从 JSON 迁移到 SQLite: %d 条记忆 -> %s", inserted, self.db_path)
-
-    # ---------- TTL 过期清理（P3 数据治理） ----------
-    def _prune_expired(self) -> None:
-        if self.ttl_days <= 0 and self.model_memory_ttl_days <= 0:
-            return
-        now = time.time()
-        expired = []
-        for note in self.repository.list_all_notes():
-            ttl = self.model_memory_ttl_days if note.confidence == "model" else self.ttl_days
-            if ttl <= 0:
-                continue
-            created = note.created_at
-            # 无时间戳（None/脏数据）无法判断年龄 → 保留，不误删
-            if not isinstance(created, (int, float)):
-                continue
-            if (now - created) >= ttl * 86400:
-                expired.append(note.note_id)
-        if expired:
-            for nid in expired:
-                try:
-                    self.repository.delete_note(nid)
-                except Exception as e:  # noqa: BLE001
-                    _M_ERROR.inc()
-                    logger.error("memory_error delete_note=%s err=%s", nid, e, extra={"event": "memory_error"})
-            self.repository.commit()
-            logger.info("记忆 TTL 清理完成: 删除 %d 条", len(expired))
+                    confidence=conf if isinstance(conf, str) else "model",
+                )
 
     # ---------- 审计日志（P3） ----------
     def _audit(self, action: str, user_id: int, group_id: int, text: str) -> None:
@@ -205,6 +207,8 @@ class MemoryManager:
     # ---------- 查询 ----------
     def get_user_memory(self, user_id: int, group_id: int) -> Dict:
         """返回某用户在群的记忆结构 {"notes": [{text, source_user, ...}]}（兼容旧接口）。"""
+        if not self.enabled:
+            return {"notes": []}
         notes = [{
             "text": n.text,
             "source_user": n.source_user,
@@ -216,10 +220,38 @@ class MemoryManager:
         return {"notes": notes}
 
     def get_user_notes(self, user_id: int, group_id: int) -> List[str]:
-        """返回某用户在群里的记忆文本列表（供 /memory 命令展示）。"""
+        """返回某用户在群里的记忆文本列表（含历史版本；历史查询兼容接口）。"""
+        if not self.enabled:
+            return []
         notes = self.repository.list_notes(user_id, group_id)
         _M_READ.inc()
         return [n.text for n in notes if n.text]
+
+    def get_current_notes(self, user_id: int, group_id: int) -> List[str]:
+        """返回某用户在群的当前事实（current）记忆文本列表。
+
+        画像矛盾过滤等只关心当前事实的入口用这个；历史版本经
+        list_attribute_history 追溯。
+        """
+        if not self.enabled:
+            return []
+        notes = self.repository.list_current_notes(user_id, group_id)
+        _M_READ.inc()
+        return [n.text for n in notes if n.text]
+
+    def list_attribute_history(self, user_id: int, group_id: int, attribute: str,
+                               limit: Optional[int] = None) -> List[MemoryNote]:
+        """历史版本查询入口（WebUI / 调试）：按写入时间 created_at 倒序，含 current 与 expired。"""
+        if not self.enabled:
+            return []
+        return self.repository.list_attribute_history(user_id, group_id, attribute, limit=limit)
+
+    def list_kv_history(self, user_id: int, group_id: int, key: str,
+                        limit: Optional[int] = None) -> List[Tuple[str, float]]:
+        """通用键值的历史值查询入口：按写入时间倒序 (value, written_at)。"""
+        if not self.enabled:
+            return []
+        return self.repository.list_kv_history(user_id, group_id, key, limit=limit)
 
     def iter_user_groups(self) -> List[Tuple[int, int]]:
         """遍历所有 (user_id, group_id) 组合（供管理员 /memory_clear /memory_dump 使用）。"""
@@ -229,27 +261,40 @@ class MemoryManager:
         """删除包含关键词的记忆，返回删除条数（供 /forget 命令）。"""
         if not keyword:
             return 0
-        hits = self.repository.search_notes(user_id, group_id, keyword)
-        removed = 0
+
+        def remove():
+            with self._note_transaction(user_id, group_id):
+                hits = self.repository.search_notes(user_id, group_id, keyword)
+                for note in hits:
+                    self.repository.delete_note(note.note_id)
+                return hits
+
+        hits = await asyncio.to_thread(remove)
         for note in hits:
-            self.repository.delete_note(note.note_id)
-            removed += 1
             self._audit("FORGET", user_id, group_id, note.text)
-        if removed:
-            await self.save()
-        return removed
+        return len(hits)
 
     async def clear_user_memory(self, user_id: int, group_id: int) -> int:
-        """清空某用户在群的记忆，返回清空条数（供 /forget_me /memory_clear）。"""
-        count = self.repository.count_notes(user_id, group_id)
+        """清空该作用域的笔记、键值和历史；每个可见键计一次。"""
+        def clear():
+            with self._note_transaction(user_id, group_id):
+                count = self.repository.delete_user_notes(user_id, group_id)
+                delete_values = getattr(self.repository, "delete_scope_values", None)
+                if delete_values is not None:
+                    count += delete_values(user_id, group_id, CHECKPOINT)
+                return count
+
+        count = await asyncio.to_thread(clear)
         if count:
-            self.repository.delete_user_notes(user_id, group_id)
             self._audit("CLEAR", user_id, group_id, f"{count} 条")
-            await self.save()
         return count
 
     async def update_memory(self, user_id: int, group_id: int, key: str, value: Any) -> None:
         """通用键值写入（委托 repository.kv_set）。"""
+        if str(key) == CHECKPOINT:
+            raise ValueError("reserved memory metadata key")
+        if not self.enabled:
+            return
         self.repository.kv_set(user_id, group_id, str(key), str(value))
         await self.save()
 
@@ -287,9 +332,25 @@ class MemoryManager:
 
     @classmethod
     def _is_contradiction(cls, a: str, b: str) -> bool:
-        """仅在两个断言明确针对同一对象且倾向相反时替换旧记忆。"""
+        """仅在两个断言明确针对同一对象且倾向相反时判定矛盾（供画像侧标记过期用）。
+
+        3.1 起，笔记写入路径不再单独调用本方法——矛盾就是版本冲突的一种，
+        由 append_memory_text 的 attribute 版本链统一处理（旧值标 expired）。
+        """
         left, right = cls._preference_subject(a), cls._preference_subject(b)
         return bool(left and right and left[0] == right[0] and left[1] != right[1])
+
+    @staticmethod
+    def _same_value(a: str, b: str) -> bool:
+        """Only identical stored text is redundant."""
+        return a == b
+
+    def _note_attribute(self, note: MemoryNote) -> Optional[str]:
+        """有效属性：优先用存储列；旧库行 attribute 为 NULL 时按文本现场提取。"""
+        if note.attribute:
+            return note.attribute
+        subj = self._preference_subject(note.text)
+        return subj[0] if subj else None
 
     async def append_memory_text(
         self,
@@ -301,12 +362,18 @@ class MemoryManager:
         source_message_id: Optional[int] = None,
         confidence: str = "model",
     ) -> None:
-        """写入一条记忆（去重 + 矛盾替换 + 数量上限，存储委托 repository）。
+        """写入一条记忆（版本化写入，不删除任何数据）。
+
+        - 提取 attribute（_preference_subject 的主语）；提取不出的自由记忆
+          attribute=None，不参与版本链、照常追加。
+        - 同属性 + 不同值 → 旧 current 标记 expired，新记录作为 current 写入。
+        - 同属性 + 完全相同的值 → 跳过（防无意义版本膨胀；唯一保留的跳过）。
+        - current 与 expired 都永久保留（追加式事件日志，历史按 created_at 追溯）。
 
         安全边界（P1）：user_id 是唯一的寻址键，调用方（程序层）传入，
         模型输出中的任何 QQ 号都不会进入这里。
         """
-        if not self._enabled:
+        if not self.enabled:
             return
         if not text or not text.strip():
             return
@@ -319,73 +386,61 @@ class MemoryManager:
                         user_id, group_id, len(text), extra={"event": "memory_append_rejected"})
             return
         text = claim
-        notes = self.repository.list_notes(user_id, group_id)
-
-        # 仅替换已确认指向同一对象的矛盾记忆。
-        replaced_old = None
-        for i, existing in enumerate(notes):
-            if self._is_contradiction(existing.text, text):
-                replaced_old = existing.text
-                self.repository.delete_note(existing.note_id)
-                notes.pop(i)
-                break
-        if replaced_old is not None:
-            logger.info("memory_contradiction_replaced user=%s group=%s", user_id, group_id, extra={"event": "memory_contradiction_replaced"})
-            self._audit("REPLACE", user_id, group_id, f"旧={replaced_old} 新={text}")
-
-        # 高相似度去重（完全相同/互为子串/相似度≥0.85/字符包含率≥80% 都跳过）
-        def _norm(s: str) -> str:
-            return re.sub(r"[\s，。！？、,.!?;；:：()（）「」『』【】\[\]]+", "", s)
-
-        text_norm = _norm(text)
         subject = self._preference_subject(text)
-        for existing in notes:
-            existing_norm = _norm(existing.text)
-            if not existing_norm:
-                continue
-            if existing_norm == text_norm:
-                return
-            previous = self._preference_subject(existing.text)
-            if previous and subject and previous != subject and (
-                previous[1] != subject[1] or self._SUBJECT_QUALIFIER.search(previous[0] + " " + subject[0])
-            ):
-                continue
-            if existing_norm in text_norm or text_norm in existing_norm:
-                return
-            if SequenceMatcher(None, existing_norm, text_norm).ratio() >= 0.85:
-                return
-            if len(text_norm) <= len(existing_norm):
-                short_chars, long_chars = set(text_norm), set(existing_norm)
-            else:
-                short_chars, long_chars = set(existing_norm), set(text_norm)
-            if short_chars and sum(1 for ch in short_chars if ch in long_chars) / len(short_chars) >= 0.8:
-                return
+        attribute = subject[0] if subject else None
 
-        self.repository.insert_note(MemoryNote(
-            user_id=user_id,
-            group_id=group_id,
-            text=text,
+        note = MemoryNote(
+            user_id=user_id, group_id=group_id, text=text,
             source_user=source_user if source_user is not None else user_id,
             source_group=source_group if source_group is not None else group_id,
-            source_message_id=source_message_id,
-            created_at=time.time(),
-            confidence=confidence,
-        ))
-        # 数量上限：超过 50 条只保留最近 25 条
-        if self.repository.count_notes(user_id, group_id) > 50:
-            self.repository.trim_notes(user_id, group_id, keep=25)
+            source_message_id=source_message_id, confidence=confidence, attribute=attribute,
+        )
+        written, superseded = await asyncio.to_thread(self._append_version, note)
+        if not written:
+            return
+        if superseded is not None:
+            logger.info("memory_version_superseded user=%s group=%s attribute=%s",
+                        user_id, group_id, attribute,
+                        extra={"event": "memory_version_superseded"})
+            self._audit("SUPERSEDE", user_id, group_id, f"旧={superseded} 新={text}")
         self._audit("WRITE", user_id, group_id, text)
         _M_WRITE.inc()
         logger.info(
-            "memory_write user=%s group=%s confidence=%s", user_id, group_id, confidence,
+            "memory_write user=%s group=%s confidence=%s attribute=%s",
+            user_id, group_id, confidence, attribute,
             extra={"event": "memory_write"},
         )
-        await self.save()
+        self.cleanup(user_id, group_id)
+
+    def _append_version(self, note: MemoryNote) -> tuple[bool, Optional[str]]:
+        with self._note_transaction(note.user_id, note.group_id):
+            current = self.repository.list_current_notes(note.user_id, note.group_id)
+            if any(self._same_value(n.text, note.text) for n in current):
+                return False, None
+            superseded = None
+            for old in current:
+                if note.attribute is not None and self._note_attribute(old) == note.attribute:
+                    self.repository.expire_note(old.note_id)
+                    if superseded is None:
+                        superseded = old.text
+            note.created_at = time.time()
+            self.repository.insert_note(note)
+            return True, superseded
+
+    def cleanup(self, user_id: int, group_id: int, now=None) -> int:
+        """Lazy, opt-in cleanup after writes; one persisted UTC slot per scope."""
+        try:
+            return cleanup_notes(self.repository, user_id, group_id, self._cleanup_settings(),
+                                 time.time() if now is None else now)
+        except (ValueError, TypeError, KeyError):
+            logger.warning("memory_cleanup_invalid_settings user=%s group=%s", user_id, group_id)
+            return 0
 
     def get_memory_context(self, user_id: int, group_id: int, max_notes: int = 20, max_length: int = 500) -> str:
-        if not self._enabled:
+        """注入 LLM 的记忆上下文：只取 current（当前事实），历史版本不注入。"""
+        if not self.enabled:
             return ""
-        notes = self.repository.list_notes(user_id, group_id, limit=max_notes)
+        notes = self.repository.list_current_notes(user_id, group_id, limit=max_notes)
         _M_READ.inc()
         logger.debug(
             "memory_read user=%s group=%s notes=%d", user_id, group_id, len(notes),
@@ -396,11 +451,60 @@ class MemoryManager:
         if texts:
             lines.append("关于该用户的记录: " + "; ".join(texts))
         for key, value in self.repository.kv_list(user_id, group_id):
-            lines.append(f"{key}: {value}")
+            if key != CHECKPOINT:
+                lines.append(f"{key}: {value}")
         full_text = "；".join(lines)
         if len(full_text) > max_length:
             full_text = full_text[:max_length] + "...（已截断）"
         return full_text
+
+    def recall_for_message(self, user_id: int, group_id: int, query: str,
+                           max_notes: int = 20, max_length: int = 500) -> str:
+        """只对当前版本排序。相关事实优先，分数相同取较新的，旧 KV 也参与匹配。"""
+        if not self.enabled or max_length <= 0 or max_notes <= 0:
+            return ""
+        tokens = terms(query)
+        notes = self.repository.list_current_notes(user_id, group_id, limit=120)
+        candidates = [note.text for note in reversed(notes)]
+        for key, value in self.repository.kv_list(user_id, group_id):
+            if key != CHECKPOINT:
+                candidates.append(f"{key}: {value}")
+        _M_READ.inc()
+        unique = dict.fromkeys(s.strip() for s in candidates if s.strip())
+        # 同一条事实不因重复写入挤掉其他事实。过长条目不截成意思相反的半句。
+        # 口语提问与事实可能没有共同词（“喝点什么”与“茉莉茶”）。
+        topics = (
+            (("喝什么", "喝点", "饮料", "点单"), ("咖啡", "奶茶", "果汁", "牛奶", "可乐", "茶", "糖")),
+            (("吃什么", "吃点", "点菜", "晚饭", "午饭"), ("吃", "忌口", "过敏", "辣", "素食")),
+            (("玩什么", "玩点", "游戏"), ("在玩", "玩过", "退游", "游戏")),
+            (("怎么称呼", "叫什么"), ("昵称", "称呼", "叫我", "名字")),
+            (("听什么", "听歌", "音乐"), ("歌手", "听", "乐队", "音乐")),
+        )
+        hints = [word for asks, words in topics if any(q in query for q in asks) for word in words]
+
+        def relevance(text):
+            overlap = len(tokens & terms(text))
+            topic = any(word in text for word in hints)
+            constraint = topic and any(word in text for word in ("过敏", "忌口", "不喝", "不吃"))
+            return (constraint, overlap * 2 + int(topic))
+
+        ranked = sorted(((relevance(text), text) for text in unique),
+                        key=lambda pair: pair[0], reverse=True)
+        lines = []
+        remaining = max_length
+        for score, text in ranked:
+            # 未明确要求回顾全部时，最多补两条近况，不把整份个人档案塞给模型。
+            if (len(lines) >= 2 and not score[1]
+                    and not any(q in query for q in ("记得我", "记住了", "了解我", "关于我"))):
+                break
+            cost = len(text) + bool(lines)
+            if cost > remaining:
+                continue
+            lines.append(text)
+            remaining -= cost
+            if len(lines) >= max_notes or remaining == 0:
+                break
+        return "；".join(lines)
 
     # ---------- 持久化 ----------
     async def save(self) -> None:

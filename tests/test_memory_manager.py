@@ -30,21 +30,21 @@ class TestMemoryManagerDedup(unittest.TestCase):
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游"))
         self.assertEqual(len(self.notes()), 1)
 
-    def test_substring_duplicate_skipped(self):
+    def test_substring_duplicate_preserved(self):
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游"))
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游 好家伙 退游了还提这个 是怀念了吗"))
-        self.assertEqual(len(self.notes()), 1)
+        self.assertEqual(len(self.notes()), 2)
 
-    def test_typo_variant_skipped(self):
-        # 错别字版本（三角州 vs 三角洲）也应被识别为重复
+    def test_typo_variant_preserved(self):
+        # 错别字版本（三角州 vs 三角洲）不再通过相似度合并
         run(self.mm.append_memory_text(1, 10, "喜欢打三角州 已退游"))
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游 好家伙 退游了还提这个 是怀念了吗"))
-        self.assertEqual(len(self.notes()), 1)
+        self.assertEqual(len(self.notes()), 2)
 
-    def test_similar_prefix_skipped(self):
+    def test_similar_prefix_preserved(self):
         run(self.mm.append_memory_text(1, 10, "喜欢穿白丝"))
         run(self.mm.append_memory_text(1, 10, "喜欢穿白丝袜"))
-        self.assertEqual(len(self.notes()), 1)
+        self.assertEqual(len(self.notes()), 2)
 
     def test_different_notes_kept(self):
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲"))
@@ -89,8 +89,8 @@ class TestMemoryManagerDedup(unittest.TestCase):
         mm2 = MemoryManager(legacy_json, ttl_days=0, model_memory_ttl_days=30)
         try:
             notes = mm2.get_user_memory(1, 10).get("notes", [])
-            self.assertEqual(len(notes), 1)
-            self.assertEqual(notes[0].get("text"), "喜欢打三角洲")
+            self.assertEqual(len(notes), 2)
+            self.assertEqual({n["text"] for n in notes}, {"喜欢打三角洲", "怕黑"})
         finally:
             mm2.close()
 

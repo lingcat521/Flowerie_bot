@@ -195,6 +195,26 @@ def test_build_plan_masks_secrets(legacy_root):
     assert napcat_ref.kind == "onebot_token"
 
 
+def test_build_plan_reads_remaining_tables_when_old_persona_schema_lacks_builtin(tmp_path):
+    """A legacy optional table mismatch must not discard later plugin ownership data."""
+    root = tmp_path / "legacy-schema"
+    (root / "data").mkdir(parents=True)
+    (root / ".env").write_text("BOT_QQ=123456789\n", encoding="utf-8")
+    conn = sqlite3.connect(root / "data" / "settings.db")
+    conn.executescript(
+        "CREATE TABLE personas (id TEXT PRIMARY KEY, name TEXT NOT NULL);"
+        "CREATE TABLE plugin_kv (plugin_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL);"
+        "INSERT INTO personas VALUES ('old-persona', '旧人格');"
+        "INSERT INTO plugin_kv VALUES ('old-plugin', 'k', 'secret-value');"
+    )
+    conn.commit()
+    conn.close()
+
+    plan = build_migration_plan(root)
+    bindings = {item.kind: item.count for item in plan.account_bindings}
+    assert bindings["personas"] == 1
+    assert bindings["plugin_kv"] == 1
+
 def test_build_plan_binding_descriptors(legacy_root):
     plan = build_migration_plan(legacy_root)
     kinds = {d.kind for d in plan.account_bindings}
@@ -510,6 +530,10 @@ _NOT_GLOBAL_SETTINGS_FIELDS = frozenset(
         "SEARCH_SEARXNG_INSTANCES", "MCP_ALLOWED_HOSTS", "IMAGE_ALLOWED_HOSTS",
         # 非Settings 字段的 env_managed 键（反向断言用）
         "FLOWERIE_DATA_DIR",
+        # 3.1 业务域键（B4）：非 2.x Settings 字段，键名沿用 B2 的 business enabled
+        "business.enabled", "business.inbox_retention_days", "business.auto_reply_policy",
+        "memory.cleanup_enabled", "memory.cleanup_max_notes", "memory.cleanup_keep",
+        "memory.cleanup_period", "memory.cleanup_time",
     }
 )
 
@@ -809,3 +833,11 @@ def test_long_list_custom_value_migrates_as_valid_json(legacy_root, three_stores
     assert result.status == "ok"
     assert not result.errors
     assert config_store.get("global", "", "POKE_REPLIES") == custom
+
+
+def test_invalid_numeric_lookalike_does_not_abort_migration(tmp_path):
+    (tmp_path / ".env").write_text("BOT_QQ=²\nBOT_NICKNAME=Flowerie\n", encoding="utf-8")
+    plan = build_migration_plan(tmp_path)
+    assert plan.bot_qq is None
+    assert plan.raw_values["BOT_NICKNAME"] == "Flowerie"
+    assert any("BOT_QQ" in warning for warning in plan.warnings)

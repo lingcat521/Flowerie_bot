@@ -475,3 +475,38 @@ def test_rate_limiter_429_missing_reset_falls_back():
 
 def test_rate_limiter_unknown_endpoint_not_paused():
     assert not XRateLimiter().is_paused(ACC1, "tweets")
+
+
+async def test_overlapping_pages_emit_each_mention_once():
+    mentions = XMentions(httpx.AsyncClient(), InMemoryMentionsStore())
+    batch = [{"id": "2"}, {"id": "1"}, {"id": "2"}]
+    assert await mentions.ingest("acc", batch) == batch[:2]
+
+
+@pytest.mark.parametrize("header", ["inf", "1e200"])
+async def test_unusable_rate_reset_preserves_429_result(header):
+    clock = FakeClock()
+    limiter = XRateLimiter(clock=clock)
+    transport = CountingTransport({"POST /2/tweets": [
+        httpx.Response(429, headers={"x-rate-limit-reset": header})]})
+    posts = XPosts(transport.client(), InMemoryPostsStore(), rate_limiter=limiter)
+    record = await posts.publish(await posts.draft(ACC1, "hello"))
+    assert record.status == "failed" and "429" in record.error
+    assert limiter.snapshot()[f"{ACC1}|tweets"]["paused_until"] == clock.now + 60
+
+
+def test_split_rate_headers_match_pause_snapshot():
+    clock = FakeClock()
+    limiter = XRateLimiter(clock=clock)
+    limiter.update(ACC1, "tweets", {"x-rate-limit-reset": str(clock.now + 300)})
+    limiter.update(ACC1, "tweets", {"x-rate-limit-remaining": "0"})
+    assert limiter.is_paused(ACC1, "tweets")
+    view = limiter.snapshot()[f"{ACC1}|tweets"]
+    assert view["paused"] and view["paused_until"] == clock.now + 300
+
+
+def test_overlapping_429_returns_effective_end():
+    clock = FakeClock()
+    limiter = XRateLimiter(clock=clock)
+    limiter.pause(ACC1, "tweets", clock.now + 300)
+    assert limiter.pause_on_429(ACC1, "tweets", {}) == clock.now + 300

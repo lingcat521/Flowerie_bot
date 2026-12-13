@@ -1,13 +1,80 @@
-"""webui_render 外观页：主题 / 背景颜色 / 背景图片 / 透明度。"""
+"""webui_render 外观页：主题 / 背景颜色 / 背景图片 / 透明度 / 语言与地区。"""
 
+from datetime import datetime
+from datetime import timezone as _tz
+from typing import Any, Mapping, Optional
+
+from src.services.i18n import DEFAULT_LOCALE, I18nContext, build_context, current
 from src.services.webui_render.background import render_crop_controls
+from src.services.webui_render.i18n_runtime import (
+    AUTO_VALUE,
+    LANGUAGE_OPTIONS,
+    effective_locale_label,
+    effective_timezone_name,
+    timezone_options,
+)
 from src.services.webui_render.theme import THEME_ORDER, THEMES
 from src.services.webui_render.util import _esc
 
 
+def _select_options(value: str, auto_label: str, options: Any) -> str:
+    """下拉选项：auto 首项 + (machine值, 显示名) 序表；当前值标 selected。"""
+    out = [f'<option value="{AUTO_VALUE}"{" selected" if value == AUTO_VALUE else ""}>{_esc(auto_label)}</option>']
+    for tag, label in options:
+        selected = " selected" if tag == value else ""
+        out.append(f'<option value="{tag}"{selected}>{_esc(label)}</option>')
+    return "".join(out)
+
+
+def render_language_drawer(state: Optional[Mapping[str, Any]] = None) -> str:
+    """「语言与地区」抽屉：原生 details/summary，**独立 POST 表单**（§5.1）。
+
+    - 复用既有组件（``.group`` / ``.row`` / ``.row-control`` / ``.hint`` / 原生
+      select + ``.btn``），**不新增 CSS**；
+    - 位置：外观页正文、主题表单之前（由 ``render_appearance`` 拼接）；
+    - 文案经当前请求 i18n 上下文 ``ctx.tr("ui.appearance.language.*")``，
+      未绑定时按宿主默认语言渲染（离线/单元测试场景的渲染兜底，非进程语言）；
+    - 提交到独立路由 ``/panel/appearance/language``，不触发外观保存，也不读写
+      bg_*/panel_* 键。
+    """
+    ctx: I18nContext = current() or build_context(locale=DEFAULT_LOCALE)
+    state = state or {}
+    lang = str(state.get("lang") or AUTO_VALUE)
+    tz = str(state.get("timezone") or AUTO_VALUE)
+    open_attr = " open" if state.get("open") else ""
+    time_now = ctx.format_datetime(datetime.now(_tz.utc))
+    return (
+        f'<details class="group language-region"{open_attr}>'
+        f'<summary>{_esc(ctx.tr("ui.appearance.language.section"))}</summary>'
+        '<form method="post" action="/panel/appearance/language">'
+        '<div class="row"><label class="row-info" for="ui-lang"><span class="row-title">'
+        f'{_esc(ctx.tr("ui.appearance.language.label"))}</span><span class="row-key">ui_lang</span></label>'
+        '<div class="row-control">'
+        f'<select name="ui_lang" id="ui-lang" aria-describedby="ui-lang-hint">'
+        f'{_select_options(lang, ctx.tr("ui.appearance.language.auto"), LANGUAGE_OPTIONS)}</select>'
+        f'<span class="hint" id="ui-lang-hint">{_esc(ctx.tr("ui.appearance.language.current_locale", locale=effective_locale_label(ctx)))}'
+        f'<br>{_esc(ctx.tr("ui.appearance.language.auto_hint"))}</span>'
+        '</div></div>'
+        '<div class="row"><label class="row-info" for="ui-timezone"><span class="row-title">'
+        f'{_esc(ctx.tr("ui.appearance.language.timezone"))}</span><span class="row-key">ui_timezone</span></label>'
+        '<div class="row-control">'
+        f'<select name="ui_timezone" id="ui-timezone" aria-describedby="ui-timezone-hint">'
+        f'{_select_options(tz, ctx.tr("ui.appearance.language.auto"), tuple((tz, tz) for tz in timezone_options()))}</select>'
+        f'<span class="hint" id="ui-timezone-hint">{_esc(ctx.tr("ui.appearance.language.current_timezone", timezone=effective_timezone_name(ctx)))}'
+        f'<br>{_esc(ctx.tr("ui.appearance.language.current_time", time=time_now))}</span>'
+        '</div></div>'
+        f'<p class="hint">{_esc(ctx.tr("ui.appearance.language.hint"))}</p>'
+        '<div class="actions-row">'
+        f'<button type="submit" class="btn">{_esc(ctx.tr("ui.appearance.language.apply"))}</button></div>'
+        '</form>'
+        '</details>'
+    )
+
+
 def render_appearance(theme: str, bg_color: str, opacity: int,
                       has_bg_image: bool, image_url: str = "", panel_opacity: int = 90,
-                      panel_style: str = "clear", *, crops=None, image_ratio=None, draft=False, color_input="") -> str:
+                      panel_style: str = "clear", *, crops=None, image_ratio=None, draft=False,
+                      color_input="", language: Optional[Mapping[str, Any]] = None) -> str:
     cards = []
     for name in THEME_ORDER:
         t = THEMES.get(name)
@@ -35,8 +102,10 @@ def render_appearance(theme: str, bg_color: str, opacity: int,
         preview = f'<img class="bg-preview" src="{_esc(image_url)}" alt="当前背景图">'
     opacity = max(0, min(100, int(opacity)))
     crop_controls = render_crop_controls(crops, image_ratio, image_url, bg_color, opacity, draft=draft) if crops else ""
+    # 语言与地区抽屉：位于主题表单之前（§5.1），独立表单，不嵌入外观保存
     return (
-        '<form method="post" action="/panel/appearance" enctype="multipart/form-data">'
+        render_language_drawer(language)
+        + '<form method="post" action="/panel/appearance" enctype="multipart/form-data">'
         '<fieldset class="group"><legend>主题</legend>'
         f'<div class="theme-grid">{"".join(cards)}</div>'
         '<p class="hint">主题与背景在保存外观设置后生效。</p>'

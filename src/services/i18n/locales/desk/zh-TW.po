@@ -1,0 +1,280 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "title"
+msgstr "業務工作台"
+
+msgid "eyebrow"
+msgstr "Business Desk"
+
+msgid "switch"
+msgstr "切換帳號"
+
+msgid "default"
+msgstr "預設 QQ"
+
+msgid "agenda"
+msgstr "群組議題"
+
+msgid "cases"
+msgstr "事件複核"
+
+msgid "memory"
+msgstr "記憶管理"
+
+msgid "activity"
+msgstr "行為診斷"
+
+msgid "drafts"
+msgstr "空間草稿"
+
+msgid "readonly"
+msgstr "此入口僅供查看群組議題。"
+
+msgid "empty"
+msgstr "目前沒有符合條件的記錄。"
+
+msgid "group_only"
+msgstr "僅顯示群組公開議題或複核記錄。變更只儲存於本機，不發送訊息。"
+
+msgid "all"
+msgstr "顯示全部"
+
+msgid "active_only"
+msgstr "只看未結束"
+
+msgid "open"
+msgstr "未完成待辦"
+
+msgid "unknown"
+msgstr "送達待核對"
+
+msgid "missed"
+msgstr "錯過的提醒"
+
+msgid "failed"
+msgstr "未送達"
+
+msgid "pending"
+msgstr "待處理"
+
+msgid "active"
+msgstr "生效中"
+
+msgid "answered"
+msgstr "已答覆"
+
+msgid "cancelled"
+msgstr "已取消"
+
+msgid "review"
+msgstr "複核"
+
+msgid "closed"
+msgstr "已結案"
+
+msgid "case"
+msgstr "事件"
+
+msgid "decision"
+msgstr "決議"
+
+msgid "question"
+msgstr "問題"
+
+msgid "signal"
+msgstr "自動偵測，需人工核實"
+
+msgid "report"
+msgstr "成員檢舉"
+
+msgid "history"
+msgstr "最近變更"
+
+msgid "answer"
+msgstr "登記答覆"
+
+msgid "revise"
+msgstr "修訂決議"
+
+msgid "withdraw"
+msgstr "撤銷決議"
+
+msgid "close"
+msgstr "填寫原因並結案"
+
+msgid "confirm"
+msgstr "確認操作"
+
+msgid "versions"
+msgstr "普通記憶版本"
+
+msgid "privacy"
+msgstr "僅統計此帳號寫入的新版普通記憶，按來源獨立計數。隱藏內文、受保護欄位及綁定關係。"
+
+msgid "group"
+msgstr "群組"
+
+msgid "private"
+msgstr "私訊"
+
+msgid "current"
+msgstr "目前"
+
+msgid "expired"
+msgstr "過時"
+
+msgid "latest"
+msgstr "最近寫入"
+
+msgid "global"
+msgstr "全域記憶設定 · 影響所有帳號"
+
+msgid "MEMORY_ENABLED"
+msgstr "長期記憶讀寫"
+
+msgid "AI_MEMORY_ENABLED"
+msgstr "模型按需開啟標籤"
+
+msgid "PRIVATE_CHAT_MEMORY_ENABLED"
+msgstr "私訊記憶讀寫與召回"
+
+msgid "on"
+msgstr "開啟"
+
+msgid "off"
+msgstr "關閉"
+
+msgid "save"
+msgstr "儲存全域設定"
+
+msgid "saved"
+msgstr "已儲存"
+
+msgid "sync"
+msgstr "已儲存至資料庫，設定檔仍需同步。"
+
+msgid "invalid_form"
+msgstr "表單無效，請重新開啟頁面。"
+
+msgid "conflict"
+msgstr "記錄、權限或設定已變更，或輸入無效。請重新整理後核對。"
+
+msgid "offline"
+msgstr "業務服務未接入。"
+
+msgid "log_hint"
+msgstr "從最近 500 筆判定中篩選本帳號，僅顯示類別與結果。重啟後清空。"
+
+msgid "task"
+msgstr "個人事項"
+
+msgid "document"
+msgstr "資料"
+
+msgid "send"
+msgstr "傳送"
+
+msgid "handled"
+msgstr "已處理"
+
+msgid "denied"
+msgstr "策略攔截"
+
+msgid "invalid"
+msgstr "參數或狀態無效"
+
+msgid "error"
+msgstr "異常"
+
+msgid "accepted"
+msgstr "平台接受"
+
+msgid "draft"
+msgstr "待審核"
+
+msgid "published"
+msgstr "已發佈"
+
+msgid "review_on"
+msgstr "請核對完整內容與圖片編號。確認發佈將對外傳送。"
+
+msgid "review_off"
+msgstr "目前無法審核，請檢查預設 QQ 和 FLOWERIE_QZONE_REVIEW。"
+
+msgid "images"
+msgstr "圖片編號"
+
+msgid "publish"
+msgstr "發佈到 QQ 空間"
+
+msgid "cancel"
+msgstr "取消草稿"
+
+msgid "uncertain"
+msgstr "未確認發佈成功，請至平台核對。"
+
+msgid "prev"
+msgstr "上一頁"
+
+msgid "next"
+msgstr "下一頁"
+
+msgid "quote"
+msgstr "引用訊息"
+
+msgid "topic"
+msgstr "關聯話題"
+
+msgid "new"
+msgstr "新話題"
+
+msgid "ambiguous"
+msgstr "指涉不明"
+
+msgid "follow_up"
+msgstr "接續話題"
+
+msgid "candidate"
+msgstr "候選回覆"
+
+msgid "listen"
+msgstr "只聽不回"
+
+msgid "reply"
+msgstr "自動回覆"
+
+msgid "bot_cooldown"
+msgstr "機器人冷卻"
+
+msgid "user_cooldown"
+msgstr "使用者冷卻"
+
+msgid "budget"
+msgstr "額度或速率限制"
+
+msgid "sent"
+msgstr "已傳送"
+
+msgid "unsent"
+msgstr "未送出或未確認"
+
+msgid "allowed"
+msgstr "允許呼叫模型"
+
+msgid "business_disabled"
+msgstr "業務已關閉"
+
+msgid "policy_off"
+msgstr "自動回覆已關閉"
+
+msgid "not_allowed_session"
+msgstr "會話未獲允許"
+
+msgid "no_send_capability"
+msgstr "帳號無法傳送"
+
+msgid "config_error"
+msgstr "設定讀取失敗"

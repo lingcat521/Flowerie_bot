@@ -78,12 +78,8 @@ async def test_cool_down():
 # ---------- args（shlex 拆分） ----------
 @pytest.mark.asyncio
 async def test_args_with_quotes():
-    e = BotEvent({"kind": "message", "scope": "group", "text": "x"}, bot)
-    e._bot = bot
-    bot._last_args = 'a "b c" d'
+    e = BotEvent({"kind": "message", "matched": {"name": "cmd", "args": 'a "b c" d'}}, bot)
     assert e.args == ["a", "b c", "d"]
-    bot._last_args = ""
-    assert e.args == []
 
 
 # ---------- schedule 装饰器注册 ----------
@@ -177,3 +173,78 @@ async def test_group_context_semantic_forward():
     bot.pin(5)
     bot.unpin(5)
     assert api.calls[-4][0] == "tap" and api.calls[-3][0] == "react"
+
+
+@pytest.mark.parametrize(("action", "answer", "expected"), [
+    ("confirm", "确定", True), ("select", "2", "second"), ("select", "香蕉", "second"),
+    ("select", "²", None),
+])
+async def test_dialog_uses_reply_text(action, answer, expected):
+    local = FlowerieBot()
+    local.attach(FakeApi(), module={})
+    event = BotEvent({"kind": "message", "scope": "group", "group_id": 2,
+                      "user_id": 1, "message_id": 7}, local)
+    call = local.confirm(event, "确认？") if action == "confirm" else local.select(
+        event, "请选择", ["苹果", {"label": "香蕉", "answer": "second"}])
+    task = asyncio.create_task(call)
+    await asyncio.sleep(0)
+    await local.route({"kind": "message", "scope": "group", "group_id": 2, "user_id": 1, "text": answer})
+    assert await asyncio.wait_for(task, 1) == expected
+
+
+async def test_matcher_args_belong_to_routed_event():
+    local = FlowerieBot()
+    local.attach(FakeApi(), module={})
+    captured = []
+
+    async def capture(event):
+        captured.append(event)
+
+    local._handlers = [({"name": name}, capture) for name in ("first", "second")]
+    for name, args in [("first", '"one two"'), ("second", "three")]:
+        await local.route({"kind": "message", "matched": [{"name": name, "args": args}]})
+    assert [(ev.matcher_name, ev.args) for ev in captured] == [
+        ("first", ["one two"]), ("second", ["three"])]
+
+
+def test_plugin_merge_serializes_all_message_parts():
+    from flowerie_sdk.bot import to_onebot
+
+    extra = BotMessage().reply(25).video("v").voice("a").file("f", "报告").markdown("m")
+    combined = BotMessage("附件").merge(extra)
+    assert to_onebot(combined) == [
+        {"type": "reply", "data": {"id": 25}}, {"type": "text", "data": {"text": "附件"}},
+        *to_onebot(extra)[1:],
+    ]
+
+
+def test_rich_message_is_truthy_before_send():
+    assert BotMessage().markdown("内容")
+
+
+def test_sdk_long_kv_key_never_overwrites_prefix():
+    from unittest.mock import Mock
+    bot = FlowerieBot()
+    bot._api = Mock()
+    bot._api.kv_set.return_value = {"ok": True}
+    key = "k" * 129
+    bot.kv_set(key, "new")
+    bot._api.kv_set.assert_called_once_with(key, "new")
+
+
+def test_sdk_format_time_default_and_explicit_epoch(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setattr("time.time", lambda: 123456.0)
+    bot = FlowerieBot()
+    bot._api = Mock()
+    bot._api.format_time.return_value = {"ok": True, "text": "ok"}
+    bot.format_time()
+    bot.format_time(0)
+    assert [call.args[0] for call in bot._api.format_time.call_args_list] == [123456.0, 0]
+
+
+def test_sdk_format_runner_defers_default_to_host():
+    from src.plugins.runner.python_runner import PluginApi
+    api = PluginApi(lambda action, payload: payload, "demo")
+    assert api.format_time()["timestamp"] is None
+    assert api.format_time(0)["timestamp"] == 0

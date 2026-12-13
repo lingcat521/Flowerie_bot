@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -379,3 +380,99 @@ def test_hook_comm_call_goes_through_reverse_op(peer):
     assert echoed["echo"] == COMM["hook_call"]["args"][2], echoed
     assert echoed["hop_count"] == 1, "引擎转发时 hop+1（这里由测试侧 Core 实现）"
     assert "plugin.call" in peer.engine_ops, "%s 没有走反向 op 通道" % peer.lang
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+def test_legacy_json_config_edit_keeps_bom_data(peer):
+    peer.initialize()
+    path = Path(peer.data_dir) / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"old": "旧值"}), encoding="utf-8-sig")
+    assert peer.call("config.set", {"values": {"new": 1}})["result"]["ok"]
+    assert json.loads(path.read_text(encoding="utf-8-sig")) == {"old": "旧值", "new": 1}
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+@pytest.mark.parametrize("value,encoding", [
+    ("旧数据", "utf-8-sig"), ("花🌸", "utf-8"), ("a\fb\bc", "utf-8"),
+])
+def test_legacy_json_storage(peer, value, encoding):
+    peer.initialize()
+    path = Path(peer.data_dir) / "storage" / "old.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding=encoding)
+    assert peer.call("storage.get", {"key": "old"})["result"]["value"] == value
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+def test_legacy_json_null_overlay_keeps_operator_config(peer):
+    peer.initialize()
+    path = Path(peer.data_dir) / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("null", encoding="utf-8")
+    assert peer.call("config.get")["result"]["values"] == VECTORS["engine_values"]
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+def test_legacy_json_only_requested_keys(peer):
+    peer.initialize()
+    assert peer.call("config.set", {"values": {"keep": 1, "other": 2}})["result"]["ok"]
+    assert peer.call("config.get", {"keys": ["keep", "missing"]})["result"]["values"] == {"keep": 1}
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+def test_legacy_json_refuse_to_overwrite_damaged_config(peer):
+    peer.initialize()
+    path = Path(peer.data_dir) / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = b'{"old": "keep", "partial":'
+    path.write_bytes(original)
+    assert peer.call("config.get")["result"]["values"] == VECTORS["engine_values"]
+    assert not peer.call("config.set", {"values": {"new": 1}})["result"]["ok"]
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("peer", sorted(LANGUAGES), indirect=True)
+def test_legacy_json_damaged_storage_is_not_a_missing_key(peer):
+    peer.initialize()
+    path = Path(peer.data_dir) / "storage" / "broken.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"unfinished":', encoding="utf-8")
+    result = peer.call("storage.get", {"key": "broken"})["result"]
+    assert result["ok"] is False and result["error"]
+    missing = peer.call("storage.get", {"key": "missing"})["result"]
+    assert missing["ok"] is True and missing["value"] is None
+
+
+def test_typescript_compile_with_global_node_types(tmp_path):
+    """Node can resolve NODE_PATH packages that tsc cannot see from the build dir."""
+    if not shutil.which("node") or not shutil.which("tsc"):
+        pytest.skip("需要 node 和 tsc")
+    packages = tmp_path / "global"
+    node_types = packages / "@types" / "node"
+    node_types.mkdir(parents=True)
+    (node_types / "package.json").write_text('{"name":"@types/node"}', encoding="utf-8")
+    env = dict(os.environ, NODE_PATH=str(packages), FLOWERIE_FORCE_TSC="1",
+               FLOWERIE_TS_BUILD_DIR=str(tmp_path / "build"))
+    msg = {"id": 1, "method": "initialize", "params": {"context": {"data_dir": str(tmp_path)}}}
+    proc = subprocess.run(["/bin/sh", TS_RUNNER], env=env, cwd=tmp_path,
+                          input=json.dumps(msg) + "\n", capture_output=True, text=True, timeout=90)
+    assert proc.returncode == 0, proc.stderr
+    assert any(json.loads(line).get("id") == 1 for line in proc.stdout.splitlines())
+
+
+@pytest.mark.parametrize("source", [
+    "examples/multilang-sdk/typescript",
+    "tests/app_fixtures/group_journal/components/layout_ts",
+])
+def test_typescript_component_offline_build(tmp_path, source):
+    if not shutil.which("node") or not shutil.which("tsc"):
+        pytest.skip("需要 node 和 tsc")
+    component = tmp_path / source
+    shutil.copytree(Path(ROOT) / source, component, ignore=shutil.ignore_patterns(".build"))
+    shutil.copytree(Path(ROOT) / "sdk/typescript", tmp_path / "sdk/typescript")
+    env = dict(os.environ, FLOWERIE_FORCE_TSC="1", FLOWERIE_SDK_TS=str(tmp_path / "sdk/typescript"))
+    proc = subprocess.run(["/bin/sh", "build.sh"], cwd=component, env=env,
+                          capture_output=True, text=True, timeout=90)
+    assert proc.returncode == 0, proc.stderr
+    assert (component / ".build/js/index_cjs.js").is_file()

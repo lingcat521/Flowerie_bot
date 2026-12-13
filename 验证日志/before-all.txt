@@ -1,0 +1,307 @@
+FFFFFFFF......FF....................FFF                                  [100%]
+=================================== FAILURES ===================================
+____ test_session_components_cannot_alias_another_key[account_id-a|private] ____
+
+field = 'account_id', value = 'a|private'
+
+    @pytest.mark.parametrize('field,value', [('account_id','a|private'),('external_id','id|topic'),('external_id',1)])
+    def test_session_components_cannot_alias_another_key(field, value):
+        args = dict(account_id='a', conversation_type='private', external_id='id')
+        args[field] = value
+>       with pytest.raises(ValueError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_bugfix_account_boundaries.py:17: Failed
+____ test_session_components_cannot_alias_another_key[external_id-id|topic] ____
+
+field = 'external_id', value = 'id|topic'
+
+    @pytest.mark.parametrize('field,value', [('account_id','a|private'),('external_id','id|topic'),('external_id',1)])
+    def test_session_components_cannot_alias_another_key(field, value):
+        args = dict(account_id='a', conversation_type='private', external_id='id')
+        args[field] = value
+>       with pytest.raises(ValueError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_bugfix_account_boundaries.py:17: Failed
+_______ test_session_components_cannot_alias_another_key[external_id-1] ________
+
+field = 'external_id', value = 1
+
+    @pytest.mark.parametrize('field,value', [('account_id','a|private'),('external_id','id|topic'),('external_id',1)])
+    def test_session_components_cannot_alias_another_key(field, value):
+        args = dict(account_id='a', conversation_type='private', external_id='id')
+        args[field] = value
+>       with pytest.raises(ValueError):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE ValueError
+
+tests/test_bugfix_account_boundaries.py:17: Failed
+________ test_sender_rejects_wrong_account_and_wrong_conversation_type _________
+
+    @pytest.mark.asyncio
+    async def test_sender_rejects_wrong_account_and_wrong_conversation_type():
+        calls = []
+        async def dispatch(*args):
+            calls.append(args)
+            return {'ok': True, 'data': {'message_id':'1'}}
+        sender = AccountScopeSender('a', 'onebot11', SimpleNamespace(dispatch_action=dispatch))
+        for key in [SessionKey('b','private','id'), SessionKey('a','group','id')]:
+            result = await sender.send_private_receipt(key, 'hello')
+>           assert result.state == 'failed'
+E           AssertionError: assert 'accepted' == 'failed'
+E             
+E             - failed
+E             + accepted
+
+tests/test_bugfix_account_boundaries.py:30: AssertionError
+_________________ test_outbox_rejects_runtime_account_mismatch _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-31/test_outbox_rejects_runtime_ac0')
+
+    @pytest.mark.asyncio
+    async def test_outbox_rejects_runtime_account_mismatch(tmp_path):
+        repo = BusinessRepository(str(tmp_path/'biz.db'))
+        try:
+>           with pytest.raises(ValueError):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE ValueError
+
+tests/test_bugfix_account_boundaries.py:38: Failed
+________ test_duplicate_operation_cannot_return_foreign_account_record _________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-31/test_duplicate_operation_canno0')
+
+    @pytest.mark.asyncio
+    async def test_duplicate_operation_cannot_return_foreign_account_record(tmp_path):
+        repo = BusinessRepository(str(tmp_path/'biz.db'))
+        try:
+            repo.claim_operation(BusinessOperationRecord(operation_key='same',account_id='b',
+                session_key=SessionKey('b','private','id').composite(),status='unknown'))
+>           with pytest.raises(ValueError):
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE ValueError
+
+tests/test_bugfix_account_boundaries.py:52: Failed
+___________ test_delayed_receipt_cannot_overwrite_manual_resolution ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-31/test_delayed_receipt_cannot_ov0')
+
+    @pytest.mark.asyncio
+    async def test_delayed_receipt_cannot_overwrite_manual_resolution(tmp_path):
+        repo = BusinessRepository(str(tmp_path/'biz.db'))
+        started, finish = asyncio.Event(), asyncio.Event()
+        async def send(*args):
+            started.set()
+            await finish.wait()
+            return AccountSendReceipt(ok=False,error='late failure')
+        outbox = BusinessOutbox(repo)
+        runtime = SimpleNamespace(account_id='a',sender=SimpleNamespace(send_private_receipt=send))
+        try:
+            task = asyncio.create_task(outbox.send(runtime,SessionKey('a','private','id'), 'hello',operation_key='race'))
+            await started.wait()
+            assert outbox.confirm_delivered('race','remote-proof')
+            finish.set()
+            await task
+            record = outbox.get('race')
+>           assert record.status == 'accepted'
+E           AssertionError: assert 'failed' == 'accepted'
+E             
+E             - accepted
+E             + failed
+
+tests/test_bugfix_account_boundaries.py:76: AssertionError
+_________ test_cached_sender_rechecks_disabled_account_before_dispatch _________
+
+    @pytest.mark.asyncio
+    async def test_cached_sender_rechecks_disabled_account_before_dispatch():
+        calls=[]
+        account=SimpleNamespace(status='active')
+        async def dispatch(*args):
+            calls.append(args)
+            return {'ok':True,'data':{'message_id':'1'}}
+>       sender=AccountScopeSender('a','onebot11',SimpleNamespace(dispatch_action=dispatch),account_lookup=lambda _:account)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: AccountScopeSender.__init__() got an unexpected keyword argument 'account_lookup'
+
+tests/test_bugfix_account_boundaries.py:89: TypeError
+___________________ test_retention_rolls_back_partial_delete ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-31/test_retention_rolls_back_part0')
+
+    def test_retention_rolls_back_partial_delete(tmp_path):
+        import sqlite3
+    
+        from src.repositories.base import MemoryNote
+    
+        manager = MemoryManager(str(tmp_path/'rollback.db'), cleanup_settings=lambda:dict(enabled=True,max_notes=4,keep=1,period='daily'))
+        try:
+            for i in range(4):
+                manager.repository.insert_note(MemoryNote(user_id=1,group_id=10,text=str(i),status='expired'))
+            manager.repository.commit()
+            manager.repository._conn.executescript('''CREATE TRIGGER fail_delete BEFORE DELETE ON memory
+                WHEN OLD.text='1' BEGIN SELECT RAISE(ABORT,'injected failure'); END;''')
+            with pytest.raises(sqlite3.IntegrityError):
+                manager.cleanup(1,10,stamp('2026-12-06T04:00'))
+>           assert manager.repository.count_notes(1,10)==4
+E           assert 3 == 4
+E            +  where 3 = count_notes(1, 10)
+E            +    where count_notes = <src.repositories.sqlite_repository.SQLiteMemoryRepository object at 0x7f3731fd0140>.count_notes
+E            +      where <src.repositories.sqlite_repository.SQLiteMemoryRepository object at 0x7f3731fd0140> = <src.services.memory_manager.MemoryManager object at 0x7f3731fd0230>.repository
+
+tests/test_memory_versioning_cleanup.py:119: AssertionError
+________________ test_two_connections_clean_same_slot_only_once ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-31/test_two_connections_clean_sam0')
+
+    def test_two_connections_clean_same_slot_only_once(tmp_path):
+        from concurrent.futures import ThreadPoolExecutor
+    
+        from src.repositories.base import MemoryNote
+    
+        path = str(tmp_path/'parallel.db')
+        options = dict(enabled=True,max_notes=4,keep=2,period='daily')
+        managers = [MemoryManager(path,cleanup_settings=lambda:options) for _ in range(2)]
+        try:
+            for i in range(6):
+                managers[0].repository.insert_note(MemoryNote(user_id=1,group_id=10,text=str(i)))
+            managers[0].repository.commit()
+            with ThreadPoolExecutor(2) as pool:
+                futures = [pool.submit(m.cleanup,1,10,stamp('2026-12-06T04:00')) for m in managers]
+>               assert sorted(f.result() for f in futures) == [0,4]
+E               assert [4, 4] == [0, 4]
+E                 
+E                 At index 0 diff: 4 != 0
+E                 Use -v to get more diff
+
+tests/test_memory_versioning_cleanup.py:139: AssertionError
+__________ test_pending_write_cannot_cross_account_url[confirm-data0] __________
+
+chats = <test_webui_chats._Bundle object at 0x7f3730a659f0>, action = 'confirm'
+data = {'upstream_message_id': 'foreign-proof'}
+
+    @pytest.mark.parametrize('action,data', [
+        ('confirm', {'upstream_message_id': 'foreign-proof'}),
+        ('mark-failed', {'detail': 'foreign-change'}),
+    ])
+    async def test_pending_write_cannot_cross_account_url(chats, action, data):
+        from src.repositories.business_repository import BusinessOperationRecord
+    
+        key = _seed_key()
+        record = BusinessOperationRecord(operation_key='foreign-op',account_id=ACCOUNT_ID,
+            session_key=key.composite(),status='unknown')
+        assert chats.world.repo.claim_operation(record)
+        response = await chats.post(f'{_pending_url(OTHER_ACCOUNT_ID)}/foreign-op/{action}', data=data)
+        assert response.status == 200
+>       assert chats.world.outbox.get('foreign-op').status == 'unknown'
+E       AssertionError: assert 'accepted' == 'unknown'
+E         
+E         - unknown
+E         + accepted
+
+tests/test_webui_chats.py:643: AssertionError
+________ test_pending_write_cannot_cross_account_url[mark-failed-data1] ________
+
+chats = <test_webui_chats._Bundle object at 0x7f3730883e30>
+action = 'mark-failed', data = {'detail': 'foreign-change'}
+
+    @pytest.mark.parametrize('action,data', [
+        ('confirm', {'upstream_message_id': 'foreign-proof'}),
+        ('mark-failed', {'detail': 'foreign-change'}),
+    ])
+    async def test_pending_write_cannot_cross_account_url(chats, action, data):
+        from src.repositories.business_repository import BusinessOperationRecord
+    
+        key = _seed_key()
+        record = BusinessOperationRecord(operation_key='foreign-op',account_id=ACCOUNT_ID,
+            session_key=key.composite(),status='unknown')
+        assert chats.world.repo.claim_operation(record)
+        response = await chats.post(f'{_pending_url(OTHER_ACCOUNT_ID)}/foreign-op/{action}', data=data)
+        assert response.status == 200
+>       assert chats.world.outbox.get('foreign-op').status == 'unknown'
+E       AssertionError: assert 'failed' == 'unknown'
+E         
+E         - unknown
+E         + failed
+
+tests/test_webui_chats.py:643: AssertionError
+_________________ test_receipt_query_cannot_forge_sent_result __________________
+
+chats = <test_webui_chats._Bundle object at 0x7f373096c2d0>
+
+    async def test_receipt_query_cannot_forge_sent_result(chats):
+        key = _seed_key()
+        _seed_message(chats.world, key, text='real message')
+        response = await chats.get(_detail_url(key.composite())+'?receipt=accepted&upstream=FORGED&op=nonexistent')
+        assert response.status == 200
+        body = await response.text()
+>       assert 'FORGED' not in body
+E       AssertionError: assert 'FORGED' not in '<!DOCTYPE h...>\n</html>\n'
+E         
+E         'FORGED' is contained here:
+E         ?                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        ...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests/test_webui_chats.py:652: AssertionError
+=============================== warnings summary ===============================
+tests/test_webui_chats.py: 23 warnings
+  /workspace/flowerie-bugfix-before/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/test_webui_chats.py: 23 warnings
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:199: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = ps
+
+tests/test_webui_chats.py: 23 warnings
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:200: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_detail_not_wired_falls_back_honestly
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:369: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+tests/test_webui_chats.py::test_pending_write_cannot_cross_account_url[confirm-data0]
+tests/test_webui_chats.py::test_pending_write_cannot_cross_account_url[mark-failed-data1]
+  /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/aiohttp/web_protocol.py:595: DeprecationWarning: returning HTTPException object is deprecated (#2415) and will be removed, please raise the exception instead
+    warnings.warn(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:583: DeprecationWarning: Changing state of started or joined application is deprecated
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:583: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_not_wired_shows_honest_empty_state
+  /workspace/flowerie-bugfix-before/tests/test_webui_chats.py:621: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_bugfix_account_boundaries.py::test_session_components_cannot_alias_another_key[account_id-a|private]
+FAILED tests/test_bugfix_account_boundaries.py::test_session_components_cannot_alias_another_key[external_id-id|topic]
+FAILED tests/test_bugfix_account_boundaries.py::test_session_components_cannot_alias_another_key[external_id-1]
+FAILED tests/test_bugfix_account_boundaries.py::test_sender_rejects_wrong_account_and_wrong_conversation_type
+FAILED tests/test_bugfix_account_boundaries.py::test_outbox_rejects_runtime_account_mismatch
+FAILED tests/test_bugfix_account_boundaries.py::test_duplicate_operation_cannot_return_foreign_account_record
+FAILED tests/test_bugfix_account_boundaries.py::test_delayed_receipt_cannot_overwrite_manual_resolution
+FAILED tests/test_bugfix_account_boundaries.py::test_cached_sender_rechecks_disabled_account_before_dispatch
+FAILED tests/test_memory_versioning_cleanup.py::test_retention_rolls_back_partial_delete
+FAILED tests/test_memory_versioning_cleanup.py::test_two_connections_clean_same_slot_only_once
+FAILED tests/test_webui_chats.py::test_pending_write_cannot_cross_account_url[confirm-data0]
+FAILED tests/test_webui_chats.py::test_pending_write_cannot_cross_account_url[mark-failed-data1]
+FAILED tests/test_webui_chats.py::test_receipt_query_cannot_forge_sent_result
+13 failed, 26 passed, 80 warnings in 13.27s

@@ -1,0 +1,280 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "title"
+msgstr "业务工作台"
+
+msgid "eyebrow"
+msgstr "Business Desk"
+
+msgid "switch"
+msgstr "切换账号"
+
+msgid "default"
+msgstr "默认 QQ"
+
+msgid "agenda"
+msgstr "群议题"
+
+msgid "cases"
+msgstr "事件复核"
+
+msgid "memory"
+msgstr "记忆管理"
+
+msgid "activity"
+msgstr "行为诊断"
+
+msgid "drafts"
+msgstr "空间草稿"
+
+msgid "readonly"
+msgstr "此入口仅供查看群议题。"
+
+msgid "empty"
+msgstr "当前没有符合条件的记录。"
+
+msgid "group_only"
+msgstr "仅显示群内公开议题或复核记录。变更保存在本地，不向群发消息。"
+
+msgid "all"
+msgstr "显示全部"
+
+msgid "active_only"
+msgstr "只看未结束"
+
+msgid "open"
+msgstr "未完成待办"
+
+msgid "unknown"
+msgstr "送达待核对"
+
+msgid "missed"
+msgstr "错过的提醒"
+
+msgid "failed"
+msgstr "未送达"
+
+msgid "pending"
+msgstr "待处理"
+
+msgid "active"
+msgstr "生效中"
+
+msgid "answered"
+msgstr "已答复"
+
+msgid "cancelled"
+msgstr "已取消"
+
+msgid "review"
+msgstr "复核"
+
+msgid "closed"
+msgstr "已结案"
+
+msgid "case"
+msgstr "事件"
+
+msgid "decision"
+msgstr "决议"
+
+msgid "question"
+msgstr "问题"
+
+msgid "signal"
+msgstr "自动检测，需人工核实"
+
+msgid "report"
+msgstr "成员举报"
+
+msgid "history"
+msgstr "最近变更"
+
+msgid "answer"
+msgstr "登记答复"
+
+msgid "revise"
+msgstr "修订决议"
+
+msgid "withdraw"
+msgstr "撤销决议"
+
+msgid "close"
+msgstr "填写原因并结案"
+
+msgid "confirm"
+msgstr "确认操作"
+
+msgid "versions"
+msgstr "普通记忆版本"
+
+msgid "privacy"
+msgstr "仅统计本账号写入的新版普通记忆，按来源独立计数。正文、受保护字段及绑定关系不展示。"
+
+msgid "group"
+msgstr "群聊"
+
+msgid "private"
+msgstr "私聊"
+
+msgid "current"
+msgstr "当前"
+
+msgid "expired"
+msgstr "过时"
+
+msgid "latest"
+msgstr "最近写入"
+
+msgid "global"
+msgstr "全局记忆设置 · 影响所有账号"
+
+msgid "MEMORY_ENABLED"
+msgstr "长期记忆读写"
+
+msgid "AI_MEMORY_ENABLED"
+msgstr "模型按需打开标签"
+
+msgid "PRIVATE_CHAT_MEMORY_ENABLED"
+msgstr "私聊记忆读写与召回"
+
+msgid "on"
+msgstr "开启"
+
+msgid "off"
+msgstr "关闭"
+
+msgid "save"
+msgstr "保存全局设置"
+
+msgid "saved"
+msgstr "已保存"
+
+msgid "sync"
+msgstr "已保存到数据库，配置文件仍需同步。"
+
+msgid "invalid_form"
+msgstr "表单无效，请重新打开页面。"
+
+msgid "conflict"
+msgstr "记录、权限或设置已变更，或输入无效。请刷新核对后重试。"
+
+msgid "offline"
+msgstr "业务服务未接入。"
+
+msgid "log_hint"
+msgstr "从进程最近 500 条判定中筛选本账号，仅展示操作类别与结果。重启后清空。"
+
+msgid "task"
+msgstr "个人事项"
+
+msgid "document"
+msgstr "资料"
+
+msgid "send"
+msgstr "发送"
+
+msgid "handled"
+msgstr "已处理"
+
+msgid "denied"
+msgstr "策略拦截"
+
+msgid "invalid"
+msgstr "参数或状态无效"
+
+msgid "error"
+msgstr "异常"
+
+msgid "accepted"
+msgstr "平台接受"
+
+msgid "draft"
+msgstr "待审核"
+
+msgid "published"
+msgstr "已发布"
+
+msgid "review_on"
+msgstr "请核对完整内容与图片编号。确认发布会对外发送。"
+
+msgid "review_off"
+msgstr "当前无法审核，请检查默认 QQ 和 FLOWERIE_QZONE_REVIEW。"
+
+msgid "images"
+msgstr "图片编号"
+
+msgid "publish"
+msgstr "发布到 QQ 空间"
+
+msgid "cancel"
+msgstr "取消草稿"
+
+msgid "uncertain"
+msgstr "未确认发布成功，请到平台核对，避免重复发送。"
+
+msgid "prev"
+msgstr "上一页"
+
+msgid "next"
+msgstr "下一页"
+
+msgid "quote"
+msgstr "引用消息"
+
+msgid "topic"
+msgstr "关联话题"
+
+msgid "new"
+msgstr "新话题"
+
+msgid "ambiguous"
+msgstr "指代不明确"
+
+msgid "follow_up"
+msgstr "接续话题"
+
+msgid "candidate"
+msgstr "候选回复"
+
+msgid "listen"
+msgstr "只听不回"
+
+msgid "reply"
+msgstr "自动回复"
+
+msgid "bot_cooldown"
+msgstr "机器人冷却"
+
+msgid "user_cooldown"
+msgstr "用户冷却"
+
+msgid "budget"
+msgstr "额度或限速拦截"
+
+msgid "sent"
+msgstr "已发送"
+
+msgid "unsent"
+msgstr "未发出或未确认"
+
+msgid "allowed"
+msgstr "允许调用模型"
+
+msgid "business_disabled"
+msgstr "业务已关闭"
+
+msgid "policy_off"
+msgstr "自动回复已关闭"
+
+msgid "not_allowed_session"
+msgstr "会话未获允许"
+
+msgid "no_send_capability"
+msgstr "账号无法发送"
+
+msgid "config_error"
+msgstr "配置读取失败"

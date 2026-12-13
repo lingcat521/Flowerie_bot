@@ -8,7 +8,7 @@ def mention_gate_allows(config) -> bool:
     """
     if not getattr(config, "MENTION_REPLY_GATE_ENABLED", False):
         return True
-    prob = float(getattr(config, "REPLY_PROBABILITY", 1.0) or 1.0)
+    prob = float(getattr(config, "REPLY_PROBABILITY", 1.0))
     return prob >= 1.0 or random.random() < prob
 
 
@@ -32,3 +32,14 @@ def is_image_only_message(full_text: str, clean_text: str) -> bool:
 def is_summoned(is_mentioned: bool, is_reply_to_bot: bool) -> bool:
     """@ 或直接回复 bot = 明确召唤，绕过节流（连回上限只约束自发接话）。"""
     return bool(is_mentioned or is_reply_to_bot)
+
+
+def cooldown_reason(config, policy, message):
+    """Mentioned messages and direct replies bypass both cooldowns."""
+    if not getattr(config, "ANTI_SPAM_ENABLED", True) or is_summoned(message.is_mentioned, message.is_reply_to_bot):
+        return None
+    if not policy.can_bot_reply(message.group_id):
+        return "bot_cooldown"
+    if not policy.can_user_reply(message.user_id, message.group_id):
+        return "user_cooldown"
+    return None

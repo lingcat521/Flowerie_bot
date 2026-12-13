@@ -6,6 +6,7 @@ QQ 群号恒为正数，负 key 不会与真实群冲突；用户之间、用户
 """
 import time
 
+from src.core.conversation import allow_memory
 from src.core.memory_hook import apply_memory_update
 from src.services.multimodal import native_event_images
 from src.utils.logging_setup import get_logger
@@ -78,6 +79,9 @@ async def handle_private_event(host, event) -> None:
         if msg_id in state.processed_msg_ids:
             return
         state.processed_msg_ids.append(msg_id)
+    workflow = getattr(host, "workflows", None)
+    if workflow and await workflow.legacy(event, key):
+        return
     raw_time = event.timestamp or int(time.time())
     full_text, image_descriptions, *_ = await host.assembler.assemble(event, user_id, key, raw_time)
     if full_text:
@@ -100,13 +104,14 @@ async def handle_private_event(host, event) -> None:
         return
     reply, memory_update, denied = await host.guarded_chat(
         key, user_id, user_message=user_prompt, context=context_text, is_mentioned=False,
+        **({"_trusted_contact": scene not in ("temp", "stranger")} if workflow else {}),
         **({"images": tuple(images)} if images else {}))
     if denied:
         logger.info("private_budget_rejected user=%s", user_id, extra={"event": "budget_rejected"})
         return
     await apply_memory_update(
         host.memory_manager, host.policy_engine, memory_update, user_id, key, str(msg_id or ""),
-        not bool(getattr(config, "PRIVATE_CHAT_MEMORY_ENABLED", True)))
+        not allow_memory(config, key))
     if not reply:
         return
     ok = await host._send_reply(reply, user_id=user_id, record_key=key)

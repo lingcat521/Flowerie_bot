@@ -33,7 +33,7 @@ class GroupState:
         self.processed_msg_ids: Deque[int] = deque(maxlen=1000)
         self.recent_bot_replies: Deque[str] = deque(maxlen=30)
         self.repeat_cache: Dict[str, float] = {}  # key: f"{content}"
-        self.msg_timestamps: Dict[str, Deque[float]] = {}
+        self.msg_timestamps: Dict[str, Deque[tuple[float, int | None]]] = {}
 
 
 @dataclass

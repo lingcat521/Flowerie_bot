@@ -178,3 +178,44 @@ def test_concurrent_updates_no_loss():
         text = _read(td)
         for line in text.splitlines():
             assert "=" in line or line.strip() == "" or line.strip().startswith("#")
+
+
+def test_update_last_definition_of_duplicate(tmp_path):
+    store = _store(str(tmp_path), "MODE=early\nMODE=active # final\n")
+    store.update({"MODE": "new"})
+    assert store.read_values()["MODE"] == "new"
+
+
+def test_multiline_assignment_text_is_not_a_setting(tmp_path):
+    content = 'NOTE="example\nMODE=inside\nlast"\nMODE=outside\n'
+    store = _store(str(tmp_path), content)
+    store.update({"MODE": "new"})
+    assert store.read_values() == {"NOTE": "example\nMODE=inside\nlast", "MODE": "new"}
+    store.delete(["MODE"])
+    assert _read(str(tmp_path)) == content[:content.rindex("MODE=")]
+
+
+def test_mixed_newlines_unchanged(tmp_path):
+    path = tmp_path / ".env"
+    path.write_bytes(b"A=1\r\nB=2\nC=3\r\n")
+    EnvFileStore(str(path)).update({"B": "new"})
+    assert path.read_bytes() == b"A=1\r\nB=new\nC=3\r\n"
+
+
+def test_update_hash_prefixed_value(tmp_path):
+    store = _store(str(tmp_path), "COLOR=#abc\n")
+    store.update({"COLOR": "blue"})
+    assert store.read_values()["COLOR"] == "blue"
+
+
+def test_replace_multiline_single_quote_with_escape(tmp_path):
+    store = _store(str(tmp_path), "NOTE='can\\'t\nstop' # caption\nX=1\n")
+    store.update({"NOTE": "ok"})
+    assert _read(str(tmp_path)) == "NOTE=ok # caption\nX=1\n"
+
+
+def test_unicode_spacing_preserves_keys_and_comments(tmp_path):
+    store = _store(str(tmp_path), "\u00a0export\u00a0MODE=old\u00a0# note\n")
+    store.update({"MODE": "new"})
+    assert store.read_values() == {"MODE": "new"}
+    assert _read(str(tmp_path)) == "\u00a0export\u00a0MODE=new\u00a0# note\n"

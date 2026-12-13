@@ -1,0 +1,59 @@
+# Flowerie i18n ui 命名空间源资源（宿主默认语言 zh-CN）。
+# ui.* 承接 WebUI 界面文案（L3 迁移目标）；本文件先放语言设置链路证明键。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 外观设置：界面语言标签
+msgid "appearance.language.label"
+msgstr "界面语言"
+
+#. 外观设置：应用语言按钮
+msgid "appearance.language.apply"
+msgstr "应用语言设置"
+
+#. 外观设置：切换完成提示；参数 locale 为目标语言标签（机器标识）
+msgid "appearance.language.applied"
+msgstr "语言已切换为 {locale}"
+
+#. 外观设置：语言与地区抽屉标题
+msgid "appearance.language.section"
+msgstr "语言与地区"
+
+#. 外观设置：自动选项
+msgid "appearance.language.auto"
+msgstr "自动"
+
+#. 外观设置：自动选项说明
+msgid "appearance.language.auto_hint"
+msgstr "跟随浏览器请求协商；登录后可手动选择并随当前用户记住。"
+
+#. 外观设置：显示时区标签
+msgid "appearance.language.timezone"
+msgstr "显示时区"
+
+#. 外观设置：当前生效语言；{locale} 为本名（标签）
+msgid "appearance.language.current_locale"
+msgstr "当前生效语言：{locale}"
+
+#. 外观设置：当前生效时区；{timezone} 为 IANA 区域名
+msgid "appearance.language.current_timezone"
+msgstr "当前生效时区：{timezone}"
+
+#. 外观设置：本地时间示例；{time} 为按语言格式化的时间
+msgid "appearance.language.current_time"
+msgstr "本地时间示例：{time}"
+
+#. 外观设置：抽屉说明（只改界面语言）
+msgid "appearance.language.hint"
+msgstr "仅改界面显示语言，不影响机器人回复语言与他人看到的历史原文。"
+
+#. 外观设置：语言校验失败
+msgid "appearance.language.error_language"
+msgstr "语言无效（可选：自动或受支持的语言）"
+
+#. 外观设置：时区校验失败
+msgid "appearance.language.error_timezone"
+msgstr "时区无效（可选：自动或 IANA 时区名）"

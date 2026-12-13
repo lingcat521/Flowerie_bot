@@ -1,5 +1,6 @@
 """Recover committed configuration and import newer manual .env edits at startup."""
 
+import json
 import os
 import sqlite3
 from typing import Dict
@@ -29,13 +30,29 @@ def load_persisted(service) -> int:
             continue
         # .env 较新优先：本地手工修改的 .env 值覆盖 db 旧值（并同步 db）
         _cat, ctype, _secret, _hot, _desc = service.SCHEMA[key]
-        if key not in pending_env and key in env_values and env_mtime > 0:
+        if key not in pending_env and env_values.get(key) is not None and env_mtime > 0:
             meta = service.repository.get_config_meta(key)
             db_ts = meta[1] if meta else 0.0
-            if env_mtime > db_ts:
-                candidate = service._validate(key, ctype, str(env_values[key]))
+            raw = env_values[key]
+            # Older releases copied the mirror's JSON verbatim into a line-based DB row.
+            mirrored_array = ctype == "textarea" and raw == value and raw.lstrip().startswith("[")
+            if env_mtime > db_ts or mirrored_array:
+                if ctype == "textarea" and raw.lstrip().startswith("["):
+                    try:
+                        lines = json.loads(raw)
+                    except ValueError:
+                        lines = None
+                    if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
+                        candidate = service._pack_lines(lines)
+                    else:
+                        candidate = None
+                elif key == "SEARCH_SEARXNG_INSTANCES" and "\n" not in raw:
+                    candidate = service._pack_lines([url.strip() for url in raw.split(",") if url.strip()])
+                else:
+                    candidate = service._validate(key, ctype, raw)
                 if candidate is not None:
-                    imports[key] = candidate
+                    if candidate != value:
+                        imports[key] = candidate
                     value = candidate
         if service._validate(key, ctype, str(value)) is None:
             logger.warning("config_persisted_invalid key=%s（跳过，使用 .env/默认值）", key)
@@ -57,7 +74,7 @@ def load_persisted(service) -> int:
                 if original is None:
                     live.pop(key, None)
                 else:
-                    live[key] = service._coerce(ctype, original)
+                    live[key] = service._coerce(ctype, str(saved[key]))
     service._publish(live)
     if pending_env:
         service._sync_env()

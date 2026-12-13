@@ -2,6 +2,7 @@
 
 插件构造：msg = BotMessage().text("hi").at(123).image(url)
 """
+from copy import deepcopy
 from typing import Any, Iterator, List, Optional
 
 
@@ -96,7 +97,7 @@ class BotMessage:
 
     def __bool__(self) -> bool:
         return bool(self.text or self.at_list or self.images or self.videos or
-                    self.voices or self.files or self.reply_id)
+                    self.voices or self.files or self.reply_id is not None or self.segments)
 
     def __iter__(self) -> Iterator[Any]:
         if self.text:
@@ -117,4 +118,12 @@ class BotMessage:
         self.text = str(self.text or "") + str(other.text or "")
         self.at_list.extend(other.at_list)
         self.images.extend(other.images)
+        self.videos.extend(other.videos)
+        self.voices.extend(other.voices)
+        self.files.extend(other.files)
+        self.segments.extend(deepcopy(other.segments))
+        if self.reply_id is None:
+            self.reply_id = other.reply_id
+        if names := getattr(other, "_file_names", None):
+            self._file_names = {**getattr(self, "_file_names", {}), **names}
         return self

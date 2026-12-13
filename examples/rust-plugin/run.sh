@@ -19,12 +19,21 @@ if [ -f "$BIN" ] && [ "$BIN" -nt "$LIB" ] && [ "$BIN" -nt "$JSON" ] && [ "$BIN" 
     exec "$BIN"
 fi
 
-mkdir -p "$BUILD_DIR/flowerie"
-cp "$LIB" "$BUILD_DIR/flowerie/mod.rs"
-cp "$JSON" "$BUILD_DIR/flowerie/json.rs"
-cp "$MAIN" "$BUILD_DIR/main.rs"
-TMPBIN="$BIN.$$"
-rustc --edition 2021 -O -o "$TMPBIN" "$BUILD_DIR/main.rs"
+mkdir -p "$BUILD_DIR"
+WORK="$(mktemp -d "$BUILD_DIR/compile.XXXXXXXX")"
+cleanup() {
+    rm -f "$WORK/flowerie/mod.rs" "$WORK/flowerie/json.rs" "$WORK/main.rs" "$WORK/plugin"
+    rmdir "$WORK/flowerie" "$WORK" 2>/dev/null || true
+}
+trap cleanup EXIT
+mkdir "$WORK/flowerie"
+cp "$LIB" "$WORK/flowerie/mod.rs"
+cp "$JSON" "$WORK/flowerie/json.rs"
+cp "$MAIN" "$WORK/main.rs"
+TMPBIN="$WORK/plugin"
+rustc --edition 2021 -O -o "$TMPBIN" "$WORK/main.rs"
 chmod +x "$TMPBIN" 2>/dev/null || true
 mv -f "$TMPBIN" "$BIN"
+cleanup
+trap - EXIT
 exec "$BIN"

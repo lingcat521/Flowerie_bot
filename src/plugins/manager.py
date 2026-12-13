@@ -788,6 +788,11 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             if required not in approved:
                 continue  # 事件权限未批准：不投递（权限不是提示文字）
             manifest = self._manifest_of(row)
+            if event_type == "agenda_digest" and (
+                manifest is None or manifest.config.get("agenda_digest") is not True
+                or not {"scheduler", "read_message"}.issubset(approved)
+            ):
+                continue
             # SDK 模式：插件注册过 matcher → 只投递命中事件（payload 附带 matched 列表）
             matchers = self._matchers.get(record_id)
             if matchers and event_type != "schedule":
@@ -936,8 +941,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         """模板替换：${group_id} 等只从事件 payload 取值（纯文本替换，绝无代码路径）。"""
         if isinstance(value, str):
             out = value
-            for name in _TEMPLATE_FIELDS:
-                out = out.replace("${" + name + "}", str(payload.get(name, "")))
+            for field_name in _TEMPLATE_FIELDS:
+                out = out.replace("${" + field_name + "}", str(payload.get(field_name, "")))
             return out
         if isinstance(value, dict):
             return {k: cls._substitute(v, payload) for k, v in value.items()}
@@ -1962,7 +1967,10 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
 
         def after_sent(_idx, res):
             if isinstance(res, dict) and res.get("ok") and res.get("message_id"):
-                sent_ids.append(int(res["message_id"]))
+                mid = int(res["message_id"])
+                sent_ids.append(mid)
+                self._sent_message_ids.append(mid)
+                del self._sent_message_ids[:-200]
 
         try:
             await send_plan(plan, send_one, on_sent=after_sent)
@@ -1970,8 +1978,6 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             logger.warning("plugin_send_many_partial sent=%d failed_at=%d",
                            len(exc.sent), exc.failed_index)
             return {"ok": False, "error": str(exc), "message_ids": sent_ids}
-        self._sent_message_ids.extend(sent_ids)
-        self._sent_message_ids = self._sent_message_ids[-200:]
         return {"ok": True, "target": target, "target_id": int(target_id),
                 "count": len(sent_ids), "message_ids": sent_ids}
 
@@ -2078,7 +2084,12 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 return {"ok": False, "error": "random_choice 需要非空 choices 数组"}
             return {"ok": True, "choice": str(random.choice([str(c)[:200] for c in choices]))}
         if action_type == "random_int":
-            low, high = int(payload.get("low") or 0), int(payload.get("high") or 100)
+            upper = payload.get("high")
+            try:
+                low = int(payload.get("low") or 0)
+                high = 100 if upper is None or upper == "" else int(upper)
+            except (TypeError, ValueError, OverflowError):
+                return {"ok": False, "error": "random_int 需要整数上下界"}
             if low > high:
                 return {"ok": False, "error": "random_int 需要 low<=high"}
             return {"ok": True, "value": random.randint(low, min(high, low + 10_000_000))}
@@ -2087,11 +2098,11 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                     "iso": datetime.now(timezone.utc).isoformat()}
         if action_type == "format_time":
             raw_ts = payload.get("timestamp")
-            ts = float(raw_ts) if raw_ts is not None else time.time()
             fmt = str(payload.get("format") or "%Y-%m-%d %H:%M:%S")[:64]
             try:
+                ts = float(raw_ts) if raw_ts is not None else time.time()
                 return {"ok": True, "text": datetime.fromtimestamp(ts).strftime(fmt)}
-            except (ValueError, OverflowError):
+            except (TypeError, ValueError, OverflowError, OSError):
                 return {"ok": False, "error": "format_time 非法 timestamp/format"}
         if action_type in ("http_put", "http_delete", "http_head", "http_download"):
             return await self._http_ext(plugin_id, action_type, payload)
@@ -2164,6 +2175,11 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             if payload.get("json") is not None:
                 req_payload["json"] = payload["json"]
             return await plugin_http_request(req_payload)
+        rel = str(payload.get("save_to") or "download.bin")
+        if len(rel) > 120:
+            return {"ok": False, "error": "save_to 路径超过 120 字符"}
+        if not rel or ".." in rel.split("/") or rel.startswith("/") or "\\" in rel:
+            return {"ok": False, "error": "save_to 必须是插件目录内相对路径"}
         # http_download：SSRF 双闸复用（字面量 + DNS 结果校验）
         import httpx
 
@@ -2172,9 +2188,6 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             await assert_ssrf_ok(url)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"SSRF 防护拒绝: {e}"}
-        rel = str(payload.get("save_to") or "download.bin")[:120]
-        if not rel or ".." in rel.split("/") or rel.startswith("/") or "\\" in rel:
-            return {"ok": False, "error": "save_to 必须是插件目录内相对路径"}
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5.0),
                                          follow_redirects=False) as client:
@@ -2277,10 +2290,13 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         target = os.path.realpath(os.path.join(base, rel))
         if os.path.commonpath([base, target]) != base:
             return {"ok": False, "error": "路径越界"}
+        encoded = data.encode("utf-8")
+        if len(encoded) > 256 * 1024:
+            return {"ok": False, "error": "文件过大（>256KB）"}
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "w", encoding="utf-8") as f:
-            f.write(data)
-        return {"ok": True, "bytes": len(data.encode("utf-8"))}
+        with open(target, "wb") as f:
+            f.write(encoded)
+        return {"ok": True, "bytes": len(encoded)}
 
 
 def _json_dumps(value) -> str:

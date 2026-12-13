@@ -454,3 +454,47 @@ def test_websockets_connector_falls_back_to_legacy_kwarg(monkeypatch):
     asyncio.run(transports.websockets_connector()("ws://127.0.0.1:3001/ws", {"X-A": "1"}))
     assert calls[0] == {"additional_headers": {"X-A": "1"}}, calls
     assert calls[1] == {"extra_headers": {"X-A": "1"}}, calls
+
+
+@pytest.mark.parametrize("policy_class", [ReconnectPolicy, RetryPolicy])
+def test_backoff_stays_capped_after_many_retries(policy_class):
+    policy = policy_class(attempts=2000)
+    assert policy.delay_for(1100) == policy.max_delay
+    assert policy_class(base_delay=0.0).delay_for(1100) == 0.0
+
+
+@pytest.mark.parametrize("action", ["send_group_msg", "send_message", "send_private_message"])
+async def test_http_send_with_lost_response_is_not_repeated(action):
+    from src.runtime.account_assembly import _receipt_from_result
+
+    poster = FakePoster([TimeoutError("response lost")])
+    transport = _http(poster, retry_policy=RetryPolicy(attempts=3, base_delay=0))
+    result = await transport.request(action, {"message": "hello"})
+    assert len(poster.calls) == 1
+    assert _receipt_from_result(result).state == "unknown"
+
+
+async def test_ws_lost_send_receipt_is_unknown():
+    from src.runtime.account_assembly import _receipt_from_result
+
+    transport, _ = _ws(FakeConnection(auto_reply=False))
+    await transport.connect()
+    try:
+        result = await transport.request("send_group_msg", {"message": "hello"}, timeout=0.01)
+        assert _receipt_from_result(result).state == "unknown"
+    finally:
+        await transport.disconnect()
+
+
+async def test_cancelled_ws_request_releases_pending_echo():
+    transport, _ = _ws(FakeConnection(auto_reply=False))
+    await transport.connect()
+    try:
+        task = asyncio.create_task(transport.request("get_status"))
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not transport._pending
+    finally:
+        await transport.disconnect()

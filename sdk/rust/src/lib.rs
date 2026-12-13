@@ -123,7 +123,8 @@ impl Context {
         let path = self.storage_path(key)?;
         match fs::read_to_string(&path) {
             Ok(text) => Ok(Some(parse_json(&text)?)),
-            Err(_) => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
         }
     }
 
@@ -172,17 +173,21 @@ impl Context {
         self.data_dir.join("config.json")
     }
 
-    fn config_overlay(&self) -> Json {
+    fn config_overlay(&self) -> Result<Json, String> {
         match fs::read_to_string(self.config_path()) {
-            Ok(text) => parse_json(&text).unwrap_or(Json::Obj(Default::default())),
-            Err(_) => Json::Obj(Default::default()),
+            Ok(text) => match parse_json(&text)? {
+                obj @ Json::Obj(_) => Ok(obj),
+                _ => Err("配置文件应为 JSON 对象".to_string()),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Json::Obj(Default::default())),
+            Err(e) => Err(e.to_string()),
         }
     }
 
     /// 操作员配置（引擎） + 插件覆盖层，操作员的值优先。
     pub fn config_get(&self) -> Result<Json, String> {
         let res = self.engine_op("config.get", &Json::obj(vec![]))?;
-        let mut merged = self.config_overlay();
+        let mut merged = self.config_overlay().unwrap_or_else(|_| Json::Obj(Default::default()));
         if let (Json::Obj(base), Some(Json::Obj(operator))) = (&mut merged, res.get("values")) {
             for (k, v) in operator.iter() {
                 base.insert(k.clone(), v.clone());
@@ -212,7 +217,7 @@ impl Context {
             Json::Obj(map) => map.clone(),
             _ => return Err("config.set 需要对象".to_string()),
         };
-        let mut overlay = match self.config_overlay() {
+        let mut overlay = match self.config_overlay()? {
             Json::Obj(map) => map,
             _ => Default::default(),
         };
@@ -343,6 +348,9 @@ impl Context {
         self.action("qzone_rights", &Json::obj(vec![]))
     }
 
+    pub fn reminder_policy(&self) -> Result<Json, String> {
+        self.action("reminder_policy", &Json::obj(vec![]))
+    }
     pub fn automation_status(&self) -> Result<Json, String> {
         self.action("automation_status", &Json::obj(vec![]))
     }
@@ -1080,9 +1088,12 @@ impl Plugin {
                         ("error", Json::str("存储键非法（字母数字开头 ≤64，允许 . _ -）"))]))?;
                     return Ok(false);
                 }
-                let value = self.ctx.storage_get(key).unwrap_or(None);
-                self.reply(id, Json::obj(vec![("ok", Json::Bool(true)),
-                    ("value", value.unwrap_or(Json::Null))]))?;
+                match self.ctx.storage_get(key) {
+                    Ok(value) => self.reply(id, Json::obj(vec![("ok", Json::Bool(true)),
+                        ("value", value.unwrap_or(Json::Null))]))?,
+                    Err(err) => self.reply(id, Json::obj(vec![("ok", Json::Bool(false)),
+                        ("error", Json::str(&err))]))?,
+                }
             }
             "storage.set" => {
                 let key = params.get("key").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1113,8 +1124,14 @@ impl Plugin {
                     ("keys", Json::Arr(keys))]))?;
             }
             "config.get" => match self.ctx.config_get() {
-                Ok(values) => self.reply(id, Json::obj(vec![("ok", Json::Bool(true)),
-                    ("values", values)]))?,
+                Ok(mut values) => {
+                    if let (Json::Obj(map), Some(Json::Arr(keys))) = (&mut values, params.get("keys")) {
+                        if !keys.is_empty() {
+                            map.retain(|k, _| keys.iter().any(|key| key.as_str() == Some(k.as_str())));
+                        }
+                    }
+                    self.reply(id, Json::obj(vec![("ok", Json::Bool(true)), ("values", values)]))?;
+                }
                 Err(err) => self.reply(id, Json::obj(vec![("ok", Json::Bool(false)),
                     ("error", Json::str(&err))]))?,
             },

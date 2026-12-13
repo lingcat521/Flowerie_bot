@@ -1,10 +1,11 @@
 import asyncio
+from pathlib import Path
 
 import aiohttp
 
 from src.config import Settings
 from src.transport.action_channels import make_action_channel
-from src.utils.file_source import to_uri_source
+from src.utils.file_source import has_scheme, to_uri_source
 from src.utils.logging_setup import get_logger
 from src.utils.metrics import registry
 
@@ -104,7 +105,8 @@ class Sender:
         segments = []
         if text and text.strip():
             segments.append({"type": "text", "data": {"text": text[: self._reply_limit()]}})
-        segments.append({"type": "image", "data": {"file": f"file://{image_path}"}})
+        source = str(image_path) if has_scheme(image_path) else Path(image_path).expanduser().resolve().as_uri()
+        segments.append({"type": "image", "data": {"file": source}})
         segments = self._prepare_outgoing(segments, is_group=True)
         payload = {"group_id": group_id, "message": segments}
         logger.info("message_send_started group=%s image=%s", group_id, image_path,
@@ -136,6 +138,16 @@ class Sender:
         thresholds), so the sender no longer re-cuts fragments.
         """
         return int(getattr(self.config, "MAX_REPLY_LENGTH", 40) or 40)
+
+    async def send_business_text(self, target: int, text: str, *, private: bool) -> bool:
+        """Send one plain-text receipt. Never truncate IDs to the conversational style limit."""
+        if not text or len(text) > 1200:
+            return False
+        endpoint, field = ("send_private_msg", "user_id") if private else ("send_group_msg", "group_id")
+        segments = [{"type": "text", "data": {"text": text}}]
+        result = await self._post(endpoint, {field: target, "message": self._prepare_outgoing(
+            segments, is_group=not private)}, timeout=10.0)
+        return bool(result.get("ok"))
 
     async def send_group_message(self, group_id: int, message: str, retries: int = 2) -> bool:
         if not message:

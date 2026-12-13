@@ -12,6 +12,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from src.adapters.onebot.transformer import decode_cq
 from src.adapters.proto import InternalEvent, as_event_dict
 from src.adapters.resource import attach_resource
 
@@ -19,7 +20,7 @@ from src.adapters.resource import attach_resource
 def _normalize_array(raw: Any) -> List[Dict[str, Any]]:
     """OneBot11 兼容：消息数组可能为字符串（转 text 段）或非法类型（空数组）。"""
     if isinstance(raw, str):
-        return [{"type": "text", "data": {"text": raw}}]
+        return decode_cq(raw)
     if isinstance(raw, list):
         return [seg for seg in raw if isinstance(seg, dict)]
     return []
@@ -73,7 +74,7 @@ def _normalize_file_segment(data: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "file_id": str(data.get("file_id") or data.get("id") or ""),
         "name": str(name),
-        "size": data.get("file_size") or data.get("size"),
+        "size": data["file_size"] if data.get("file_size") is not None else data.get("size"),
         "url": str(data.get("url") or ""),
         "path": str(data.get("path") or ""),
     }
@@ -95,7 +96,7 @@ def _scene_of(kind: str, scope: str, raw: Dict[str, Any]) -> str:
       其中 **group 表示群临时会话**；L52：群消息 sub_type ∈ normal/anonymous/notice。
     - [DOC] Milky 规范 `common.ts` L266-291：message_scene ∈ friend/group/temp。
     """
-    if kind != "message":
+    if kind not in ("message", "message_sent"):
         return scope or ""
     sub = str(raw.get("sub_type") or "")
     if scope == "group":
@@ -254,7 +255,11 @@ class OneBotEventParser:
             event.request_scene = "group_invitation" if sub == "invite" else "group_join"
     # ---------- 各类型 ----------
     def _fill_message(self, event: InternalEvent, raw: Dict[str, Any]) -> None:
-        arr = _normalize_array(raw.get("message"))
+        message = raw.get("message")
+        if not message and isinstance(raw.get("raw_message"), str):
+            message = raw["raw_message"]
+        arr = _normalize_array(message)
+        bot_qq = self._bot_qq or str(raw.get("self_id") or "")
         text_parts: List[str] = []
         mentions: List[str] = []
         images: List[str] = []
@@ -278,12 +283,14 @@ class OneBotEventParser:
                 text_parts.append(str(data.get("text") or ""))
             elif seg_type == "at":
                 qq = str(data.get("qq") or "")
+                if not qq:
+                    continue
                 mentions.append(qq)
                 # 等价格：旧行为（file_parser.extract_mention_and_text）仅 qq==bot_qq
                 # 视为 @机器人；@all 记录在 mentions（"all"）但不置 is_mentioned
-                if qq == self._bot_qq:
+                if qq == bot_qq:
                     event.is_mentioned = True
-                elif qq != self._bot_qq:
+                else:
                     has_at_others = True
             elif seg_type == "image":
                 url = str(data.get("url") or data.get("file") or "")
@@ -300,7 +307,7 @@ class OneBotEventParser:
                 except (TypeError, ValueError):
                     reply_id = None
                 replied_qq = str(data.get("qq") or "")
-                if replied_qq == self._bot_qq:
+                if replied_qq and replied_qq == bot_qq:
                     is_reply_to_bot = True
                 elif replied_qq:
                     has_reply_to_other = True
@@ -326,7 +333,7 @@ class OneBotEventParser:
                 })
                 summary.append(("json", dict(data)))
             elif seg_type == "face":
-                faces.append({"kind": "face", "face_id": str(data.get("id") or ""),
+                faces.append({"kind": "face", "face_id": str(data["id"]) if data.get("id") is not None else "",
                               "result_id": str(data.get("resultId") or ""),
                               "chain_count": data.get("chainCount")})
                 summary.append((seg_type, dict(data)))  # 旧通道保持：只做增量，不删信息

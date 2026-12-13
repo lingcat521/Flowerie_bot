@@ -1,23 +1,52 @@
-"""Web UI 外观域处理器（主题/背景颜色/背景图片/透明度）。
+"""Web UI 外观域处理器（主题/背景颜色/背景图片/透明度/语言与地区）。
 
-从 WebUIServer 拆分（防上帝类）：外观偏好持久化于 settings.db webui_prefs。
+从 WebUIServer 拆分（防上帝类）：外观偏好持久化于 settings.db webui_prefs；
+语言与地区属外观域（§5.1 入口：面板与诊断 → 外观 → 语言与地区），用户级
+偏好走 webui_prefs 的 subject 命名空间，外观键（bg_*/panel_*）仍是全局。
 """
 import json
 import os
 import re
+import tempfile
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 from urllib.parse import quote
 
 from aiohttp import web
 from PIL import Image
 
+from src.services.i18n import build_context
 from src.services.web_ui_assets import THEMES, theme_default_alpha
 from src.services.webui_render.background import DEVICES, parse_crop, saved_crops
+from src.services.webui_render.i18n_runtime import (
+    AUTO_VALUE,
+    LANG_PREF,
+    TIMEZONE_PREF,
+    bind_request_i18n,
+    negotiate_display_locale,
+    request_subject,
+    valid_language,
+    valid_timezone,
+)
+from src.services.webui_render.platform_services import app_get
+from src.transport.webui_lifecycle import read_upload_form
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
+
+
+@web.middleware
+async def i18n_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
+    """请求级 i18n 绑定（§5.4 卡 L2）：协商（登录后手动选择 > Accept-Language）
+    → build_context → bind_context。
+
+    contextvars 绑定，线程/asyncio 任务隔离，请求结束自动还原——**不存在
+    进程级当前语言**（L1 §5.3-1 硬约束）。注册点：``WebUIServer.build_app``。
+    """
+    with bind_request_i18n(app_get(request, "webui_server"), request):
+        return await handler(request)
+
 
 # 背景图片上传限制（服务端强制）
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB
@@ -123,7 +152,9 @@ class AppearancePanelMixin:
         if clen.isdigit() and int(clen) > MAX_UPLOAD_BYTES + 1_048_576:
             return web.HTTPFound(f"/panel?tab=appearance&msg={quote('文件过大（最大 5MB）')}&err=1")
         try:
-            form = await request.post()
+            form, upload_hint, upload_data = await read_upload_form(request, "bg_image", MAX_UPLOAD_BYTES)
+        except web.HTTPRequestEntityTooLarge:
+            return web.HTTPFound(f"/panel?tab=appearance&msg={quote('文件过大（最大 5MB）')}&err=1")
         except Exception:  # noqa: BLE001
             return web.HTTPFound(f"/panel?tab=appearance&msg={quote('表单解析失败')}&err=1")
 
@@ -182,22 +213,12 @@ class AppearancePanelMixin:
                 errors.append(str(exc))
         panel_style = "glass" if form.get("panel_style") == "glass" else "clear"
         if form.get("appearance_action") == "preview":
-            if getattr(form.get("bg_image"), "filename", ""):
+            if upload_hint:
                 errors.append("请先保存新上传的图片，再预览裁剪")
             return web.Response(text=self._panel_page(
                 msg="；".join(errors), err=bool(errors), tab="appearance",
                 crop_draft=None if errors else (crops, theme, bg_color, opacity, panel_opacity, panel_style),
             ), content_type="text/html")
-
-        file_field = form.get("bg_image")
-        upload_data: Optional[bytes] = None
-        upload_hint = ""
-        if file_field is not None and getattr(file_field, "filename", ""):
-            upload_hint = file_field.filename
-            try:
-                upload_data = file_field.file.read()
-            except Exception:  # noqa: BLE001
-                errors.append("读取上传文件失败")
 
         if errors:
             return web.HTTPFound(f"/panel?tab=appearance&msg={quote('未保存：' + '；'.join(errors))}&err=1")
@@ -224,6 +245,44 @@ class AppearancePanelMixin:
         message = "背景图片已更新" if upload_data is not None else "外观设置已保存"
         logger.info("web_ui appearance saved theme=%s", theme, extra={"event": "config_reload"})
         return web.HTTPFound(f"/panel?tab=appearance&msg={quote(message)}")
+
+    async def _handle_panel_language_save(self, request: web.Request) -> web.Response:
+        """语言与地区提交（§5.1/§5.4-L2）：独立 POST 表单，校验 → subject 命名空间
+        持久化 → 303 回外观页并展开抽屉；成功提示按目标语言渲染（即时切换）。
+
+        防伪造与既有外观 POST 同一等级：``_check_token`` 会话校验（Bearer 或
+        httponly + SameSite=Strict cookie；本项目无 CSRF token 机制）。
+        **只写 lang/timezone 两个用户键，不碰 bg_*/panel_* 外观键。**
+        """
+        if not self._check_token(request):
+            return web.HTTPFound("/panel")
+        subject = request_subject(self, request)
+        form = await request.post()
+        lang = str(form.get("ui_lang", "") or "").strip()
+        tz_value = str(form.get("ui_timezone", "") or "").strip()
+        # 错误提示按用户已保存语言渲染（提交值非法时不拿它当 preferred）
+        saved_lang = self._pref(LANG_PREF, AUTO_VALUE, subject=subject) or AUTO_VALUE
+        notice = build_context(locale=negotiate_display_locale(self, request, saved_lang))
+        errors = []
+        if not valid_language(lang):
+            errors.append(notice.tr("ui.appearance.language.error_language"))
+        if not valid_timezone(tz_value):
+            errors.append(notice.tr("ui.appearance.language.error_timezone"))
+        if errors:
+            query = "&".join([
+                "tab=appearance", "lang_open=1", "err=1",
+                "msg=" + quote("；".join(errors)),
+                "ui_lang=" + quote(lang), "ui_timezone=" + quote(tz_value),
+            ])
+            return web.HTTPSeeOther("/panel?" + query)
+        self._set_pref(LANG_PREF, lang, subject=subject)
+        self._set_pref(TIMEZONE_PREF, tz_value, subject=subject)
+        effective = negotiate_display_locale(self, request, lang)
+        applied = build_context(locale=effective, timezone=None if tz_value == AUTO_VALUE else tz_value)
+        message = applied.tr("ui.appearance.language.applied", locale=effective)
+        logger.info("web_ui language saved subject=%s locale=%s", subject, effective,
+                    extra={"event": "config_reload"})
+        return web.HTTPSeeOther(f"/panel?tab=appearance&lang_open=1&msg={quote(message)}")
 
     async def _handle_panel_appearance_restore(self, request: web.Request) -> web.Response:
         """恢复默认主题/背景样式（不删除背景图片，由 delete-image 单独管理）。"""
@@ -296,18 +355,29 @@ class AppearancePanelMixin:
         if img_type is None:
             return False, "文件内容不是合法图片（PNG/JPEG/WEBP/GIF）"
         bg_dir = self._background_dir()
-        bg_dir.mkdir(parents=True, exist_ok=True)
-        # 覆盖旧图（固定文件名，绝不用用户提供的文件名 → 无路径穿越）
-        for old in bg_dir.glob("background.*"):
-            try:
-                old.unlink()
-            except OSError:  # noqa: BLE001
-                pass
         target = bg_dir / f"background.{_EXT_MAP[img_type]}"
-        tmp = bg_dir / ".background.tmp"
-        tmp.write_bytes(data)
-        os.replace(tmp, target)
+        previous = self._background_path()
+        tmp = None
+        try:
+            bg_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=bg_dir, delete=False) as stream:
+                tmp = Path(stream.name)
+                stream.write(data)
+            os.replace(tmp, target)
+        except OSError:
+            logger.exception("web_ui background write failed")
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("web_ui background temporary file cleanup failed")
+            return False, "背景图片保存失败"
         self._set_pref("bg_image", target.name)
+        if previous and previous != target:
+            try:
+                previous.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("web_ui old background cleanup failed")
         return True, "背景图片已更新"
 
     @staticmethod

@@ -1,0 +1,97 @@
+....................................F...................F.....           [100%]
+=================================== FAILURES ===================================
+_________________ test_dual_account_answers_own_coded_message __________________
+
+stores = <tests.test_account_assembly._Stores object at 0x7f2e58e923c0>
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-7/test_dual_account_answers_own_0')
+
+    async def test_dual_account_answers_own_coded_message(stores, tmp_path):
+        """同一联系人给 A/B 发不同暗号 → 各自只回答自己收到的（A 的回复不含 B 的暗号）。"""
+        gw_a, gw_b, repo, ai, assembler, _runtimes = await _make_w1_world(stores, tmp_path=tmp_path)
+        try:
+            _enable(stores.config, ACC_A, AUTO_REPLY_POLICY_ALL)
+            _enable(stores.config, ACC_B, AUTO_REPLY_POLICY_ALL)
+            await _start_with_gateways(assembler, _runtimes)
+            assert await gw_a.wait_for_client()
+            assert await gw_b.wait_for_client()
+    
+            await gw_a.push_event(_private_at_message(BOT_A, 7001, "暗号-阿尔法"))
+            await gw_b.push_event(_private_at_message(BOT_B, 7002, "暗号-贝塔"))
+    
+            reply_a = await _wait_for(lambda: gw_a.sent_messages[:1])
+            reply_b = await _wait_for(lambda: gw_b.sent_messages[:1])
+            assert reply_a is not None, "A 的自动答复未到达网关"
+            assert reply_b is not None, "B 的自动答复未到达网关"
+    
+            # 各自只回答自己收到的暗号（断言网关收到的回复内容对应各自暗号）
+            assert reply_a[0]["action"] == "send_private_msg"
+>           assert reply_a[0]["user_id"] == CONTACT_USER_ID
+E           AssertionError: assert '880077' == 880077
+
+tests/test_reply_policy.py:387: AssertionError
+_______________ test_async_receipt_pending_and_survives_restart ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-7/test_async_receipt_pending_and0')
+
+    async def test_async_receipt_pending_and_survives_restart(tmp_path):
+        """[FIXTURE] 必须证明·写后超时与重启：async → 页面「待核对」；新仓储对象记录仍在。"""
+        bundle = await _make_bundle(tmp_path / "async", send_receipt="async")
+        try:
+            key = _seed_key()
+            _seed_message(bundle.world, key, text="async 测试", upstream="7001")
+            detail = await bundle.get(_detail_url(key.composite()))
+            action, hidden = _parse_reply_form(await detail.text())
+            response = await bundle.post(action, data={"text": "async 回复", **hidden})
+            assert response.status == 200
+            page = await response.text()
+>           assert build_context("zh-CN").tr("inbox.chats.receipt_unknown") in page
+                   ^^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: build_context() takes 0 positional arguments but 1 was given
+
+tests/test_webui_chats.py:490: TypeError
+=============================== warnings summary ===============================
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:199: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = ps
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:200: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_detail_not_wired_falls_back_honestly
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:369: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+  /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/aiohttp/web_protocol.py:595: DeprecationWarning: returning HTTPException object is deprecated (#2415) and will be removed, please raise the exception instead
+    warnings.warn(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:583: DeprecationWarning: Changing state of started or joined application is deprecated
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:583: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_not_wired_shows_honest_empty_state
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:621: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_reply_policy.py::test_dual_account_answers_own_coded_message
+FAILED tests/test_webui_chats.py::test_async_receipt_pending_and_survives_restart
+2 failed, 60 passed, 69 warnings in 19.67s

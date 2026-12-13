@@ -14,6 +14,7 @@
 """
 import asyncio
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -26,6 +27,14 @@ logger = get_logger(__name__)
 ConnectionLike = Any
 
 
+def _backoff_delay(base: float, maximum: float, attempt: int) -> float:
+    try:
+        delay = math.ldexp(base, max(0, int(attempt) - 1))
+    except OverflowError:
+        return maximum
+    return min(maximum, delay)
+
+
 @dataclass(frozen=True)
 class ReconnectPolicy:
     """重连退避策略：第 n 次重试前等待 base_delay * 2^(n-1)，上限 max_delay。"""
@@ -35,8 +44,7 @@ class ReconnectPolicy:
     max_delay: float = 8.0
 
     def delay_for(self, attempt: int) -> float:
-        attempt = max(1, int(attempt))
-        return min(self.max_delay, self.base_delay * (2 ** (attempt - 1)))
+        return _backoff_delay(self.base_delay, self.max_delay, attempt)
 
 
 @dataclass(frozen=True)
@@ -48,8 +56,7 @@ class RetryPolicy:
     max_delay: float = 8.0
 
     def delay_for(self, attempt: int) -> float:
-        attempt = max(1, int(attempt))
-        return min(self.max_delay, self.base_delay * (2 ** (attempt - 1)))
+        return _backoff_delay(self.base_delay, self.max_delay, attempt)
 
 
 def _onebot_request_frame(action: str, params: Dict[str, Any], echo: str) -> Dict[str, Any]:
@@ -150,9 +157,9 @@ class WebSocketTransport(TransportContract):
                 pass
         conn, self._conn = self._conn, None
         self._connected = False
-        for echo, fut in list(self._pending.items()):
+        for fut in self._pending.values():
             if not fut.done():
-                fut.set_result({"status": "failed", "retcode": -1, "echo": echo})
+                fut.set_result(None)
         self._pending.clear()
         if conn is not None:
             try:
@@ -192,16 +199,18 @@ class WebSocketTransport(TransportContract):
         echo = "e%d" % self._echo_seq
         fut = loop.create_future()
         self._pending[echo] = fut
-        frame = self._frame_builder(action, dict(params or {}), echo)
-        if not await self.send(frame):
-            self._pending.pop(echo, None)
-            return {"ok": False, "error": self._last_error or "send failed"}
         try:
+            frame = self._frame_builder(action, dict(params or {}), echo)
+            if not await self.send(frame):
+                return {"ok": False, "error": self._last_error or "send failed"}
             resp = await asyncio.wait_for(fut, timeout or self._request_timeout)
         except asyncio.TimeoutError:
-            self._pending.pop(echo, None)
             self._last_error = "request %s: timeout" % action
             return {"ok": False, "error": "timeout"}
+        finally:
+            self._pending.pop(echo, None)
+        if resp is None:
+            return {"ok": False, "error": "connection closed", "delivery_unknown": True}
         ok, data, err = self._response_reader(resp if isinstance(resp, dict) else {})
         return {"ok": bool(ok), "data": data, "error": err}
 
@@ -343,7 +352,8 @@ class HTTPTransport(TransportContract):
     async def request(self, action: str, params: Optional[Dict[str, Any]] = None,
                       timeout: Optional[float] = None) -> Dict[str, Any]:
         policy = self._retry_policy
-        attempts = max(1, policy.attempts)
+        # A missing HTTP response does not prove a message was never sent.
+        attempts = 1 if action.lstrip("/").startswith("send_") else max(1, policy.attempts)
         last: Dict[str, Any] = {"ok": False, "error": "no attempt"}
         for attempt in range(1, attempts + 1):
             self.last_attempts = attempt
@@ -379,25 +389,27 @@ class HTTPTransport(TransportContract):
                                              timeout=timeout)
         except Exception as exc:  # noqa: BLE001 - 契约要求返回错误而不是抛给调用方
             self._record_error("request", exc)
-            return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
-        if int(status) != 200:
+            return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc), "delivery_unknown": True}
+        status = int(status)
+        if not 200 <= status < 300:
             self._last_error = "HTTP %s" % status
-            return {"ok": False, "error": "HTTP %s" % status, "status": int(status)}
+            result = {"ok": False, "error": self._last_error, "status": status}
+            if status == 408 or 500 <= status < 600:
+                result["delivery_unknown"] = True
+            return result
         if not verify_body:
-            return {"ok": True, "data": None, "error": None, "status": int(status)}
-        if body:
-            try:
-                data = json.loads(body)
-            except (ValueError, TypeError):
-                # 200 但响应体不是 JSON：绝不能当成"成功但没数据"（会掩盖协议端错误页/网关拦截）
-                self._last_error = "invalid json response"
-                return {"ok": False, "error": "invalid json response", "status": int(status)}
-        else:
-            data = {}
-        ok, parsed, err = _onebot_response_reader(data if isinstance(data, dict) else {})
+            return {"ok": True, "data": None, "error": None, "status": status}
+        try:
+            data = json.loads(body)
+        except (ValueError, TypeError):
+            data = None
+        if not isinstance(data, dict):
+            self._last_error = "invalid json response"
+            return {"ok": False, "error": self._last_error, "status": status, "delivery_unknown": True}
+        ok, parsed, err = _onebot_response_reader(data)
         if not ok:
             self._last_error = err
-        return {"ok": bool(ok), "data": parsed, "error": err, "status": int(status)}
+        return {"ok": bool(ok), "data": parsed, "error": err, "status": status}
 
     def _url(self, endpoint: str) -> str:
         ep = str(endpoint or "").lstrip("/")

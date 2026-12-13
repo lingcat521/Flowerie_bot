@@ -9,6 +9,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from src.services.web_ui_assets import render_plugin_tab
+from src.transport.webui_lifecycle import read_upload_form
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -195,12 +196,12 @@ class PluginPanelMixin:
             return web.HTTPFound("/panel")
         if self._plugin_manager is None:
             return web.HTTPFound("/panel?tab=plugins&err=1&msg=" + quote("插件系统未启用"))
-        form = await request.post()
-        upload = form.get("plugin_file")
-        if upload is None or not getattr(upload, "file", None):
+        try:
+            _, filename, data = await read_upload_form(request, "plugin_file", _MAX_UPLOAD_READ)
+        except web.HTTPRequestEntityTooLarge:
+            return web.HTTPFound("/panel?tab=plugins&err=1&msg=" + quote("插件文件过大"))
+        if data is None:
             return web.HTTPFound("/panel?tab=plugins&err=1&msg=" + quote("未选择文件"))
-        filename = str(getattr(upload, "filename", "") or "upload.zip")
-        data = upload.file.read(_MAX_UPLOAD_READ + 1)
         if len(data) > _MAX_UPLOAD_READ:
             return web.HTTPFound("/panel?tab=plugins&err=1&msg="
                                  + quote(f"文件超过大小上限（{_MAX_UPLOAD_READ} 字节）"))
@@ -227,7 +228,7 @@ class PluginPanelMixin:
         form = await request.post()
         plugin_id = str(form.get("id", ""))
         # MultiDict（真 aiohttp）用 getall；简易 dict（测试桩）兼容取单值/列表
-        if hasattr(form, "getall"):
+        if "perm" in form and hasattr(form, "getall"):
             perms = [str(p) for p in form.getall("perm")]
         else:
             raw = form.get("perm")

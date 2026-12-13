@@ -1,0 +1,187 @@
+# Flowerie i18n page 命名空间资源 — zh-TW (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 配置管理页标题
+msgid "config.title"
+msgstr "設定管理"
+
+#. 配置管理页 eyebrow（§4.2：简中沿用英文装饰文案）
+msgid "config.eyebrow"
+msgstr "設定"
+
+#. 配置管理页描述
+msgid "config.description"
+msgstr "管理模型、連線及功能參數。"
+
+#. 人格管理页标题
+msgid "persona.title"
+msgstr "人格管理"
+
+#. 人格管理页 eyebrow
+msgid "persona.eyebrow"
+msgstr "人格工作室"
+
+#. 人格管理页描述
+msgid "persona.description"
+msgstr "編輯人格、提示詞與群聊發言規則。"
+
+#. 群聊知识管理页标题
+msgid "knowledge.title"
+msgstr "群聊知識管理"
+
+#. 群聊知识管理页 eyebrow
+msgid "knowledge.eyebrow"
+msgstr "知識庫"
+
+#. 群聊知识管理页描述
+msgid "knowledge.description"
+msgstr "按群查閱、搜尋和維護梗與黑話。"
+
+#. 群友画像页标题
+msgid "profiles.title"
+msgstr "群友畫像"
+
+#. 群友画像页 eyebrow
+msgid "profiles.eyebrow"
+msgstr "成員圖譜"
+
+#. 群友画像页描述
+msgid "profiles.description"
+msgstr "查看和維護各群成員的畫像。"
+
+#. 群管理页标题
+msgid "admin.title"
+msgstr "群管理（Bot 管理員）"
+
+#. 群管理页 eyebrow
+msgid "admin.eyebrow"
+msgstr "群組守衛"
+
+#. 群管理页描述
+msgid "admin.description"
+msgstr "向指定群或成員發起管理操作。"
+
+#. QQ空间页标题
+msgid "qzone.title"
+msgstr "QQ空間"
+
+#. QQ空间页 eyebrow
+msgid "qzone.eyebrow"
+msgstr "QQ空間相簿"
+
+#. QQ空间页描述
+msgid "qzone.description"
+msgstr "發表說說並查看本機發佈歷史。"
+
+#. 私聊页标题
+msgid "private.title"
+msgstr "私聊"
+
+#. 私聊页 eyebrow
+msgid "private.eyebrow"
+msgstr "私人對話"
+
+#. 私聊页描述
+msgid "private.description"
+msgstr "管理私聊允許名單與使用者記憶。"
+
+#. 群特色昵称页标题
+msgid "nicknames.title"
+msgstr "群特色暱稱"
+
+#. 群特色昵称页 eyebrow
+msgid "nicknames.eyebrow"
+msgstr "名牌工坊"
+
+#. 群特色昵称页描述
+msgid "nicknames.description"
+msgstr "按群與人格設定機器人的稱呼。"
+
+#. 插件管理页标题
+msgid "plugins.title"
+msgstr "外掛管理"
+
+#. 插件管理页 eyebrow
+msgid "plugins.eyebrow"
+msgstr "擴充槽"
+
+#. 插件管理页描述
+msgid "plugins.description"
+msgstr "安裝、設定和管理外掛與擴充權限。"
+
+#. 文件解析页标题
+msgid "files.title"
+msgstr "檔案解析"
+
+#. 文件解析页 eyebrow
+msgid "files.eyebrow"
+msgstr "檔案解析"
+
+#. 文件解析页描述
+msgid "files.description"
+msgstr "控制群檔案處理，或上傳檔案預覽提取結果。"
+
+#. 网页搜索页标题
+msgid "search.title"
+msgstr "網頁搜尋"
+
+#. 网页搜索页 eyebrow
+msgid "search.eyebrow"
+msgstr "搜尋觀測站"
+
+#. 网页搜索页描述
+msgid "search.description"
+msgstr "設定搜尋服務並測試可用性。"
+
+#. 自动化页标题
+msgid "automation.title"
+msgstr "自動化"
+
+#. 自动化页 eyebrow
+msgid "automation.eyebrow"
+msgstr "自動化流程"
+
+#. 自动化页描述
+msgid "automation.description"
+msgstr "設定 AI 自動化能力及其執行條件。"
+
+#. 外观美化页标题
+msgid "appearance.title"
+msgstr "外觀"
+
+#. 外观美化页 eyebrow
+msgid "appearance.eyebrow"
+msgstr "外觀實驗室"
+
+#. 外观美化页描述
+msgid "appearance.description"
+msgstr "選擇主題，調整背景與面板材質。"
+
+#. 日志页标题
+msgid "logs.title"
+msgstr "日誌"
+
+#. 日志页 eyebrow
+msgid "logs.eyebrow"
+msgstr "事件串流"
+
+#. 日志页描述
+msgid "logs.description"
+msgstr "查閱頁面載入時的執行日誌。"
+
+#. 用户状态页标题
+msgid "account.title"
+msgstr "使用者狀態"
+
+#. 用户状态页 eyebrow
+msgid "account.eyebrow"
+msgstr "帳號身份"
+
+#. 用户状态页描述
+msgid "account.description"
+msgstr "管理管理員帳號並查看載入時的服務狀態。"

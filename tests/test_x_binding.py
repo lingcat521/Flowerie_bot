@@ -601,3 +601,16 @@ def test_no_automatic_reply_contract():
     assert "人工发布" in doc and "绝不自动重发" in doc
     # 编排层不得提供任何自动回复入口
     assert not any(name.startswith("auto") for name in dir(mod.XWorkflow))
+
+
+@pytest.mark.parametrize("mention", [{"text": "no id"}, {"id": None}, {"id": "  "}])
+async def test_reply_draft_requires_present_target(mention):
+    transport = CountingTransport(bind_routes())
+    repo = AccountRepository(":memory:")
+    try:
+        _, workflow = _assemble(transport, repo)
+        with pytest.raises(ValueError, match="in_reply_to"):
+            await workflow.prepare_reply_draft(ACC1, "回复", mention=mention)
+        assert await workflow._posts.list_drafts(ACC1) == []
+    finally:
+        repo.close()

@@ -30,7 +30,7 @@ class RepeatDetector:
             self.groups[group_id] = GroupState(context_size=getattr(self.config, "CONTEXT_SIZE", 300))
         return self.groups[group_id]
 
-    def check_and_record_repeat(self, content: str, group_id: int) -> bool:
+    def check_and_record_repeat(self, content: str, group_id: int, user_id: int | None = None) -> bool:
         """返回 True 表示应复读"""
         if not content or len(content.strip()) < 2 or content.startswith("/"):
             return False
@@ -44,9 +44,16 @@ class RepeatDetector:
             state.msg_timestamps[cache_key] = deque()
         queue = state.msg_timestamps[cache_key]
         window = self.config.REPEAT_WINDOW
-        while queue and now - queue[0] > window:
+        while queue and now - queue[0][0] > window:
             queue.popleft()
-        queue.append(now)
+        # 每人仅保留最近的一票。未传身份的历史接口仍按出现次数统计。
+        if user_id is not None:
+            previous = next((item for item in queue if item[1] == user_id), None)
+            if previous is not None:
+                queue.remove(previous)
+        queue.append((now, user_id))
+        while len(queue) > max(1, self.config.REPEAT_THRESHOLD):
+            queue.popleft()
         # 缓存上限：淘汰最旧条目（dict 保持插入序，近似 LRU）
         if len(state.msg_timestamps) > self._MAX_CACHE_ENTRIES:
             for k in list(islice(state.msg_timestamps, self._EVICT_BATCH)):

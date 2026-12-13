@@ -18,7 +18,7 @@ CredentialService 三库）与 §4（reverse_ws 多连接复用属阶段二，�
   打开三库；模块级缓存避免每个请求重复建连接）。
 - ``get_platform_services(request)``：handler 取数入口。优先读
   ``request.app["platform_services"]``（main 组合根 / 测试注入），未注入时回落
-  到 ``request.app["webui_server"].config`` 的 SETTINGS_DB_PATH 同目录规则。
+  到 ``request.app[WEBUI_SERVER_KEY].config`` 的 SETTINGS_DB_PATH 同目录规则。
   ``request.app["multi_account_ws_server"]``（可选，main 注入或测试注入）
   决定反向 WS 可用性。
 """
@@ -26,11 +26,17 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from src.config_store.credentials import CredentialService
 from src.config_store.store import ConfigStore
 from src.repositories.account_repository import AccountRepository
+from src.transport.webui_lifecycle import (
+    APP_DEPLOY_ENGINE_KEY,
+    BUSINESS_SERVICES_KEY,
+    PLATFORM_SERVICES_KEY,
+    WEBUI_SERVER_KEY,
+)
 
 from .platform_pages import account_page_url
 
@@ -98,15 +104,14 @@ def get_platform_services(request: Any) -> PlatformServices:
     """handler 取数入口（约定 request.app 为 aiohttp Application 的字典式容器）。
 
     优先级：``app["platform_services"]``（组合根 / 测试注入，含反向 WS 句柄）
-    > 由 ``app["webui_server"].config`` 懒打开三库（生产默认路径，
+    > 由 ``app[WEBUI_SERVER_KEY].config`` 懒打开三库（生产默认路径，
     reverse_ws 不可用——main.py 尚未把 MultiAccountWSServer 注入 WebUI，
     属阶段二装配事项，如实禁用）。
     """
-    app = request.app
-    injected = app.get("platform_services")
+    injected = app_get(request, "platform_services")
     if isinstance(injected, PlatformServices):
         return injected
-    server = app.get("webui_server")
+    server = app_get(request, "webui_server")
     settings_db_path = str(getattr(getattr(server, "config", None), "SETTINGS_DB_PATH", "./data/settings.db"))
     return PlatformServices.open(settings_db_path)
 
@@ -122,9 +127,20 @@ def get_reverse_ws_endpoint(request: Any) -> Optional[tuple[str, int]]:
     return None
 
 
+_APP_KEYS = {
+    "webui_server": WEBUI_SERVER_KEY,
+    "platform_services": PLATFORM_SERVICES_KEY,
+    "business_services": BUSINESS_SERVICES_KEY,
+    "app_deploy_engine": APP_DEPLOY_ENGINE_KEY,
+}
+
+
 def app_get(request: Any, key: str, default: Any = None) -> Any:
     """安全的 app 取值（兼容 aiohttp Application 与测试桩）。"""
     try:
+        app_key = _APP_KEYS.get(key)
+        if app_key is not None and app_key in request.app:
+            return request.app[app_key]
         return request.app.get(key, default)
     except AttributeError:
         return default
@@ -211,11 +227,56 @@ def pending_event_counts(request: Any) -> dict[str, int]:
     return {str(k): int(v) for k, v in injected.items() if isinstance(v, (int, float))}
 
 
+# --- B3-UI 账号会话页的业务服务（收件存储 + 发件出站 + 装配运行时） ---
+
+
+@dataclass
+class BusinessServices:
+    """账号业务收件/发件服务（B3-UI 会话页取数入口；组合根注入，未注入为 None）。
+
+    - ``repository``：B1 收件存储（``BusinessRepository``）——会话/消息/操作记录；
+    - ``outbox``：B3 发件出站（``BusinessOutbox``）——文本回复出站 + 三态回执落库；
+    - ``runtime_resolver``：``account_id -> AccountRuntime``（装配运行时；无装配或
+      未上线返回 None——页面如实提示无法发送，不假装可用）。
+
+    与 ``PlatformServices`` 同一注入风格：``app["business_services"]`` 优先，
+    未注入时回落 ``webui_server`` 的组合根属性（main.py 装配设置）。
+    """
+
+    repository: Any = None
+    outbox: Any = None
+    runtime_resolver: Callable[[str], Optional[Any]] = field(default=lambda _aid: None, repr=False)
+
+
+def get_business_services(request: Any) -> Optional[BusinessServices]:
+    """handler 取数入口：``app["business_services"]``（组合根 / 测试注入）>
+    ``webui_server`` 属性回落（main.py 装配的 ``_business_repository`` 等）。
+
+    两处都没有时返回 None——会话页渲染「业务收件流尚未装配」的诚实空态。
+    """
+    injected = app_get(request, "business_services")
+    if isinstance(injected, BusinessServices):
+        return injected
+    server = app_get(request, "webui_server")
+    repository = getattr(server, "_business_repository", None)
+    outbox = getattr(server, "_business_outbox", None)
+    if repository is None and outbox is None:
+        return None
+    resolver = getattr(server, "_business_runtime_resolver", None)
+    return BusinessServices(
+        repository=repository,
+        outbox=outbox,
+        runtime_resolver=resolver if callable(resolver) else (lambda _aid: None),
+    )
+
+
 __all__ = [
+    "BusinessServices",
     "PlatformServices",
     "account_connection_statuses",
     "account_status_map",
     "collect_problems",
+    "get_business_services",
     "get_platform_services",
     "get_reverse_ws_endpoint",
     "pending_event_counts",

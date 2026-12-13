@@ -1,0 +1,27 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+________ test_production_assembled_sender_stops_after_account_disabled _________
+
+stores = <tests.test_account_assembly._Stores object at 0x7f5776f717f0>
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-39/test_production_assembled_send0')
+
+    async def test_production_assembled_sender_stops_after_account_disabled(stores, tmp_path):
+        from dataclasses import replace
+    
+        gateway, repo, outbox, assembler, runtimes = await _make_b3_world(stores,tmp_path=tmp_path)
+        try:
+            await _start_with_gateways(assembler,runtimes)
+            assert await gateway.wait_for_client()
+            sender = assembler.get(_ACCOUNT_ID).sender
+            assert (await sender.send_group_receipt(_session_key(),'before')).state == 'accepted'
+            stores.repo.upsert(replace(stores.repo.get(_ACCOUNT_ID),status='disabled'))
+>           assert (await sender.send_group_receipt(_session_key(),'after')).state == 'failed'
+E           AssertionError: assert 'accepted' == 'failed'
+E             
+E             - failed
+E             + accepted
+
+tests/test_business_outbox.py:661: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_business_outbox.py::test_production_assembled_sender_stops_after_account_disabled
+1 failed in 0.83s

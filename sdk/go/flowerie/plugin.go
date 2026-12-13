@@ -14,6 +14,7 @@ package flowerie
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -579,13 +580,10 @@ func (p *Plugin) handle(msg message) bool {
 		}()
 	case "storage.get":
 		key, _ := params["key"].(string)
-		value, found := p.ctx.StorageGet(key)
-		if !validKey(key) {
-			p.replyResult(msg.ID, map[string]any{"ok": false, "error": "存储键非法（字母数字开头 ≤64，允许 . _ -）"})
+		value, _, err := p.ctx.readStorage(key)
+		if err != nil {
+			p.replyResult(msg.ID, map[string]any{"ok": false, "error": err.Error()})
 			return false
-		}
-		if !found {
-			value = nil
 		}
 		p.replyResult(msg.ID, map[string]any{"ok": true, "value": value})
 	case "storage.set":
@@ -852,6 +850,10 @@ func (c *Context) QzoneHistory(limit int) (map[string]any, error) {
 // QzoneRights calls the qzone_rights plugin action.
 func (c *Context) QzoneRights() (map[string]any, error) {
 	return c.Action("qzone_rights", map[string]any{})
+}
+
+func (c *Context) ReminderPolicy() (map[string]any, error) {
+	return c.Action("reminder_policy", map[string]any{})
 }
 
 // AutomationStatus calls the automation_status plugin action.
@@ -1321,19 +1323,28 @@ func (c *Context) storagePath(key string) (string, error) {
 
 // StorageGet 读取一个键；不存在返回 (nil, false)。
 func (c *Context) StorageGet(key string) (any, bool) {
+	value, found, _ := c.readStorage(key)
+	return value, found
+}
+
+// 协议层区分缺失和读取失败，同时保留旧插件的 StorageGet 签名。
+func (c *Context) readStorage(key string) (any, bool, error) {
 	path, err := c.storagePath(key)
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, false, nil
+	}
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	var value any
-	if json.Unmarshal(data, &value) != nil {
-		return nil, false
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &value); err != nil {
+		return nil, false, err
 	}
-	return value, true
+	return value, true, nil
 }
 
 // StorageSet 写入一个键（有大小与数量上限）。
@@ -1398,12 +1409,22 @@ func (c *Context) StorageList(prefix string) []string {
 
 func (c *Context) configPath() string { return filepath.Join(c.DataDir, "config.json") }
 
-func (c *Context) configOverlay() map[string]any {
-	out := map[string]any{}
-	if data, err := os.ReadFile(c.configPath()); err == nil {
-		_ = json.Unmarshal(data, &out)
+func (c *Context) configOverlay() (map[string]any, error) {
+	data, err := os.ReadFile(c.configPath())
+	if os.IsNotExist(err) {
+		return map[string]any{}, nil
 	}
-	return out
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, errors.New("配置文件应为 JSON 对象")
+	}
+	return out, nil
 }
 
 // ConfigGet 返回操作员配置 + 插件覆盖层（操作员的值优先）。
@@ -1412,7 +1433,10 @@ func (c *Context) ConfigGet(keys []string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	merged := c.configOverlay()
+	merged, err := c.configOverlay()
+	if err != nil {
+		merged = map[string]any{}
+	}
 	if values, ok := res["values"].(map[string]any); ok {
 		for k, v := range values {
 			merged[k] = v
@@ -1432,7 +1456,10 @@ func (c *Context) ConfigGet(keys []string) (map[string]any, error) {
 
 // ConfigSet 写入插件自己的覆盖层（改不了操作员的全局配置）。
 func (c *Context) ConfigSet(values map[string]any) ([]string, error) {
-	overlay := c.configOverlay()
+	overlay, err := c.configOverlay()
+	if err != nil {
+		return nil, err
+	}
 	saved := []string{}
 	for k, v := range values {
 		if !validKey(k) {

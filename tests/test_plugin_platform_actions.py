@@ -81,6 +81,8 @@ async def test_platform_read_queries_and_automation(platform):
     assert (await call("qzone_rights"))["default_ugc_right"] == 1
     assert (await manager._handle_action("reader", "qzone_history", {}))["denied"]
     flags = (await call("automation_status"))["features"]
+    policy = await call("reminder_policy")
+    assert policy["ok"] and type(policy["quiet"]) is bool and policy["grace_seconds"] == 43200
     assert flags["AI_SEARCH_ENABLED"] and "AI_TOOL_PROMPT" not in flags
     try:
         result = await call("schedule_register", kind="delay", when=100, name="example")

@@ -1,0 +1,415 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "studio"
+msgstr "X Studio"
+
+msgid "eyebrow"
+msgstr "Public Conversations"
+
+msgid "subtitle"
+msgstr "Public conversations and publishing. No private or group memory."
+
+msgid "today"
+msgstr "Today"
+
+msgid "discuss"
+msgstr "Conversations"
+
+msgid "edit"
+msgstr "Editor"
+
+msgid "memory"
+msgstr "Memory & commitments"
+
+msgid "history"
+msgstr "Publishing history"
+
+msgid "access"
+msgstr "Access & usage"
+
+msgid "confirm"
+msgstr "Confirm action"
+
+msgid "finish"
+msgstr "Return to Flowerie and finish authorization"
+
+msgid "bind"
+msgstr "Connect X account"
+
+msgid "authorizeConsent"
+msgstr "Authorize selected scopes. Polling starts off."
+
+msgid "setup"
+msgstr "Configure client ID and full callback URL in the process environment and restart."
+
+msgid "permissions"
+msgstr "Permissions"
+
+msgid "read"
+msgstr "Read and draft locally"
+
+msgid "write"
+msgstr "Read and publish"
+
+msgid "mediaScope"
+msgstr "Read, publish and upload images"
+
+msgid "legacy"
+msgstr "Legacy entry. Connect via X authorization."
+
+msgid "open"
+msgstr "Open"
+
+msgid "active"
+msgstr "Connected"
+
+msgid "offline"
+msgstr "Disconnected or authorization expired"
+
+msgid "switch"
+msgstr "Accounts"
+
+msgid "empty"
+msgstr "No records yet"
+
+msgid "prev"
+msgstr "Previous"
+
+msgid "next"
+msgstr "Next"
+
+msgid "mentions"
+msgstr "New mentions"
+
+msgid "editing"
+msgstr "Editing"
+
+msgid "follow"
+msgstr "Follow-ups"
+
+msgid "unknown"
+msgstr "Unconfirmed. Do not resend."
+
+msgid "sync"
+msgstr "Sync mentions"
+
+msgid "last"
+msgstr "Last full sync"
+
+msgid "author"
+msgstr "Author"
+
+msgid "original"
+msgstr "View on X"
+
+msgid "baseline"
+msgstr "First sync · historical"
+
+msgid "quote"
+msgstr "Quote"
+
+msgid "mention"
+msgstr "Direct mention"
+
+msgid "none"
+msgstr "No invitation"
+
+msgid "expand"
+msgstr "Refresh context"
+
+msgid "mute"
+msgstr "Dismiss"
+
+msgid "reply"
+msgstr "Reply to"
+
+msgid "import"
+msgstr "Import public post"
+
+msgid "link"
+msgstr "Post URL or ID"
+
+msgid "title"
+msgstr "Title"
+
+msgid "deadline"
+msgstr "Optional time within 30 days, e.g. 2027-01-02T09:00+08:00"
+
+msgid "case"
+msgstr "Save follow-up"
+
+msgid "forget"
+msgstr "Remove local data"
+
+msgid "removeConfirm"
+msgstr "Erase local content, history and linked drafts. Irreversible."
+
+msgid "publicOnly"
+msgstr "Use approved public facts only. Changes invalidate dependent drafts."
+
+msgid "content"
+msgstr "Text"
+
+msgid "source"
+msgstr "Public source and permission"
+
+msgid "publicConfirm"
+msgstr "Cleared for public use"
+
+msgid "fact"
+msgstr "Public fact"
+
+msgid "past"
+msgstr "History and revisions"
+
+msgid "current"
+msgstr "Current"
+
+msgid "media"
+msgstr "Public assets"
+
+msgid "image"
+msgstr "Still JPG, PNG or WebP up to 850 KB"
+
+msgid "alt"
+msgstr "Image description"
+
+msgid "separator"
+msgstr "Up to 280 weighted characters per part. Separate with --- on its own line. Image on first part only."
+
+msgid "compose"
+msgstr "Save draft"
+
+msgid "suggest"
+msgstr "Suggest draft"
+
+msgid "topic"
+msgstr "Topic and instructions"
+
+msgid "aiConsent"
+msgstr "Share this branch, selected fact, topic and recent published titles with the configured model"
+
+msgid "newDraft"
+msgstr "New original post"
+
+msgid "preview"
+msgstr "Public preview"
+
+msgid "schedule"
+msgstr "Schedule"
+
+msgid "similar"
+msgstr "Similar content. Review before posting."
+
+msgid "threadHint"
+msgstr "Confirm each part. Copy the draft if threading is unavailable."
+
+msgid "revise"
+msgstr "Edit as new revision"
+
+msgid "readonly"
+msgstr "Read-only access"
+
+msgid "approval"
+msgstr "Verify identity and text. A time authorizes automatic public posting then. Leave blank for manual delivery."
+
+msgid "approve"
+msgstr "Approve revision"
+
+msgid "publish"
+msgstr "Publish this part publicly"
+
+msgid "publicSend"
+msgstr "Confirm public posting to X from this account"
+
+msgid "cancel"
+msgstr "Cancel draft"
+
+msgid "segment"
+msgstr "Part"
+
+msgid "metrics"
+msgstr "Update metrics"
+
+msgid "reconcile"
+msgstr "Verify receipt"
+
+msgid "profile"
+msgstr "Profile"
+
+msgid "creator"
+msgstr "Creator"
+
+msgid "project"
+msgstr "Project maintainer"
+
+msgid "community"
+msgstr "Community"
+
+msgid "limit"
+msgstr "Account daily API request cap"
+
+msgid "auto"
+msgstr "Poll mentions every 15 minutes normally"
+
+msgid "model"
+msgstr "Enable manual model drafts"
+
+msgid "settings"
+msgstr "Save preferences"
+
+msgid "settingsConsent"
+msgstr "Confirm settings. Usage may incur charges."
+
+msgid "disconnect"
+msgstr "Disconnect locally"
+
+msgid "disconnectHint"
+msgstr "Stop polling and scheduling and remove local tokens. Revoke app access on X separately."
+
+msgid "app"
+msgstr "App API calls today"
+
+msgid "modelCalls"
+msgstr "Model drafts today"
+
+msgid "nextSync"
+msgstr "Next sync"
+
+msgid "usage"
+msgstr "Usage today · UTC"
+
+msgid "cost"
+msgstr "Request limits exclude authorization. Check X for actual charges."
+
+msgid "ok"
+msgstr "OK"
+
+msgid "new"
+msgstr "New"
+
+msgid "merged"
+msgstr "Merged"
+
+msgid "muted"
+msgstr "Dismissed"
+
+msgid "resolved"
+msgstr "Resolved"
+
+msgid "quiet"
+msgstr "No response suggested"
+
+msgid "review"
+msgstr "Manual review"
+
+msgid "uninvited"
+msgstr "Not invited or opted out"
+
+msgid "correct"
+msgstr "Verify correction"
+
+msgid "clarify"
+msgstr "Ask for reproduction details"
+
+msgid "answer"
+msgstr "Consider a reply"
+
+msgid "feedback"
+msgstr "Feedback"
+
+msgid "done"
+msgstr "Done"
+
+msgid "candidate"
+msgstr "Possible commitment"
+
+msgid "approved"
+msgstr "Approved"
+
+msgid "partial"
+msgstr "Partially published"
+
+msgid "sent"
+msgstr "Published"
+
+msgid "cancelled"
+msgstr "Cancelled"
+
+msgid "scheduled"
+msgstr "Scheduled"
+
+msgid "retry"
+msgstr "Not sent. Reapprove."
+
+msgid "failed"
+msgstr "Failed"
+
+msgid "stale"
+msgstr "Revision or evidence changed. Refresh."
+
+msgid "invalid"
+msgstr "Invalid input"
+
+msgid "network"
+msgstr "Unavailable. Check records."
+
+msgid "expired"
+msgstr "Session expired. Restart."
+
+msgid "busy"
+msgstr "Too many pending requests"
+
+msgid "identity"
+msgstr "Account mismatch"
+
+msgid "authorize"
+msgstr "Reconnect X"
+
+msgid "missing"
+msgstr "Record unavailable"
+
+msgid "budget"
+msgstr "Insufficient daily allowance"
+
+msgid "limited"
+msgstr "Rate limited"
+
+msgid "removed"
+msgstr "Source unavailable"
+
+msgid "forbidden"
+msgstr "Access or replies restricted"
+
+msgid "bad_request"
+msgstr "Invalid API parameters"
+
+msgid "rejected"
+msgstr "Request rejected"
+
+msgid "incomplete"
+msgstr "Incomplete context or sync"
+
+msgid "length"
+msgstr "Check length, parts and image size"
+
+msgid "answered"
+msgstr "Already replied"
+
+msgid "model_off"
+msgstr "Model drafts disabled"
+
+msgid "model_failed"
+msgstr "No draft returned"
+
+msgid "threads"
+msgstr "Threading disabled"
+
+msgid "duplicate"
+msgstr "Duplicate or unresolved attempt"
+
+msgid "mismatch"
+msgstr "Receipt mismatch. Still unconfirmed."

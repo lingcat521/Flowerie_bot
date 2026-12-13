@@ -1,0 +1,200 @@
+# Flowerie i18n inbox namespace — nl-NL（P1-P3 占位：空译文）
+# 翻译交付属 L5 的卡；空状态下 check_resources() 必须报错，不得冒充已交付。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.page_title"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.legend"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.hint"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.empty"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.pending_link"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.type_group"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.type_private"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.type_channel"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.type_temp"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.state_open"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.state_taken"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.state_resolved"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.state_closed"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.last_active"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.no_preview"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.open_button"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.next_page"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.detail_legend"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.back_list"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.no_messages"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.dir_inbound"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.dir_outbound"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.dir_echo"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.reply_title"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.reply_target"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.reply_placeholder"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.reply_submit"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.reply_empty_error"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.no_runtime"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.not_wired"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.receipt_accepted"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.receipt_unknown"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.receipt_failed"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.receipt_duplicate"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.w2_placeholder"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.pending_page_title"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.pending_legend"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.pending_hint"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.pending_empty"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.confirm_label"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.confirm_button"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.mark_failed_button"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.confirm_missing"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.confirm_conflict"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.confirm_done"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.mark_failed_done"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.invalid_session_key"
+msgstr ""
+
+#. 占位条目（待 L5 翻译交付）
+msgid "chats.session_not_found"
+msgstr ""
+

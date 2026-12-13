@@ -457,6 +457,27 @@ BUILTIN_KEYS: tuple[ConfigKey, ...] = (
          description="用户原话记忆保留天数（0=永久保留）"),
     _key("MODEL_MEMORY_TTL_DAYS", "int", 30, validation={"min": 0, "max": 36500},
          description="AI 推断记忆（model）保留天数（低信任，超期自动过期）"),
+    # ---- 业务接管（B4；键名沿用 B2 实际读取的 business.enabled，小写点分命名；账号级
+    #      非继承键 business.auto_reply_sessions / business.x_poll_enabled 由
+    #      src/services/business_config.py 的 register_business_keys 运行时登记）----
+    _key("business.enabled", "bool", False,
+         description="业务接管总开关（默认关：未显式开启前事件一律走原路由；account 作用域可覆盖）"),
+    _key("business.inbox_retention_days", "int", 30, validation={"min": 0, "max": 36500},
+         description="业务收件保留天数（0=永久；可按账号继承覆盖，prune_inbox 只删该账号的过期会话/消息）"),
+    _key("business.auto_reply_policy", "enum", "off", validation={"enum": ["off", "allowed_only", "all"]},
+         description="自动答复范围（一次只允许一条自动回复路径：off=关 / allowed_only=仅允许清单会话 / all=全部）"),
+    # ---- 记忆版本化清理（3.1；默认关=记忆永久保留，贴合按年长期保存的用法；
+    #      清理只在单用户单群维度，优先清 expired，current 最后才动）----
+    _key("memory.cleanup_enabled", "bool", False,
+         description="记忆自动清理开关（默认关=永久保留；开=达到条数上限后按周期清理）"),
+    _key("memory.cleanup_max_notes", "int", 50, validation={"min": 1},
+         description="触发清理的条数上限（单用户单群维度，含历史版本）"),
+    _key("memory.cleanup_keep", "int", 25, validation={"min": 1},
+         description="清理后保留的最近条数（不足上限不触发；优先保留 current）"),
+    _key("memory.cleanup_period", "enum", "monthly", validation={"enum": ["daily", "monthly", "yearly"]},
+         description="清理周期：daily=按日 / monthly=按月（每月 1 日）/ yearly=按年（每年 1 月 1 日）"),
+    _key("memory.cleanup_time", "str", "03:00", validation={"regex": r"^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+         description="清理执行时刻（HH:MM 24 小时制；与周期共同决定下一次清理时间）"),
 )
 
 # ---------- env_managed 键（启动环境管理，面板只读，写拒绝） ----------

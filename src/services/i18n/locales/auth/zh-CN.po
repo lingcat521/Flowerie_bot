@@ -1,0 +1,82 @@
+# Flowerie i18n auth 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 认证页品牌口号
+msgid "tagline"
+msgstr "让每一次连接，都井然有序。"
+
+#. 登录页标题
+msgid "login.title"
+msgstr "登录 · 花璃"
+
+#. 登录页主标题
+msgid "login.heading"
+msgstr "登录管理后台"
+
+#. 登录页副标题
+msgid "login.sub"
+msgstr "使用管理员账号登录花璃。"
+
+#. 用户名字段标签
+msgid "field.username"
+msgstr "用户名"
+
+#. 密码字段标签
+msgid "field.password"
+msgstr "密码"
+
+#. 登录提交按钮
+msgid "login.submit"
+msgstr "登录"
+
+#. 登录页注册入口链接
+msgid "login.register_link"
+msgstr "注册管理员账号"
+
+#. 注册页标题
+msgid "register.title"
+msgstr "注册 · 花璃"
+
+#. 注册页主标题
+msgid "register.heading"
+msgstr "创建管理员账号"
+
+#. 注册页副标题
+msgid "register.sub"
+msgstr "注册仅在首次初始化时开放。创建账号后，公开注册将关闭。"
+
+#. 注册页用户名标签
+msgid "register.username_label"
+msgstr "新用户名（3~32 字符）"
+
+#. 注册页密码标签
+msgid "register.password_label"
+msgstr "新密码（至少 6 位）"
+
+#. 注册提交按钮
+msgid "register.submit"
+msgstr "注册首个管理员"
+
+#. 返回登录链接
+msgid "login.back_link"
+msgstr "返回登录"
+
+#. 注册已关闭页标题
+msgid "closed.title"
+msgstr "注册已关闭 · 花璃"
+
+#. 注册已关闭页主标题
+msgid "closed.heading"
+msgstr "注册已关闭"
+
+#. 注册已关闭页副标题
+msgid "closed.sub"
+msgstr "系统已完成管理员账号初始化，公开注册已永久关闭。"
+
+#. 注册已关闭页提示
+msgid "closed.hint"
+msgstr "如需修改账号，请登录后打开「用户状态」。"

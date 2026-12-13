@@ -1,0 +1,415 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "studio"
+msgstr "X スタジオ"
+
+msgid "eyebrow"
+msgstr "Public Conversations"
+
+msgid "subtitle"
+msgstr "公開の会話と投稿を管理。個別・グループの記憶は読み込みません。"
+
+msgid "today"
+msgstr "今日"
+
+msgid "discuss"
+msgstr "会話"
+
+msgid "edit"
+msgstr "作成"
+
+msgid "memory"
+msgstr "記憶と約束"
+
+msgid "history"
+msgstr "投稿履歴"
+
+msgid "access"
+msgstr "認可と使用量"
+
+msgid "confirm"
+msgstr "確認する"
+
+msgid "finish"
+msgstr "Flowerie に戻り認可を完了"
+
+msgid "bind"
+msgstr "X アカウントを連携"
+
+msgid "authorizeConsent"
+msgstr "選択した権限を許可。自動同期は初期状態でオフ"
+
+msgid "setup"
+msgstr "環境変数にクライアント ID とコールバック URL を設定して再起動してください。"
+
+msgid "permissions"
+msgstr "権限"
+
+msgid "read"
+msgstr "読み取りと下書き"
+
+msgid "write"
+msgstr "読み取りと投稿"
+
+msgid "mediaScope"
+msgstr "読み取り、投稿と画像アップロード"
+
+msgid "legacy"
+msgstr "旧アカウント。X 連携が必要です"
+
+msgid "open"
+msgstr "開く"
+
+msgid "active"
+msgstr "連携中"
+
+msgid "offline"
+msgstr "未連携または認可切れ"
+
+msgid "switch"
+msgstr "切替"
+
+msgid "empty"
+msgstr "記録はありません"
+
+msgid "prev"
+msgstr "前へ"
+
+msgid "next"
+msgstr "次へ"
+
+msgid "mentions"
+msgstr "新着メンション"
+
+msgid "editing"
+msgstr "編集中"
+
+msgid "follow"
+msgstr "フォロー"
+
+msgid "unknown"
+msgstr "要確認・再送禁止"
+
+msgid "sync"
+msgstr "メンション同期"
+
+msgid "last"
+msgstr "最終同期"
+
+msgid "author"
+msgstr "投稿者"
+
+msgid "original"
+msgstr "元の投稿"
+
+msgid "baseline"
+msgstr "初回同期・履歴"
+
+msgid "quote"
+msgstr "引用"
+
+msgid "mention"
+msgstr "直接メンション"
+
+msgid "none"
+msgstr "招待なし"
+
+msgid "expand"
+msgstr "前後を更新"
+
+msgid "mute"
+msgstr "対応不要"
+
+msgid "reply"
+msgstr "返信先"
+
+msgid "import"
+msgstr "公開投稿を取得"
+
+msgid "link"
+msgstr "投稿の URL または ID"
+
+msgid "title"
+msgstr "タイトル"
+
+msgid "deadline"
+msgstr "任意日時、30日以内。例 2027-01-02T09:00+08:00"
+
+msgid "case"
+msgstr "フォローを保存"
+
+msgid "forget"
+msgstr "ローカル資料を削除"
+
+msgid "removeConfirm"
+msgstr "内容・履歴・関連する下書きを削除。復元不可"
+
+msgid "publicOnly"
+msgstr "公開可能な情報のみ。変更時は関連する下書きが失効します。"
+
+msgid "content"
+msgstr "本文"
+
+msgid "source"
+msgstr "公開元と利用許諾"
+
+msgid "publicConfirm"
+msgstr "公開利用を許可済み"
+
+msgid "fact"
+msgstr "公開情報"
+
+msgid "past"
+msgstr "履歴と修正"
+
+msgid "current"
+msgstr "現在"
+
+msgid "media"
+msgstr "公開素材"
+
+msgid "image"
+msgstr "静止画 JPG・PNG・WebP、850 KB まで"
+
+msgid "alt"
+msgstr "画像の説明"
+
+msgid "separator"
+msgstr "各段落は加重 280 文字まで。--- の行で区切り、画像は先頭のみ。"
+
+msgid "compose"
+msgstr "下書きを保存"
+
+msgid "suggest"
+msgstr "下書きを提案"
+
+msgid "topic"
+msgstr "テーマと指示"
+
+msgid "aiConsent"
+msgstr "会話、選択した情報、テーマ、既投稿の題名を設定済みモデルに送信"
+
+msgid "newDraft"
+msgstr "新規投稿"
+
+msgid "preview"
+msgstr "公開プレビュー"
+
+msgid "schedule"
+msgstr "予約"
+
+msgid "similar"
+msgstr "最近の内容と類似。要確認"
+
+msgid "threadHint"
+msgstr "各段を確認。連投無効時は手動コピー可能。"
+
+msgid "revise"
+msgstr "新版を編集"
+
+msgid "readonly"
+msgstr "読み取り専用"
+
+msgid "approval"
+msgstr "アカウントと全文を確認。日時を指定すると自動公開を許可。空欄の場合は手動です。"
+
+msgid "approve"
+msgstr "この版を承認"
+
+msgid "publish"
+msgstr "この段を公開"
+
+msgid "publicSend"
+msgstr "このアカウントで X に公開"
+
+msgid "cancel"
+msgstr "下書きを取消"
+
+msgid "segment"
+msgstr "段落"
+
+msgid "metrics"
+msgstr "反応を更新"
+
+msgid "reconcile"
+msgstr "投稿を照合"
+
+msgid "profile"
+msgstr "スタイル"
+
+msgid "creator"
+msgstr "クリエイター"
+
+msgid "project"
+msgstr "開発者"
+
+msgid "community"
+msgstr "コミュニティ"
+
+msgid "limit"
+msgstr "アカウント別日次 API 上限"
+
+msgid "auto"
+msgstr "通常15分ごとにメンション同期"
+
+msgid "model"
+msgstr "手動 AI 下書きを許可"
+
+msgid "settings"
+msgstr "設定を保存"
+
+msgid "settingsConsent"
+msgstr "設定を確認。利用料が発生する場合があります"
+
+msgid "disconnect"
+msgstr "ローカル連携解除"
+
+msgid "disconnectHint"
+msgstr "同期と予約を停止しローカルトークンを削除。X 側の認可は別途解除してください。"
+
+msgid "app"
+msgstr "アプリの日次 API"
+
+msgid "modelCalls"
+msgstr "本日の AI 下書き"
+
+msgid "nextSync"
+msgstr "次回同期"
+
+msgid "usage"
+msgstr "本日の利用量 · UTC"
+
+msgid "cost"
+msgstr "認可を除く要求回数です。料金は X でご確認ください。"
+
+msgid "ok"
+msgstr "正常"
+
+msgid "new"
+msgstr "新規"
+
+msgid "merged"
+msgstr "統合済み"
+
+msgid "muted"
+msgstr "対応不要"
+
+msgid "resolved"
+msgstr "解決済み"
+
+msgid "quiet"
+msgstr "返信不要"
+
+msgid "review"
+msgstr "要確認"
+
+msgid "uninvited"
+msgstr "招待なし・配信停止"
+
+msgid "correct"
+msgstr "訂正を確認"
+
+msgid "clarify"
+msgstr "再現条件を確認"
+
+msgid "answer"
+msgstr "返信を検討"
+
+msgid "feedback"
+msgstr "フィードバック"
+
+msgid "done"
+msgstr "完了"
+
+msgid "candidate"
+msgstr "約束の候補"
+
+msgid "approved"
+msgstr "承認済み"
+
+msgid "partial"
+msgstr "一部公開済み"
+
+msgid "sent"
+msgstr "公開済み"
+
+msgid "cancelled"
+msgstr "取消済み"
+
+msgid "scheduled"
+msgstr "予約済み"
+
+msgid "retry"
+msgstr "未送信、要再承認"
+
+msgid "failed"
+msgstr "失敗"
+
+msgid "stale"
+msgstr "内容変更、再読み込みしてください"
+
+msgid "invalid"
+msgstr "入力が無効です"
+
+msgid "network"
+msgstr "一時的に利用不可。記録を確認"
+
+msgid "expired"
+msgstr "期限切れ、再試行してください"
+
+msgid "busy"
+msgstr "認可待ちが多すぎます"
+
+msgid "identity"
+msgstr "アカウント不一致"
+
+msgid "authorize"
+msgstr "再認可してください"
+
+msgid "missing"
+msgstr "記録なし"
+
+msgid "budget"
+msgstr "本日の上限"
+
+msgid "limited"
+msgstr "レート制限中"
+
+msgid "removed"
+msgstr "参照先なし"
+
+msgid "forbidden"
+msgstr "権限または返信制限"
+
+msgid "bad_request"
+msgstr "パラメーターが無効"
+
+msgid "rejected"
+msgstr "リクエスト拒否"
+
+msgid "incomplete"
+msgstr "一部の情報が不足"
+
+msgid "length"
+msgstr "長さと画像サイズを確認"
+
+msgid "answered"
+msgstr "返信済み"
+
+msgid "model_off"
+msgstr "AI 下書き無効"
+
+msgid "model_failed"
+msgstr "下書き生成失敗"
+
+msgid "threads"
+msgstr "連投無効"
+
+msgid "duplicate"
+msgstr "重複または要確認"
+
+msgid "mismatch"
+msgstr "投稿不一致、未確認"

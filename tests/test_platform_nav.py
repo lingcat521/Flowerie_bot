@@ -255,7 +255,7 @@ def test_render_has_no_script_and_uses_panel_routes():
 
 def test_render_structure_and_collapsible_details():
     platforms, accounts = _basic_nav()
-    html = render_platform_nav_html(build_platform_nav(platforms, accounts))
+    html = render_platform_nav_html(build_platform_nav(platforms, accounts), mobile=True)
     assert '<nav class="tabs platform-nav"' in html
     assert 'data-theme="default"' in html
     assert html.count('<details class="nav-section platform-section"') == 3  # qq/wechat/telegram
@@ -263,11 +263,12 @@ def test_render_structure_and_collapsible_details():
     # 每个软件都带「账号与连接」首页与「添加账号」
     assert html.count("账号与连接") == 3
     assert "＞ 添加账号" not in html
-    assert "＋ 添加账号" in html  # 全局入口恒在
+    assert 'href="' + ADD_ACCOUNT_URL + '"' in html
+    assert '</svg><span>添加账号</span>' in html
     assert ADD_ACCOUNT_URL in html
     # 分组标签
-    for label in ("总览", "软件", "其他软件", "插件与系统"):
-        assert f'<p class="nav-label">{label}</p>' in html
+    for label in ("工作台", "软件与账号", "其他软件", "工具与扩展"):
+        assert f'<summary>{label}</summary>' in html
     # 合成入口链接
     assert f'href="{OVERVIEW_URL}"' in html
     assert f'href="{APPS_URL}"' in html
@@ -277,7 +278,7 @@ def test_render_structure_and_collapsible_details():
 def test_render_active_highlights_and_open_state():
     platforms, accounts = _basic_nav()
     nav = build_platform_nav(platforms, accounts, current_platform="wechat", current_account="acc_cccccccc")
-    html = render_platform_nav_html(nav)
+    html = render_platform_nav_html(nav, mobile=True)
     # 当前账号链接带 active + aria-current，所在软件分组默认展开
     assert 'class="tab active" href="/panel/platforms/wechat/accounts/acc_cccccccc"' in html
     assert 'aria-current="page"' in html
@@ -291,7 +292,7 @@ def test_render_badges_for_status_and_pending():
     platforms, accounts = _basic_nav()
     status_map = {"acc_aaaaaaaa": "online", "acc_cccccccc": "unclaimed"}
     pending_map = {"acc_aaaaaaaa": 3}
-    html = render_platform_nav_html(build_platform_nav(platforms, accounts, status_map=status_map, pending_map=pending_map))
+    html = render_platform_nav_html(build_platform_nav(platforms, accounts, status_map=status_map, pending_map=pending_map), mobile=True)
     assert '<span class="badge ok">在线</span>' in html  # 在线账号角标
     assert '<span class="badge err">待认领</span>' in html  # 待认领账号角标
     assert '<span class="badge warn" title="待处理事件/问题">3</span>' in html  # 待处理计数
@@ -364,3 +365,26 @@ def test_resolve_legacy_route_unknown_falls_back_to_panel():
     assert resolve_legacy_route("/some/where/else") == "/panel"
     assert resolve_legacy_route("") == "/panel"
     assert resolve_legacy_route(None) == "/panel"
+
+
+def test_desktop_uses_grouped_links_and_active_account_hierarchy():
+    platforms, accounts = _basic_nav()
+    nav = build_platform_nav(platforms, accounts, current_platform="qq", current_account="acc_aaaaaaaa")
+    html = render_platform_nav_html(nav)
+    assert '<details' not in html
+    assert '<ul class="account-nav" aria-label="QQ账号">' in html
+    assert 'href="/panel/platforms/qq/accounts/acc_aaaaaaaa" aria-current="page"' in html
+    assert 'href="/panel/platforms/wechat/accounts/acc_cccccccc"' not in html
+    assert '/panel?tab=appearance' in html
+
+
+@pytest.mark.parametrize(("path", "expected"), [
+    ("/panel/apps/demo/upgrade/confirm", "upgrade"),
+    ("/panel/apps/upgrade", "app-detail"),
+    ("/panel/apps/install", "apps"),
+    ("/panel/platforms/qq/accounts/acc_aaaaaaaa/connections/new", "connection-new"),
+])
+def test_heading_identity_follows_routes_not_user_names(path, expected):
+    from src.services.webui_render.workspace_style import workspace_page_kind
+
+    assert workspace_page_kind(path) == expected

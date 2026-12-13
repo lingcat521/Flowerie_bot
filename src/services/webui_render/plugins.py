@@ -12,7 +12,7 @@ _PROTECTION_LABELS = {"normal": "Normal（推荐：完整限制）",
                       "relaxed": "Relaxed（放宽非必要限制）",
                       "unsafe": "Unsafe（仅可信插件 · 作者概不负责）"}
 _PROTECTION_WARN = (
-    "⚠️ 关闭插件保护（Unsafe）将允许插件以更少限制运行：请仅对可信插件使用，风险由管理员自行承担，"
+    "关闭插件保护（Unsafe）将允许插件以更少限制运行：请仅对可信插件使用，风险由管理员自行承担，"
     "作者概不负责。即使关闭保护，插件仍无法绕过：manifest 校验、管理员权限、进程隔离、"
     "日志、崩溃保护、资源限制与权限检查（PermissionManager）。"
 )
@@ -35,7 +35,7 @@ def render_plugin_tab(plugins, protection: str = "normal", plugin_configs=None,
         for p in ("normal", "relaxed", "unsafe")
     )
     parts.append(
-        '<p class="hint">📖 <a class="doc-link" href="/panel/docs/quick-start">新手文档（10 分钟上手）</a> · '
+        f'<p class="hint">{icon("knowledge", "inline-icon")} <a class="doc-link" href="/panel/docs/quick-start">新手文档（10 分钟上手）</a> · '
         '<a class="doc-link" href="https://github.com/lingcat521/Flowerie_bot/blob/main/docs/plugins/plugin-developer-guide.md">完整插件参考</a></p>'
     )
     parts.append(
@@ -44,9 +44,7 @@ def render_plugin_tab(plugins, protection: str = "normal", plugin_configs=None,
         f'{opts}'
         '<p class="prot-note">保护级别只影响运行时资源限制；无论哪一级，插件权限（PermissionManager）'
         '都必须在启用时由管理员批准，且不会因关闭保护而被绕过。<br>'
-        '⚠️ 关闭插件保护（Unsafe）将允许插件以更少限制运行：请仅对可信插件使用，风险由管理员自行承担，'
-        '作者概不负责。即使关闭保护，插件仍无法绕过：manifest 校验、管理员权限、进程隔离、'
-        '日志、崩溃保护、资源限制与权限检查（PermissionManager）。</p>'
+        f'{icon("warning", "inline-icon warning-icon")} {_esc(_PROTECTION_WARN)}</p>'
         '<button type="submit" class="btn">保存保护级别</button>'
         '</form></fieldset>'
     )

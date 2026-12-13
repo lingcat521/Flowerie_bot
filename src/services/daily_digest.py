@@ -91,11 +91,12 @@ def _seconds_to_next(hour: int, minute: int, tz_name: str,
                      now: Optional[float] = None) -> float:
     """到本地时区下一个 hour:minute 的秒数（正数；中国无 DST）。"""
     tz = ZoneInfo(tz_name or "Asia/Shanghai")
-    ts = datetime.fromtimestamp(now if now is not None else time.time(), tz=tz)
-    nxt = ts.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if nxt <= ts:
+    now = now if now is not None else time.time()
+    ts = datetime.fromtimestamp(now, tz=tz)
+    nxt = ts.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    if nxt.timestamp() <= now:
         nxt = nxt + timedelta(days=1)
-    return max(1.0, (nxt - ts).total_seconds())
+    return max(1.0, nxt.timestamp() - now)
 
 
 def _digest_day_key(ts: float, tz_name: str) -> str:
@@ -240,8 +241,8 @@ class DailyDigestService:
         b = self._buffers.get(group_id)
         return len(b) if b else 0
 
-    def _render_day(self, buf) -> Tuple[str, int]:
-        """把缓冲渲染成对话文本（总字符上限内），返回 (文本, 字符数)。"""
+    def _render_day(self, buf) -> Tuple[str, int, int]:
+        """把缓冲渲染成对话文本（总字符上限内），返回 (文本, 字符数, 已纳入消息数)。"""
         lines, total = [], 0
         for _ts, uid, text in list(buf):
             t = text.replace("\n", " ")[:200]
@@ -253,7 +254,7 @@ class DailyDigestService:
                 break
             lines.append(line)
             total += len(line)
-        return "\n".join(lines), total
+        return "\n".join(lines), total, len(lines)
 
     def budget_allowed(self, group_id: int) -> bool:
         """预算闸门：全局/群级预算耗尽时返回 False（缓冲保留，下轮再试）。
@@ -291,7 +292,7 @@ class DailyDigestService:
         user_message = "\n\n".join(parts)
         try:
             reply, _ = await self.ai.chat_once(
-                user_message, context="（摘要任务，无历史上下文）", custom_prompt="digest",
+                user_message, context="（摘要任务，无历史上下文）", custom_prompt="digest", purpose="digest",
                 max_tokens=int(getattr(self.config, "DIGEST_MAX_TOKENS", 4096) or 4096))
             if self.budget is not None:
                 self.budget.spend(group_id)  # 计入共享预算（不通知）
@@ -317,16 +318,16 @@ class DailyDigestService:
                            extra={"event": "digest_export_failed", "group": group_id})
             return None
 
-    def _land_checkpoint(self, group_id: int, digest_text: str) -> None:
+    def _land_checkpoint(self, group_id: int, day_key: str, digest_text: str) -> None:
         """落地：deque 头部 compact 标记条目（旧摘要先移除保持唯一）+ SQLite。"""
         checkpoint = frame_summary(digest_text)
+        self.store.save(group_id, day_key, checkpoint)
         if self.context is not None:
             try:
                 self.context.set_digest_checkpoint(group_id, checkpoint)
             except Exception as exc:  # noqa: BLE001 - 落地失败不丢摘要本身
                 logger.warning("digest_land_failed group=%s: %s", group_id, exc,
                                extra={"event": "digest_land_failed", "group": group_id})
-        self.store.save(group_id, _digest_day_key(time.time(), self.tz), checkpoint)
 
     # ---------- 单轮（可测试入口） ----------
     async def run_once(self, now: Optional[float] = None) -> dict:
@@ -342,11 +343,11 @@ class DailyDigestService:
                        if len(b) >= self.min_messages]
             for gid in targets[: self.max_groups]:
                 outcome = await self._digest_group(gid, now)
-                if outcome is True:
+                if outcome in ("processed", "exported"):
                     result["groups_processed"] += 1
-                    if self.export_dir:
+                    if outcome == "exported":
                         result["exported"] += 1
-                elif outcome is None:
+                elif outcome == "skipped":
                     result["groups_skipped"] += 1
                 else:
                     result["groups_failed"] += 1
@@ -354,8 +355,8 @@ class DailyDigestService:
             self._running = False
         return result
 
-    async def _digest_group(self, group_id: int, now: float) -> Optional[bool]:
-        """单群摘要：True=完成 / None=跳过 / False=失败（缓冲保留）。
+    async def _digest_group(self, group_id: int, now: float) -> str:
+        """单群摘要：返回 processed / exported / skipped / failed。
 
         数据源（DIGEST_SOURCE）：
         - buffer：内存缓冲（默认；重启丢当天）
@@ -368,38 +369,56 @@ class DailyDigestService:
             base = getattr(self.config, "ARCHIVE_BASE_DIR", "./data/archive") or "./data/archive"
             rows = load_archive_day(base, group_id, day_key, self.tz)
         buf = self._buffers.get(group_id)
+        snapshot = list(buf or ())
+        from_archive = bool(rows)
         # archive 没料（开关没开/没写成功）时回落内存缓冲（双层设计，不硬耦合存档）
         if not rows:
             if buf is None or len(buf) < self.min_messages:
-                return None
-            rows = list(buf)
+                return "skipped"
+            rows = snapshot
         elif len(rows) < self.min_messages:
-            return None
+            return "skipped"
         # 快照选择区间（对应 DSH 语义）：取走期间群照常收新消息，
         # 新消息不进本轮摘要、留在缓冲下一轮——绝不锁群
-        day_text, chars = self._render_day(rows)
+        day_text, chars, used = self._render_day(rows)
         if chars < self.min_messages * 2:
-            return None
+            return "skipped"
         # 预算闸门：全局/群级预算耗尽时跳过本群（缓冲保留，预算恢复后下轮处理；
         # 不计重试——预算拒绝不是 AI 故障）。计入共享 AI 预算，不绕过三层额度。
         if not self.budget_allowed(group_id):
             logger.info("digest_budget_skipped group=%s", group_id,
                         extra={"event": "digest_budget_skipped", "group": group_id})
-            return None
+            return "skipped"
         prior_row = self.store.load(group_id)
         prior = prior_row[1] if prior_row else None
         digest = await self._summarize(group_id, day_text, prior)
         if digest is None:
-            return False
+            return "failed"
         if not is_shrunk(digest, chars):
             logger.warning("digest_not_smaller group=%s (%d >= %d), skipped",
                            group_id, len(digest), chars,
                            extra={"event": "digest_not_smaller", "group": group_id})
-            return False
+            return "failed"
         # 成功才清缓冲（失败保留下轮重试，与 MemeSummary 同款降级）
-        self._buffers.pop(group_id, None)
-        self._land_checkpoint(group_id, digest)
-        exported = self._export_txt(group_id, _digest_day_key(now, self.tz), digest)
+        try:
+            self._land_checkpoint(group_id, day_key, digest)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("digest_save_failed group=%s: %s", group_id, exc)
+            return "failed"
+        if getattr(self, "on_checkpoint", None):
+            try:
+                await self.on_checkpoint(group_id, day_key, int(now))
+            except Exception as exc:
+                logger.warning("agenda_checkpoint_failed error=%s", type(exc).__name__)
+        if buf is not None:
+            # A full deque can evict any part of the snapshot during the AI call.
+            # Compare object identity so even identical new messages survive.
+            consumed = {id(row) for row in (snapshot if from_archive else snapshot[:used])}
+            while buf and id(buf[0]) in consumed:
+                buf.popleft()
+            if not buf:
+                self._buffers.pop(group_id, None)
+        exported = self._export_txt(group_id, day_key, digest)
         logger.info("digest_done group=%s chars=%d->%d export=%s",
                     group_id, chars, len(digest), exported or "(off)",
                     extra={"event": "digest_done", "group": group_id})
@@ -411,7 +430,7 @@ class DailyDigestService:
             except Exception as exc:  # noqa: BLE001 - 画像失败不影响摘要主流程
                 logger.warning("profile_hook_failed group=%s: %s", group_id, exc,
                                extra={"event": "profile_hook_failed", "group": group_id})
-        return True
+        return "exported" if exported else "processed"
 
     def catch_up_pending(self, now: Optional[float] = None) -> List[int]:
         """启动时的补跑判定：上次摘要日期不是今天且缓冲够量的群（冷启动不拖慢）。"""

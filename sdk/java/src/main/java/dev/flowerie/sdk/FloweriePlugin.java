@@ -264,10 +264,13 @@ public class FloweriePlugin {
 
         public Object storageGet(String key) throws IOException {
             Path path = storagePath(key);
-            if (!Files.isRegularFile(path)) {
+            try {
+                return Json.parse(Files.readString(path, StandardCharsets.UTF_8));
+            } catch (java.nio.file.NoSuchFileException missing) {
                 return null;
+            } catch (Json.JsonException e) {
+                throw new IOException("存储文件 JSON 格式错误", e);
             }
-            return Json.parse(Files.readString(path, StandardCharsets.UTF_8));
         }
 
         public int storageSet(String key, Object value) throws IOException {
@@ -312,7 +315,7 @@ public class FloweriePlugin {
             return dataDir.resolve("config.json");
         }
 
-        private Map<String, Object> configOverlay() {
+        private Map<String, Object> configOverlay(boolean forWrite) throws IOException {
             try {
                 Object parsed = Json.parse(Files.readString(configPath(), StandardCharsets.UTF_8));
                 if (parsed instanceof Map) {
@@ -320,8 +323,11 @@ public class FloweriePlugin {
                     Map<String, Object> map = (Map<String, Object>) parsed;
                     return map;
                 }
-            } catch (IOException | Json.JsonException ignored) {
-                // 没有覆盖层 / 文件损坏 → 空覆盖层
+                if (forWrite) throw new IOException("配置文件应为 JSON 对象");
+            } catch (java.nio.file.NoSuchFileException missing) {
+                return new LinkedHashMap<>();
+            } catch (IOException | Json.JsonException e) {
+                if (forWrite) throw new IOException("无法读取原配置", e);
             }
             return new LinkedHashMap<>();
         }
@@ -329,7 +335,7 @@ public class FloweriePlugin {
         /** 操作员配置（引擎） + 插件覆盖层；操作员的值优先。 */
         @SuppressWarnings("unchecked")
         public Map<String, Object> configGet() throws IOException {
-            Map<String, Object> merged = configOverlay();
+            Map<String, Object> merged = configOverlay(false);
             Object res = engineOp("config.get", Map.of());
             Object values = Json.get(res, "values");
             if (values instanceof Map) {
@@ -356,7 +362,7 @@ public class FloweriePlugin {
         /** 写入插件自己的覆盖层（改不了操作员的全局配置）。 */
         @SuppressWarnings("unchecked")
         public List<String> configSet(Map<String, Object> values) throws IOException {
-            Map<String, Object> overlay = configOverlay();
+            Map<String, Object> overlay = configOverlay(true);
             List<String> saved = new ArrayList<>();
             for (Map.Entry<String, Object> entry : values.entrySet()) {
                 if (!KEY_RE.matcher(entry.getKey()).matches()) {
@@ -456,6 +462,9 @@ public class FloweriePlugin {
             return action("qzone_rights", Json.obj());
         }
 
+        public Object reminderPolicy() throws IOException {
+            return action("reminder_policy", Json.obj());
+        }
         public Object automationStatus() throws IOException {
             return action("automation_status", Json.obj());
         }
@@ -1156,7 +1165,14 @@ public class FloweriePlugin {
                         reply(id, Json.obj("ok", false, "error", "存储键非法（字母数字开头 ≤64，允许 . _ -）"));
                         return false;
                     }
-                    reply(id, Json.obj("ok", true, "value", ctx.storageGet(key)));
+                    Object value;
+                    try {
+                        value = ctx.storageGet(key);
+                    } catch (IOException e) {
+                        reply(id, Json.obj("ok", false, "error", e.getMessage()));
+                        return false;
+                    }
+                    reply(id, Json.obj("ok", true, "value", value));
                     return false;
                 }
                 case "storage.set": {
@@ -1183,16 +1199,29 @@ public class FloweriePlugin {
                     reply(id, Json.obj("ok", true, "keys", ctx.storageList(prefix)));
                     return false;
                 }
-                case "config.get":
-                    reply(id, Json.obj("ok", true, "values", ctx.configGet()));
+                case "config.get": {
+                    Map<String, Object> values = ctx.configGet();
+                    Object keys = paramsMap.get("keys");
+                    if (keys instanceof List && !((List<?>) keys).isEmpty()) {
+                        values.keySet().retainAll((List<?>) keys);
+                    }
+                    reply(id, Json.obj("ok", true, "values", values));
                     return false;
+                }
                 case "config.set": {
                     Object values = paramsMap.get("values");
                     if (!(values instanceof Map)) {
                         reply(id, Json.obj("ok", false, "error", "config.set 需要 values 对象"));
                         return false;
                     }
-                    reply(id, Json.obj("ok", true, "saved", ctx.configSet((Map<String, Object>) values)));
+                    List<String> saved;
+                    try {
+                        saved = ctx.configSet((Map<String, Object>) values);
+                    } catch (IOException e) {
+                        reply(id, Json.obj("ok", false, "error", e.getMessage()));
+                        return false;
+                    }
+                    reply(id, Json.obj("ok", true, "saved", saved));
                     return false;
                 }
                 case "permission.check": {

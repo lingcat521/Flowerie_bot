@@ -1,0 +1,466 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "qq"
+msgstr "QQ group questions"
+
+msgid "wechat"
+msgstr "WeChat service desk"
+
+msgid "instagram"
+msgstr "Instagram DM queue"
+
+msgid "feishu"
+msgstr "Feishu minutes"
+
+msgid "qqHint"
+msgstr "Repeated questions from the last 80 incoming messages. One reply draft per group."
+
+msgid "wechatHint"
+msgstr "Takeover pauses auto-replies in this conversation. Submitted messages cannot be recalled. Follow-ups are local."
+
+msgid "instagramHint"
+msgstr "One-to-one DMs only. Claim before drafting and sending. Reply window unknown. Check gateway receipts."
+
+msgid "feishuHint"
+msgstr "Pick 1–12 of the latest 80 messages in this group and topic. Selecting again replaces the draft."
+
+msgid "all"
+msgstr "All"
+
+msgid "qqTitle"
+msgstr "Group Questions"
+
+msgid "wechatTitle"
+msgstr "WeChat Service"
+
+msgid "instagramTitle"
+msgstr "Direct Messages"
+
+msgid "feishuTitle"
+msgstr "Meeting Notes"
+
+msgid "qqOpen"
+msgstr "Unsorted"
+
+msgid "wechatOpen"
+msgstr "Account policy"
+
+msgid "instagramOpen"
+msgstr "Unassigned"
+
+msgid "feishuOpen"
+msgstr "No sources"
+
+msgid "content"
+msgstr "Text and sources"
+
+msgid "manual"
+msgstr "Manual"
+
+msgid "taken"
+msgstr "In progress"
+
+msgid "resolved"
+msgstr "Resolved"
+
+msgid "selected"
+msgstr "Selected"
+
+msgid "review"
+msgstr "In review"
+
+msgid "service"
+msgstr "Handoff and follow-up"
+
+msgid "empty"
+msgstr "No matching items"
+
+msgid "gateway"
+msgstr "Connect a compatible gateway and receive eligible messages first."
+
+msgid "inbox"
+msgstr "Inbox"
+
+msgid "process"
+msgstr "Open"
+
+msgid "questions"
+msgstr "Group questions"
+
+msgid "operator"
+msgstr "Operator session"
+
+msgid "private"
+msgstr "Private"
+
+msgid "group"
+msgstr "Group"
+
+msgid "overdue"
+msgstr "Overdue"
+
+msgid "due"
+msgstr "Next follow-up"
+
+msgid "back"
+msgstr "Back to queue"
+
+msgid "context"
+msgstr "Open conversation"
+
+msgid "accepted"
+msgstr "Gateway accepted"
+
+msgid "unknown"
+msgstr "Unknown result. Verify delivery before continuing."
+
+msgid "failed"
+msgstr "Failed. Edit and confirm again."
+
+msgid "pending"
+msgstr "Check receipts"
+
+msgid "offline"
+msgstr "Account or delivery unavailable"
+
+msgid "history"
+msgstr "Recent actions"
+
+msgid "stale"
+msgstr "Conversation or sources changed. Refresh and review."
+
+msgid "scope"
+msgstr "Cannot verify the destination topic. Sending disabled."
+
+msgid "send"
+msgstr "Confirm and send"
+
+msgid "consent"
+msgstr "I verified the account, destination and full text above"
+
+msgid "take"
+msgstr "Take over"
+
+msgid "follow"
+msgstr "Save follow-up"
+
+msgid "note"
+msgstr "Internal note"
+
+msgid "hours"
+msgstr "Follow up in hours"
+
+msgid "save"
+msgstr "Save and preview"
+
+msgid "draft"
+msgstr "Draft"
+
+msgid "resume"
+msgstr "Hand back"
+
+msgid "resumeHint"
+msgstr "Clear follow-up and draft, restore account policy"
+
+msgid "resolvedHint"
+msgstr "New DMs reopen this ticket."
+
+msgid "claim"
+msgstr "Claim DM"
+
+msgid "release"
+msgstr "Release"
+
+msgid "override"
+msgstr "Release another session’s claim"
+
+msgid "resolve"
+msgstr "Resolve"
+
+msgid "resolveHint"
+msgstr "No further reply needed. Clear draft."
+
+msgid "sources"
+msgstr "Meeting sources"
+
+msgid "collect"
+msgstr "Compile selection"
+
+msgid "minutes"
+msgstr "Draft minutes"
+
+msgid "clear"
+msgstr "Clear sources and draft"
+
+msgid "answer"
+msgstr "Save group reply"
+
+msgid "decision"
+msgstr "Decision"
+
+msgid "todo"
+msgstr "Action"
+
+msgid "owner"
+msgstr "Claim this conversation first"
+
+msgid "expired"
+msgstr "Expired form. Refresh."
+
+msgid "invalid"
+msgstr "Check input, selection size and destination"
+
+msgid "memo"
+msgstr "Note"
+
+msgid "wechatBoard"
+msgstr "Contacts and promises"
+
+msgid "instagramBoard"
+msgstr "Content calendar"
+
+msgid "feishuBoard"
+msgstr "Project tracker"
+
+msgid "promise"
+msgstr "Promise"
+
+msgid "birthday"
+msgstr "Birthday"
+
+msgid "preference"
+msgstr "Preference"
+
+msgid "reconnect"
+msgstr "Reconnect"
+
+msgid "post"
+msgstr "Post"
+
+msgid "story"
+msgstr "Story"
+
+msgid "reel"
+msgstr "Reel script"
+
+msgid "collab"
+msgstr "Collaboration"
+
+msgid "task"
+msgstr "Task"
+
+msgid "decisionLog"
+msgstr "Decision"
+
+msgid "meeting"
+msgstr "Meeting"
+
+msgid "risk"
+msgstr "Risk"
+
+msgid "planned"
+msgstr "Planned"
+
+msgid "contacting"
+msgstr "Following up"
+
+msgid "working"
+msgstr "In progress"
+
+msgid "finished"
+msgstr "Completed"
+
+msgid "idea"
+msgstr "Draft"
+
+msgid "checking"
+msgstr "In review"
+
+msgid "ready"
+msgstr "Approved"
+
+msgid "work_add"
+msgstr "Add item"
+
+msgid "work_edit"
+msgstr "Save changes"
+
+msgid "work_import"
+msgstr "Import tasks and decisions"
+
+msgid "work_next"
+msgstr "Advance"
+
+msgid "work_remove"
+msgstr "Delete item"
+
+msgid "work_reset"
+msgstr "Restart"
+
+msgid "removeHint"
+msgstr "Confirm deletion"
+
+msgid "workEmpty"
+msgstr "No pending items"
+
+msgid "workTime"
+msgstr "Schedule (UTC+8)"
+
+msgid "workKind"
+msgstr "Type"
+
+msgid "workTitle"
+msgstr "Title"
+
+msgid "wechatDetail"
+msgstr "Contact notes"
+
+msgid "instagramDetail"
+msgstr "Caption, script and tags"
+
+msgid "feishuDetail"
+msgstr "Owner and instructions"
+
+msgid "localOnly"
+msgstr "Dashboard only by default. Enabling a reminder shares the title with this chat. Keep private details out of titles."
+
+msgid "wechatExtra"
+msgstr "Contact"
+
+msgid "feishuExtra"
+msgstr "Owner"
+
+msgid "instagramExtra"
+msgstr "Hashtags"
+
+msgid "lastContact"
+msgstr "Latest inbound"
+
+msgid "noOwner"
+msgstr "Unassigned"
+
+msgid "slotConflict"
+msgstr "Schedule overlap in this chat"
+
+msgid "work_arm"
+msgstr "Enable once"
+
+msgid "work_disarm"
+msgstr "Cancel reminder"
+
+msgid "armHint"
+msgstr "Send title to this chat when due. Visible to all members"
+
+msgid "notice_armed"
+msgstr "Scheduled"
+
+msgid "notice_sending"
+msgstr "Sending or uncertain"
+
+msgid "notice_failed"
+msgstr "Failed"
+
+msgid "notice_unknown"
+msgstr "Verify result"
+
+msgid "notice_accepted"
+msgstr "Accepted"
+
+msgid "notice_missed"
+msgstr "Missed"
+
+msgid "native_archive"
+msgstr "Archive uncertain record"
+
+msgid "archiveHint"
+msgstr "Checked externally. Archive without resending"
+
+msgid "job_archived"
+msgstr "Archived without confirmation"
+
+msgid "media_photo"
+msgstr "Photo"
+
+msgid "media_reels"
+msgstr "Reels video"
+
+msgid "media_stories"
+msgstr "Photo Story (text stays local)"
+
+msgid "mediaUrl"
+msgstr "Public JPEG or Reels video URL"
+
+msgid "native_minutes"
+msgstr "Copy minutes to document draft"
+
+msgid "wechatcalendar"
+msgstr "Export contact calendar"
+
+msgid "feishucalendar"
+msgstr "Export task calendar"
+
+msgid "instagramstudio"
+msgstr "Photo publishing"
+
+msgid "feishustudio"
+msgstr "Cloud documents"
+
+msgid "native_add"
+msgstr "Save draft"
+
+msgid "native_delete"
+msgstr "Delete local record"
+
+msgid "instagramnative_prepare"
+msgstr "Prepare media"
+
+msgid "instagramnative_commit"
+msgstr "Publish publicly"
+
+msgid "feishunative_prepare"
+msgstr "Create cloud document"
+
+msgid "feishunative_commit"
+msgstr "Append text"
+
+msgid "cloudConfirm"
+msgstr "I checked the account and content and approve this external action"
+
+msgid "localDelete"
+msgstr "Local only. Remote content is unchanged"
+
+msgid "configured"
+msgstr "Credentials configured. Permissions unverified"
+
+msgid "needConfig"
+msgstr "Missing credentials. Local drafts only"
+
+msgid "jpeg"
+msgstr "Public JPEG URL"
+
+msgid "job_draft"
+msgstr "Draft"
+
+msgid "job_prepared"
+msgstr "Created. Awaiting confirmation"
+
+msgid "job_sent"
+msgstr "Confirmed by platform"
+
+msgid "job_uncertain"
+msgstr "Pending or unknown. Check the platform before retrying"
+
+msgid "docLink"
+msgstr "Open document"
+
+msgid "checkStatus"
+msgstr "Not ready. Check later"
+
+msgid "expiredMedia"
+msgstr "Prepare media again"
+
+msgid "rejected"
+msgstr "Rejected. Check credentials and content"

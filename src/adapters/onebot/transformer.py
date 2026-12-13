@@ -9,6 +9,7 @@ import re
 from typing import Any, Dict, List
 
 from src.adapters.onebot.dto import EventDTO
+from src.adapters.proto import to_int
 from src.sdk.event import BotEvent
 from src.sdk.message import BotMessage
 
@@ -25,87 +26,51 @@ def _cq_parts(m: Any) -> Any:
     return action, ("," + params) if params else ""
 
 
-def extract_text(message: Any) -> str:
-    """OneBot message（str/CQ 码或段数组）→ 纯文本（text 段拼接；CQ 段跳过）。"""
-    if isinstance(message, str):
-        return _strip_cq(message)
-    if isinstance(message, list):
-        parts = []
-        for seg in message:
-            if not isinstance(seg, dict):
-                continue
-            if seg.get("type") == "text":
-                parts.append(str(seg.get("data", {}).get("text", "")))
-        return "".join(parts)
-    return str(message or "")
+def _unescape_text(value: str) -> str:
+    return value.replace("&#91;", "[").replace("&#93;", "]").replace("&amp;", "&")
 
 
-def _strip_cq(text: str) -> str:
-    out = []
+def decode_cq(text: str) -> List[dict]:
+    """Decode only wire strings. Literal brackets in array text are already decoded."""
+    segments = []
     pos = 0
-    for m in _CQ.finditer(text):
-        out.append(text[pos:m.start()])
-        pos = m.end()
-    out.append(text[pos:])
-    return "".join(out)
+    for match in _CQ.finditer(text):
+        if match.start() > pos:
+            segments.append({"type": "text", "data": {"text": _unescape_text(text[pos:match.start()])}})
+        action, params = _cq_parts(match)
+        segments.append({"type": action, "data": dict(_parse_params(params))})
+        pos = match.end()
+    if pos < len(text) or not segments:
+        segments.append({"type": "text", "data": {"text": _unescape_text(text[pos:])}})
+    return segments
+
+
+def _segment_data(message, kind):
+    segments = decode_cq(message) if isinstance(message, str) else message
+    if isinstance(segments, list):
+        for seg in segments:
+            if isinstance(seg, dict) and seg.get("type") == kind and isinstance(seg.get("data"), dict):
+                yield seg["data"]
+
+
+def extract_text(message: Any) -> str:
+    if not isinstance(message, (str, list)):
+        return str(message or "")
+    return "".join(str(data.get("text", "")) for data in _segment_data(message, "text"))
 
 
 def extract_at_list(message: Any) -> List[str]:
-    """提取 @ 用户列表（CQ at 段/码；qq=all 记为 "all"）。"""
-    result: List[str] = []
-    if isinstance(message, str):
-        for m in _CQ.finditer(message):
-            action, params = _cq_parts(m)
-            if action != "at":
-                continue
-            data = dict(_parse_params(params))
-            qq = data.get("qq")
-            if qq:
-                result.append(str(qq))
-    elif isinstance(message, list):
-        for seg in message:
-            if isinstance(seg, dict) and seg.get("type") == "at":
-                qq = seg.get("data", {}).get("qq")
-                if qq:
-                    result.append(str(qq))
-    return result
+    return [str(data["qq"]) for data in _segment_data(message, "at") if data.get("qq")]
 
 
 def extract_images(message: Any) -> List[str]:
-    """提取图片列表（图 URL 或本地路径）。"""
-    result: List[str] = []
-    if isinstance(message, str):
-        for m in _CQ.finditer(message):
-            action, params = _cq_parts(m)
-            if action != "image":
-                continue
-            data = dict(_parse_params(params))
-            url = data.get("url") or data.get("file")
-            if url:
-                result.append(str(url))
-    elif isinstance(message, list):
-        for seg in message:
-            if isinstance(seg, dict) and seg.get("type") == "image":
-                data = seg.get("data", {}) or {}
-                url = data.get("url") or data.get("file")
-                if url:
-                    result.append(str(url))
-    return result
+    return [str(url) for data in _segment_data(message, "image") if (url := data.get("url") or data.get("file"))]
 
 
 def extract_reply_id(message: Any) -> Any:
-    """引用回复的 message_id（reply 段/CQ）。"""
-    if isinstance(message, str):
-        for m in _CQ.finditer(message):
-            action, params = _cq_parts(m)
-            if action == "reply":
-                data = dict(_parse_params(params))
-                if data.get("id"):
-                    return data["id"]
-    elif isinstance(message, list):
-        for seg in message:
-            if isinstance(seg, dict) and seg.get("type") == "reply":
-                return seg.get("data", {}).get("id")
+    for data in _segment_data(message, "reply"):
+        if data.get("id") is not None:
+            return data["id"]
     return None
 
 
@@ -116,7 +81,7 @@ def _parse_params(param_str: str) -> List[tuple]:
             continue
         k, _, v = kv.partition("=")
         if k.strip():
-            out.append((k.strip(), v.lstrip("=")))
+            out.append((k.strip(), _unescape_text(v.replace("&#44;", ","))))
     return out
 
 
@@ -124,14 +89,17 @@ def to_bot_event(raw: Dict[str, Any]) -> BotEvent:
     """OneBot 原始事件 dict → 中层 BotEvent（唯一转换入口）。"""
     dto = EventDTO(raw)
     kind = dto.post_type
-    message = dto.message
-    text = extract_text(message) or dto.raw_message
+    message = dto.message or dto.raw_message
+    if isinstance(message, str):
+        message = decode_cq(message)
+    text = extract_text(message)
     if kind == "message":
         kind_domain = "message"
     elif kind == "meta_event":
         kind_domain = "lifecycle"
     else:
         kind_domain = kind if kind in ("notice", "request") else "unknown"
+    reply_id = extract_reply_id(message)
     data: Dict[str, Any] = {
         "kind": kind_domain,
         "scope": dto.message_type or ("group" if dto.group_id else ""),
@@ -146,7 +114,7 @@ def to_bot_event(raw: Dict[str, Any]) -> BotEvent:
         "text": text[:4000],
         "at_list": extract_at_list(message)[:20],
         "images": extract_images(message)[:10],
-        "reply_id": extract_reply_id(message),
+        "reply_id": reply_id if to_int(reply_id) is not None else None,
     }
     return BotEvent.from_dict(data)
 

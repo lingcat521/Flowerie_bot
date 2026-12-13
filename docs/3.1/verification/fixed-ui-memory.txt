@@ -1,0 +1,48 @@
+........................................................................ [ 45%]
+........................................................................ [ 90%]
+................                                                         [100%]
+=============================== warnings summary ===============================
+tests/webui/test_plugin_webui_communication.py: 1 warning
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/webui/test_plugin_webui_communication.py: 1 warning
+tests/webui/test_plugin_webui_http.py: 4 warnings
+tests/webui/test_plugin_webui_isolation.py: 4 warnings
+tests/webui/test_plugin_webui_security.py: 6 warnings
+tests/webui/test_plugin_webui_static.py: 1 warning
+tests/test_webui_chats.py: 5 warnings
+  /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/aiohttp/web_protocol.py:595: DeprecationWarning: returning HTTPException object is deprecated (#2415) and will be removed, please raise the exception instead
+    warnings.warn(
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:199: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = ps
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:200: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_detail_not_wired_falls_back_honestly
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:369: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:583: DeprecationWarning: Changing state of started or joined application is deprecated
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:583: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_not_wired_shows_honest_empty_state
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:621: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+160 passed, 86 warnings in 14.51s

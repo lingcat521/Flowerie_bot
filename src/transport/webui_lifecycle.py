@@ -1,10 +1,38 @@
 """Web UI HTTP listener lifecycle and cleanup of partially started aiohttp runners."""
 
+from typing import TYPE_CHECKING
+
 from aiohttp import web
 
 from src.utils.logging_setup import get_logger
 
+if TYPE_CHECKING:
+    from src.plugins.app_deploy import DeploymentEngine
+    from src.services.web_ui import WebUIServer
+    from src.services.webui_render.platform_services import BusinessServices, PlatformServices
+
 logger = get_logger(__name__)
+WEBUI_SERVER_KEY: web.AppKey["WebUIServer"] = web.AppKey("webui_server")
+PLATFORM_SERVICES_KEY: web.AppKey["PlatformServices"] = web.AppKey("platform_services")
+BUSINESS_SERVICES_KEY: web.AppKey["BusinessServices"] = web.AppKey("business_services")
+APP_DEPLOY_ENGINE_KEY: web.AppKey["DeploymentEngine"] = web.AppKey("app_deploy_engine")
+
+
+async def read_upload_form(request: web.Request, field: str, limit: int):
+    """Apply the route's multipart allowance only after authentication."""
+    if isinstance(request, web.Request) and request.content_type == "multipart/form-data":
+        request = request.clone(client_max_size=limit + 1024 * 1024)
+    form = await request.post()
+    try:
+        upload = form.get(field)
+        if not getattr(upload, "filename", ""):
+            return form, "", None
+        return form, upload.filename, upload.file.read(limit + 1)
+    finally:
+        # aiohttp cleans up the original request, not a cloned request.
+        for part in form.values():
+            if isinstance(part, web.FileField):
+                part.file.close()
 
 
 class WebUILifecycleMixin:
@@ -23,7 +51,8 @@ class WebUILifecycleMixin:
         if self._runner is not None:
             return
         app = self.build_app()
-        self._runner = web.AppRunner(app)
+        # OAuth callbacks carry a one-use authorization code. Never log request targets.
+        self._runner = web.AppRunner(app, access_log_format="%a %t %s %b %Tf")
         try:
             await self._runner.setup()
             host = self.effective_host(self.config)

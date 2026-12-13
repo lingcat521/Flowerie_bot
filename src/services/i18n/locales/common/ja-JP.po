@@ -1,0 +1,91 @@
+# Flowerie i18n common namespace — ja-JP (P0)
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 汎用動詞：保存
+msgid "save"
+msgstr "保存"
+
+#. 汎用動詞：削除
+msgid "delete"
+msgstr "削除"
+
+#. 汎用動詞：編集
+msgid "edit"
+msgstr "編集"
+
+#. 汎用動詞：表示
+msgid "view"
+msgstr "表示"
+
+#. 汎用動詞：更新
+msgid "refresh"
+msgstr "更新"
+
+#. 汎用動詞：キャンセル
+msgid "cancel"
+msgstr "キャンセル"
+
+#. 汎用動詞：OK
+msgid "ok"
+msgstr "OK"
+
+#. 汎用動詞：戻る
+msgid "back"
+msgstr "戻る"
+
+#. 汎用動詞：確認
+msgid "confirm"
+msgstr "確認"
+
+#. 汎用動詞：閉じる
+msgid "close"
+msgstr "閉じる"
+
+#. 汎用動詞：コピー
+msgid "copy"
+msgstr "コピー"
+
+#. 汎用動詞：検索
+msgid "search"
+msgstr "検索"
+
+#. 汎用詞：すべて
+msgid "all"
+msgstr "すべて"
+
+#. 空状態のヒント
+msgid "empty"
+msgstr "データなし"
+
+#. 不明な状態
+msgid "unknown"
+msgstr "不明"
+
+#. 有効状態
+msgid "enabled"
+msgstr "有効"
+
+#. 無効状態
+msgid "disabled"
+msgstr "無効"
+
+#. 汎用動詞：再試行
+msgid "retry"
+msgstr "再試行"
+
+#. 挨拶：{name} はユーザーニックネーム（ユーザーコンテンツ、描画時にエスケープ）
+msgid "greeting"
+msgstr "こんにちは、{name}"
+
+#. 複数形：項目数（日本語は単数形のみ）
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} 項目"
+
+#. i18n インフラ：翻訳欠落の汎用通知（内部キーを漏らさない）
+msgid "i18n.missing_notice"
+msgstr "（翻訳待ち）"

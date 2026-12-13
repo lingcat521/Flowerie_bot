@@ -152,8 +152,13 @@ class XOAuth:
         *,
         client_id_ref: str = DEFAULT_CLIENT_ID_REF,
         client_secret_ref: str = DEFAULT_CLIENT_SECRET_REF,
+        api_base: str = "https://api.twitter.com/2",
+        authorize_url: str = AUTHORIZE_URL,
     ):
         self._client = client
+        self._authorize_url = authorize_url
+        self._token_url = api_base + "/oauth2/token"
+        self._users_me_url = api_base + "/users/me"
         self._creds = credential_service
         self._scopes = scope_store
         self._client_id_ref = client_id_ref
@@ -192,7 +197,7 @@ class XOAuth:
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
-        url = str(httpx.URL(AUTHORIZE_URL).copy_merge_params(params))
+        url = str(httpx.URL(self._authorize_url).copy_merge_params(params))
         return AuthorizationStart(url=url, state=state, code_verifier=verifier)
 
     # ------------------------------------------------------------- token 端点
@@ -221,7 +226,7 @@ class XOAuth:
             if client_id:
                 form["client_id"] = client_id
         try:
-            resp = await self._client.post(TOKEN_URL, data=form, auth=auth)
+            resp = await self._client.post(self._token_url, data=form, auth=auth)
         except httpx.HTTPError as exc:
             logger.warning("换 token 网络失败: %s", exc)
             return TokenResult(ok=False, error=f"网络错误: {exc}")
@@ -250,7 +255,7 @@ class XOAuth:
                 if client_id:
                     form["client_id"] = client_id
             try:
-                resp = await self._client.post(TOKEN_URL, data=form, auth=auth)
+                resp = await self._client.post(self._token_url, data=form, auth=auth)
             except httpx.HTTPError as exc:
                 logger.warning("刷新 token 网络失败 (account=%s): %s", aid, exc)
                 return TokenResult(ok=False, error=f"网络错误: {exc}")
@@ -268,7 +273,7 @@ class XOAuth:
         if not access_token:
             return UsersMeResult(ok=False, revoked=True, error="凭据库无 access token，需重新绑定")
         try:
-            resp = await self._client.get(USERS_ME_URL, headers={"Authorization": f"Bearer {access_token}"})
+            resp = await self._client.get(self._users_me_url, headers={"Authorization": f"Bearer {access_token}"})
         except httpx.HTTPError as exc:
             logger.warning("users_me 网络失败 (account=%s): %s", aid, exc)
             return UsersMeResult(ok=False, error=f"网络错误: {exc}")

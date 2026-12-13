@@ -58,7 +58,7 @@ import httpx
 
 from src.services.x_mentions import MENTIONS_ENDPOINT
 from src.services.x_oauth import _coerce, account_id_of
-from src.services.x_posts import STATUS_PENDING, PublishRecord, XPosts
+from src.services.x_posts import XPosts
 from src.services.x_rate import DEFAULT_429_BACKOFF
 from src.services.x_workflow import XUnauthorizedError, XWorkflow, XWorkflowError
 from src.utils.logging_setup import get_logger
@@ -159,7 +159,7 @@ class XMentionsPollLoop:
         self._backoff_base = backoff_base
         self._backoff_max = backoff_max
         self._sleep = sleep
-        self._transients = 0  # 连续网络异常计数（成功即归零）
+        self._reset_backoff()
         # 授权探测：XOAuth.is_authorized；XBinding 未公开时取其内部 _oauth（仅此一处）
         probe = getattr(binding_or_oauth, "is_authorized", None)
         if not callable(probe):
@@ -214,6 +214,8 @@ class XMentionsPollLoop:
             logger.warning("账号 %s 提及轮询遭遇 401：已登记授权失效（仅一次），下轮起跳过", aid)
             return self._result(aid, REASON_UNAUTHORIZED, started, request_sent=True, invalidated=True)
 
+        new_ids = [str(tweet.get("id")) for tweet in (new_tweets or []) if tweet.get("id")]
+
         # 裁决四：限流暂停 —— ledger 由未暂停翻转成暂停（XMentions 已按响应窗口 pause_on_429）
         paused_until: float | None = None
         if self._rate is not None and self._rate.is_paused(aid, MENTIONS_ENDPOINT):
@@ -222,11 +224,11 @@ class XMentionsPollLoop:
                 await _coerce(self._pause_until_hook(aid, paused_until))
             self._reset_backoff()
             logger.info("账号 %s 提及轮询遭遇 429：暂停至 %.1f（水位保持，下轮重拉，不退避）", aid, paused_until)
-            return self._result(aid, REASON_RATE_PAUSED, started, request_sent=True, paused_until=paused_until)
+            return self._result(aid, REASON_RATE_PAUSED, started, request_sent=True, paused_until=paused_until,
+                                new_count=len(new_ids), new_ids=new_ids)
 
         # 裁决二：正常 —— 只取计数与 ID，正文当场丢弃（隐私边界）
         self._reset_backoff()
-        new_ids = [str(tweet.get("id")) for tweet in (new_tweets or []) if tweet.get("id")]
         logger.info("账号 %s 提及轮询完成：新提及 %d 条（ids=%s）", aid, len(new_ids), ",".join(new_ids))
         return self._result(aid, REASON_OK, started, request_sent=True,
                             new_count=len(new_ids), new_ids=new_ids)
@@ -283,11 +285,12 @@ class XMentionsPollLoop:
 
     def _next_backoff(self) -> float:
         """指数退避：base*1, base*2, base*4 … 封顶 max；成功后由 _reset_backoff 归零。"""
-        self._transients += 1
-        return min(self._backoff_base * 2 ** (self._transients - 1), self._backoff_max)
+        delay = self._retry_delay
+        self._retry_delay = min(delay * 2.0, self._backoff_max)
+        return delay
 
     def _reset_backoff(self) -> None:
-        self._transients = 0
+        self._retry_delay = min(self._backoff_base, self._backoff_max)
 
     def _ledger_pause_deadline(self, account_id: str) -> float:
         """读 ledger 的暂停截止（x_rate 的 RateLedger.snapshot 语义）；读不到则保守回退。"""
@@ -359,9 +362,7 @@ class XPublishWorkflow:
       wave 1 已实现），**幂等**；
     - ``list_pending`` 待核对清单。
 
-    权威存储在 ``XPosts`` 的 ``PostsStore``；本层维护一份**本进程经手记录**的视图用于
-    ``list_pending``（wave 1 的 ``PostsStore`` 协议尚无 publish 记录的列举方法——组合根
-    落地持久化清单时需在存储层补 ``list_publish``，此处为已知缺口登记）。
+    发布与人工核对共享 XPosts 仓库中的同一条记录。
     """
 
     def __init__(
@@ -374,7 +375,6 @@ class XPublishWorkflow:
         self._posts = posts
         self._text_limit = text_excerpt_limit
         self._auth_probe = authorization_probe
-        self._records: dict[str, list[PublishRecord]] = {}  # account_id → 本进程经手的发布记录
 
     async def prepare(self, account: Any, text: str, *, in_reply_to: str | None = None) -> str:
         """拟稿（§3 首发流程第二步）：只入草稿库，不打 API，返回 ``draft_id``。"""
@@ -401,7 +401,6 @@ class XPublishWorkflow:
         if draft.account_id != aid:
             raise ValueError(f"草稿 {draft_id} 属于账号 {draft.account_id}，不能由账号 {aid} 发布")
         record = await self._posts.publish(draft_id)
-        self._remember(record)
         logger.info("账号 %s 发布草稿 %s → %s（tweet_id=%s，文本摘要=%s）",
                     aid, draft_id, record.status, record.tweet_id, self._excerpt(record.text))
         return PublishResult(publish_id=record.publish_id, status=record.status,
@@ -414,37 +413,18 @@ class XPublishWorkflow:
         的记录重复调用返回相同结论，不打任何 API、不重发。
         """
         aid = account_id_of(account)
-        record = await self._posts.resolve_pending(publish_id, tweet_id=fresh_tweet_id)
-        if record.account_id != aid:
-            raise ValueError(f"发布记录 {publish_id} 属于账号 {record.account_id}，不能由账号 {aid} 核对")
-        self._remember(record)
+        if not isinstance(fresh_tweet_id, str) or not fresh_tweet_id.strip():
+            raise ValueError("tweet_id 不能为空")
+        record = await self._posts.resolve_pending(publish_id, tweet_id=fresh_tweet_id, account_id=aid)
         logger.info("账号 %s 核对发布 %s → %s（tweet_id=%s）", aid, publish_id, record.status, record.tweet_id)
         return ReconcileResult(publish_id=record.publish_id, status=record.status,
                                tweet_id=record.tweet_id, note=record.error)
 
     async def list_pending(self, account: Any) -> list[PublishSummary]:
         """待核对清单：``pending_receipt`` 状态的发布记录，只含 id / 文本摘要 / 尝试时间。"""
-        aid = account_id_of(account)
-        summaries: list[PublishSummary] = []
-        for record in self._records.get(aid, []):
-            if record.status == STATUS_PENDING:
-                summaries.append(PublishSummary(
-                    publish_id=record.publish_id,
-                    text_excerpt=self._excerpt(record.text),
-                    attempted_at=record.updated_at,
-                ))
-        return summaries
-
-    # ----------------------------------------------------------- 内部方法
-
-    def _remember(self, record: PublishRecord) -> None:
-        """记入本进程视图（按 publish_id 去重替换）。"""
-        entries = self._records.setdefault(record.account_id, [])
-        for index, existing in enumerate(entries):
-            if existing.publish_id == record.publish_id:
-                entries[index] = record
-                return
-        entries.append(record)
+        records = await self._posts.list_pending(account_id_of(account))
+        return [PublishSummary(publish_id=r.publish_id, text_excerpt=self._excerpt(r.text),
+                               attempted_at=r.created_at) for r in records]
 
     def _excerpt(self, text: str | None) -> str:
         """文本截断摘要（日志与清单共用）：超长截断加省略号，日志永不出现全文。"""

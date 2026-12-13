@@ -374,3 +374,56 @@ async def test_meme_summary_task_registered_and_shutdown():
         assert router.task_manager.running_count() == 0  # 优雅关闭，无泄漏
     finally:
         tmp.cleanup()
+
+
+async def test_quiet_group_does_not_block_ready_group():
+    svc, mgr, _, ai, tmp = _make_stack('{"memes":[]}', min_messages=2)
+    try:
+        svc.max_groups_per_run = 1
+        mgr.record_message(1, 1, "quiet")
+        for msg in ("first", "second"):
+            mgr.record_message(2, 1, msg)
+        await svc.run_once()
+        assert ai.calls == 1
+        assert mgr.buffered_groups() == [1]
+    finally:
+        mgr.close()
+        tmp.cleanup()
+
+
+async def test_summary_retries_full_batch_above_prompt_limit():
+    svc, mgr, _, ai, tmp = _make_stack("", min_messages=40)
+    try:
+        for i in range(40):
+            mgr.record_message(1, 1, str(i) + "字" * 200)
+        result = await svc.run_once()
+        assert ai.calls == 1
+        assert result["groups_failed"] == 1
+        assert mgr.buffered_count(1) == 40
+        ai.content = '{"memes":[]}'
+        assert (await svc.run_once())["groups_processed"] == 1
+        assert mgr.buffered_count(1) == 0
+    finally:
+        mgr.close()
+        tmp.cleanup()
+
+
+async def test_cancelled_summary_preserves_batch_and_new_messages():
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    svc, mgr, _, ai, tmp = _make_stack("", min_messages=1)
+    async def cancel(*args, **kwargs):
+        mgr.record_message(1, 2, "new")
+        raise asyncio.CancelledError
+
+    try:
+        mgr.record_message(1, 1, "old")
+        ai.chat_with_messages = AsyncMock(side_effect=cancel)
+        with pytest.raises(asyncio.CancelledError):
+            await svc.run_once()
+        assert mgr.drain_messages(1) == ["old", "new"]
+    finally:
+        mgr.close()
+        tmp.cleanup()

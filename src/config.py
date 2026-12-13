@@ -1,10 +1,10 @@
 import json
 import re
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from src.core.sanitizer import validate_mcp_server_url
 from src.services.mcp_auth import build_auth
@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     TOXIC_MODEL: Optional[str] = "deepseek-flash"
 
     # 独立群消息分析模型（仅配置的群启用）
-    MESSAGE_ANALYSIS_GROUP_IDS: List[int] = []
+    MESSAGE_ANALYSIS_GROUP_IDS: Annotated[List[int], NoDecode] = []
     MESSAGE_ANALYSIS_API_URL: str = ""
     MESSAGE_ANALYSIS_API_KEY: str = ""
     MESSAGE_ANALYSIS_MODEL: str = ""
@@ -321,8 +321,8 @@ class Settings(BaseSettings):
     SEARCH_TIMEOUT: int = 10             # 单引擎请求超时（秒；10-30）
     SEARCH_CACHE_TTL: int = 5            # 结果缓存分钟数（0=禁用，最大 5）
     SEARCH_SAFE_SEARCH: str = "off"      # off / moderate / strict（Bing/DDG 生效）
-    SEARCH_BLOCKED_DOMAINS: List[str] = []  # 域名黑名单（命中域名的结果直接丢弃）
-    SEARCH_SEARXNG_INSTANCES: List[str] = []  # SearXNG 公共实例（留空=内置 6 个）
+    SEARCH_BLOCKED_DOMAINS: Annotated[List[str], NoDecode] = []  # 域名黑名单（命中域名的结果直接丢弃）
+    SEARCH_SEARXNG_INSTANCES: Annotated[List[str], NoDecode] = []  # SearXNG 公共实例（留空=内置 6 个）
     SEARCH_FETCH_MAX_CHARS: int = 2000   # web_fetch 正文截断字数（1000-8000）
     SEARCH_PROOF_REQUIRED: bool = True   # 结果附来源 URL 要求（开=模型必须引用来源）
     # MCP（外部工具）：默认关闭，管理员主动配置后启用；仅 allowlist 内的工具可调用。
@@ -454,8 +454,7 @@ class Settings(BaseSettings):
             return [int(x.strip()) for x in v.split(",") if x.strip().isdigit()]
         return v
 
-    @field_validator("IMAGE_ALLOWED_HOSTS", "MCP_ALLOWED_HOSTS",
-                     "SEARCH_BLOCKED_DOMAINS", "SEARCH_SEARXNG_INSTANCES", mode="before")
+    @field_validator("IMAGE_ALLOWED_HOSTS", "MCP_ALLOWED_HOSTS", mode="before")
     @classmethod
     def parse_str_list(cls, v):
         if isinstance(v, str):
@@ -463,6 +462,18 @@ class Settings(BaseSettings):
                 return []
             return [x.strip().lower() for x in v.split(",") if x.strip()]
         return v
+
+    @field_validator("SEARCH_BLOCKED_DOMAINS", "SEARCH_SEARXNG_INSTANCES", "MESSAGE_ANALYSIS_GROUP_IDS", mode="before")
+    @classmethod
+    def parse_csv_or_json_list(cls, value, info):
+        if not isinstance(value, str):
+            return value
+        if value.lstrip().startswith("["):
+            return json.loads(value)
+        items = [item.strip() for item in value.split(",") if item.strip()]
+        if info.field_name == "SEARCH_BLOCKED_DOMAINS":
+            return [item.lower() for item in items]
+        return items
 
     @field_validator("FILE_PARSE_FORMATS")
     @classmethod
@@ -495,7 +506,7 @@ class Settings(BaseSettings):
             return [str(x).strip() for x in v if str(x).strip()]
         return []
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8-sig", extra="ignore")
 
 def load_config() -> Settings:
     return Settings()

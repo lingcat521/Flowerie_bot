@@ -1,0 +1,254 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 旧壳导航分组：运行配置
+msgid "group.run_config"
+msgstr "运行配置"
+
+#. 旧壳导航分组：对话与记忆
+msgid "group.chat_memory"
+msgstr "对话与记忆"
+
+#. 旧壳导航分组：QQ 与社群
+msgid "group.qq_community"
+msgstr "QQ 与社群"
+
+#. 旧壳导航分组：工具与扩展
+msgid "group.tools_ext"
+msgstr "工具与扩展"
+
+#. 旧壳导航分组：面板与诊断
+msgid "group.panel_diag"
+msgstr "面板与诊断"
+
+#. 旧壳 tab：配置
+msgid "tab.config"
+msgstr "配置"
+
+#. 旧壳 tab：人格
+msgid "tab.persona"
+msgstr "人格"
+
+#. 旧壳 tab：群聊知识
+msgid "tab.knowledge"
+msgstr "群聊知识"
+
+#. 旧壳 tab：群友画像
+msgid "tab.profiles"
+msgstr "群友画像"
+
+#. 旧壳 tab：私聊
+msgid "tab.private"
+msgstr "私聊"
+
+#. 旧壳 tab：群管理
+msgid "tab.admin"
+msgstr "群管理"
+
+#. 旧壳 tab：群昵称
+msgid "tab.nicknames"
+msgstr "群昵称"
+
+#. 旧壳 tab：QQ空间
+msgid "tab.qzone"
+msgstr "QQ空间"
+
+#. 旧壳 tab：文件解析
+msgid "tab.files"
+msgstr "文件解析"
+
+#. 旧壳 tab：网页搜索
+msgid "tab.search"
+msgstr "网页搜索"
+
+#. 旧壳 tab：自动化
+msgid "tab.automation"
+msgstr "自动化"
+
+#. 旧壳 tab：插件
+msgid "tab.plugins"
+msgstr "插件"
+
+#. 旧壳 tab：外观
+msgid "tab.appearance"
+msgstr "外观"
+
+#. 旧壳 tab：日志
+msgid "tab.logs"
+msgstr "日志"
+
+#. 旧壳 tab：用户状态
+msgid "tab.account"
+msgstr "用户状态"
+
+#. 旧壳导航「总览与账号」固定入口
+msgid "overview_link"
+msgstr "总览与账号"
+
+#. 旧壳导航 aria-label
+msgid "aria"
+msgstr "管理导航"
+
+#. 退出登录链接
+msgid "logout"
+msgstr "退出"
+
+#. 3.0 合成入口：总览
+msgid "platform.overview"
+msgstr "总览"
+
+#. 3.0 合成入口：插件应用
+msgid "platform.apps"
+msgstr "插件应用"
+
+#. 3.0 合成入口：系统
+msgid "platform.system"
+msgstr "系统"
+
+#. 3.0 导航分组：工作台
+msgid "platform.section.workspace"
+msgstr "工作台"
+
+#. 3.0 导航分组：软件与账号
+msgid "platform.section.platforms"
+msgstr "软件与账号"
+
+#. 3.0 导航分组：其他软件
+msgid "platform.section.other"
+msgstr "其他软件"
+
+#. 其他软件分组空态提示
+msgid "platform.section.other_empty"
+msgstr "尚未添加其他软件"
+
+#. 3.0 导航分组：工具与扩展
+msgid "platform.section.tools"
+msgstr "工具与扩展"
+
+#. 3.0 导航分组：面板与诊断
+msgid "platform.section.panel_diag"
+msgstr "面板与诊断"
+
+#. 面板与诊断固定项：外观
+msgid "platform.item.appearance"
+msgstr "外观"
+
+#. 面板与诊断固定项：日志
+msgid "platform.item.logs"
+msgstr "日志"
+
+#. 面板与诊断固定项：用户状态
+msgid "platform.item.account"
+msgstr "用户状态"
+
+#. 「添加账号」入口文案
+msgid "platform.add_account"
+msgstr "添加账号"
+
+#. 软件下「账号与连接」首页链接
+msgid "platform.account_and_connections"
+msgstr "账号与连接"
+
+#. 待处理计数角标的 title
+msgid "platform.pending_title"
+msgstr "待处理事件/问题"
+
+#. 3.0 软件导航 aria-label
+msgid "platform.aria"
+msgstr "软件与账号导航"
+
+#. 桌面账号列表 aria-label；{display_name} 为账号展示名（用户内容）
+msgid "platform.account_list_aria"
+msgstr "{display_name}账号"
+
+#. 在线账号计数角标；{n} 为在线账号数
+msgid "platform.online_count"
+msgstr "{n} 在线"
+
+#. 账号工作区页名：收件箱
+msgid "account_page.inbox"
+msgstr "收件箱"
+
+#. 账号工作区页名：会话
+msgid "account_page.chats"
+msgstr "会话"
+
+#. 账号工作区页名：私聊
+msgid "account_page.private"
+msgstr "私聊"
+
+#. 账号工作区页名：群管理
+msgid "account_page.admin"
+msgstr "群管理"
+
+#. 账号工作区页名：QQ空间
+msgid "account_page.qzone"
+msgstr "QQ空间"
+
+#. 账号工作区页名：群昵称
+msgid "account_page.nicknames"
+msgstr "群昵称"
+
+#. 账号工作区页名：人格
+msgid "account_page.persona"
+msgstr "人格"
+
+#. 账号工作区页名：知识
+msgid "account_page.knowledge"
+msgstr "知识"
+
+#. 账号工作区页名：成员画像
+msgid "account_page.profiles"
+msgstr "成员画像"
+
+#. 账号工作区页名：回复规则
+msgid "account_page.rules"
+msgstr "回复规则"
+
+#. 账号工作区页名：连接（单数）
+msgid "account_page.connection"
+msgstr "连接"
+
+#. 账号工作区页名：连接（复数）
+msgid "account_page.connections"
+msgstr "连接"
+
+#. 账号工作区页名：诊断（单数）
+msgid "account_page.diagnosis"
+msgstr "诊断"
+
+#. 账号工作区页名：诊断（复数）
+msgid "account_page.diagnostics"
+msgstr "诊断"
+
+#. 账号工作区页名：应用
+msgid "account_page.apps"
+msgstr "应用"
+
+#. 账号工作区页名：提及
+msgid "account_page.mentions"
+msgstr "提及"
+
+#. 账号工作区页名：草稿与已发
+msgid "account_page.drafts"
+msgstr "草稿与已发"
+
+#. 账号工作区页名：私信
+msgid "account_page.dm"
+msgstr "私信"
+
+#. 账号工作区页名：API 使用量
+msgid "account_page.usage"
+msgstr "API 使用量"
+
+#. 账号工作区页名：总览
+msgid "account_page.overview"
+msgstr "总览"
+
+#. 账号工作区页名：配置
+msgid "account_page.config"
+msgstr "配置"

@@ -122,7 +122,7 @@ class _FakeMemory:
     def __init__(self, notes):
         self._notes = notes
 
-    def get_user_notes(self, user_id, group_id):
+    def get_current_notes(self, user_id, group_id):
         return self._notes
 
 

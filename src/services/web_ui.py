@@ -54,14 +54,15 @@ from src.services.webui_panels import (
 )
 
 # 兼容导出：拆分后常量/辅助函数移入 webui_panels.appearance_panel
-from src.services.webui_panels.appearance_panel import MAX_UPLOAD_BYTES  # noqa: F401
+from src.services.webui_panels.appearance_panel import MAX_UPLOAD_BYTES, i18n_middleware  # noqa: F401
 from src.services.webui_render import app_router, platform_router
 from src.services.webui_render.background import adaptive_rules, saved_crops
 from src.services.webui_render.file_parse import render_file_preview
+from src.services.webui_render.i18n_runtime import language_drawer_state
 from src.services.webui_render.logs import render_logs
 from src.services.webui_render.pages import render_message
 from src.services.webui_static import handle_panel_static, no_store_html
-from src.transport.webui_lifecycle import WebUILifecycleMixin
+from src.transport.webui_lifecycle import WEBUI_SERVER_KEY, WebUILifecycleMixin
 from src.utils.logging_setup import get_logger, get_recent_logs
 
 logger = get_logger(__name__)
@@ -90,6 +91,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         # 群专属发言规则 store（与 MessageRouter 共享同一实例；按 群+人设 解析）
         self.group_style_rules = group_style_rules
         self.config_service = config_service
+        self.workflows = None
         # status_provider: 可调用，返回状态 dict（ws_connected/uptime 等），由 main 注入
         self._status_provider = status_provider
         self._tokens: Dict[str, float] = {}  # token -> expire_at
@@ -171,7 +173,8 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         return True
 
     def build_app(self) -> web.Application:
-        app = web.Application(middlewares=[no_store_html])
+        app = web.Application(middlewares=[no_store_html, i18n_middleware])
+        app[WEBUI_SERVER_KEY] = self
         app.router.add_get("/", self._handle_root_redirect)
         app.router.add_get("/webui", self._handle_root_redirect)  # 旧 JS 版入口 → /panel
         app.router.add_get("/panel", self._handle_panel)
@@ -199,6 +202,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         # 修改登录账号（登录态；Bootstrap Lock 下唯一的改密入口）
         app.router.add_post("/panel/account/credentials", self._handle_panel_change_credentials)
         app.router.add_post("/panel/appearance", self._handle_panel_appearance_save)
+        app.router.add_post("/panel/appearance/language", self._handle_panel_language_save)
         app.router.add_post("/panel/appearance/log-opacity", self._handle_log_opacity_save)
         app.router.add_post("/panel/appearance/restore", self._handle_panel_appearance_restore)
         app.router.add_post("/panel/appearance/delete-image", self._handle_panel_appearance_delete_image)
@@ -271,29 +275,37 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         app_router.register(app, self)
         return app
 
-    def _pref(self, key: str, default: str = "") -> str:
-        v = self.config_service.repository.get_pref(key)
-        return v if v is not None else default
+    def _pref(self, key: str, default: str = "", subject: Optional[str] = None) -> str:
+        """读偏好：subject 命名空间（subj::{subject}::{key}）优先，旧全局键 fallback。"""
+        if subject:
+            value = self.config_service.repository.get_pref(f"subj::{subject}::{key}")
+            if value is not None:
+                return value
+        value = self.config_service.repository.get_pref(key)
+        return value if value is not None else default
 
-    def _set_pref(self, key: str, value: str) -> None:
+    def _set_pref(self, key: str, value: str, subject: Optional[str] = None) -> None:
+        """写偏好：给 subject 时写入用户命名空间（外观键仍走全局，互不污染）。"""
+        if subject:
+            key = f"subj::{subject}::{key}"
         self.config_service.repository.set_pref(key, value)
 
-    def _get_prefs(self) -> Dict[str, object]:
+    def _get_prefs(self, subject: Optional[str] = None) -> Dict[str, object]:
         try:
-            opacity = int(self._pref("bg_image_opacity", "100") or 100)
+            opacity = int(self._pref("bg_image_opacity", "100", subject=subject) or 100)
         except ValueError:
             opacity = 100
-        theme = self._pref("theme", "default")
+        theme = self._pref("theme", "default", subject=subject)
         return {
             "theme": theme,
             # 背景颜色按主题隔离：bg_color__<theme>，各主题互不污染
-            "bg_color": self._pref(f"bg_color__{theme}", ""),
-            "bg_image": self._pref("bg_image", ""),
+            "bg_color": self._pref(f"bg_color__{theme}", "", subject=subject),
+            "bg_image": self._pref("bg_image", "", subject=subject),
             "opacity": max(0, min(100, opacity)),
-            "panel_opacity": self._pref("panel_opacity", ""),
-            "panel_style": self._pref("panel_style", "clear"),
-            "size": self._pref("bg_size", "cover"),
-            "position": self._pref("bg_position", "center"),
+            "panel_opacity": self._pref("panel_opacity", "", subject=subject),
+            "panel_style": self._pref("panel_style", "clear", subject=subject),
+            "size": self._pref("bg_size", "cover", subject=subject),
+            "position": self._pref("bg_position", "center", subject=subject),
         }
 
     async def _handle_doc_quickstart(self, request: web.Request) -> web.Response:
@@ -339,15 +351,13 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         return web.Response(
             text=self._panel_page(msg, err, tab, cat, mcp_edit, edit_id=edit_id,
                                   new_persona=new_persona, gid=gid, search=q,
-                                  prompt_gid=prompt_gid),
+                                  prompt_gid=prompt_gid, request=request),
             content_type="text/html", charset="utf-8",
         )
 
-    def _panel_page(self, msg: str = "", err: bool = False, tab: str = "config", cat: str = "",
-                    mcp_edit=None, edit_id: str = "", new_persona: bool = False,
-                    gid: Optional[int] = None, search: str = "",
-                    prompt_gid: Optional[int] = None, file_result=None, crop_draft=None) -> str:
-        prefs = self._get_prefs()
+    def _panel_appearance(self, subject: Optional[str] = None) -> dict:
+        """Shared 2.19.7 appearance for legacy panels and 3.0 workspaces."""
+        prefs = self._get_prefs(subject=subject)
         theme = str(prefs["theme"])
         if theme not in THEMES:
             theme = "default"
@@ -369,8 +379,26 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         bg_rules = (adaptive_rules(bg_color, image_url, int(prefs["opacity"]), image_ratio, crops)
                     if image_ratio else background_rules(bg_color, image_url, int(prefs["opacity"]),
                                                          str(prefs["size"]), str(prefs["position"])))
-        msg_html = render_message(msg, not err)
         panel_style = "glass" if str(prefs.get("panel_style", "")) == "glass" else "clear"
+        return {
+            "theme": theme, "theme_class": theme_body_class(theme), "bg_rules": bg_rules,
+            "panel_bg_css": panel_bg_css, "glass": panel_style == "glass",
+            "prefs": prefs, "crops": crops, "bg_color": bg_color,
+            "image_url": image_url, "image_ratio": image_ratio,
+            "panel_opacity": panel_opacity, "panel_style": panel_style,
+        }
+
+    def _panel_page(self, msg: str = "", err: bool = False, tab: str = "config", cat: str = "",
+                    mcp_edit=None, edit_id: str = "", new_persona: bool = False,
+                    gid: Optional[int] = None, search: str = "",
+                    prompt_gid: Optional[int] = None, file_result=None, crop_draft=None,
+                    request: Optional[web.Request] = None) -> str:
+        appearance = self._panel_appearance()
+        prefs, crops = appearance["prefs"], appearance["crops"]
+        theme, bg_color = appearance["theme"], appearance["bg_color"]
+        image_url, image_ratio = appearance["image_url"], appearance["image_ratio"]
+        panel_opacity, panel_style = appearance["panel_opacity"], appearance["panel_style"]
+        msg_html = render_message(msg, not err)
         if tab == "files":
             body_html = render_config_sections(self.config_service.list_configs(), active_cat="FileParse",
                                                show_nav=False)
@@ -384,6 +412,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
                 bool(image_url), image_url,
                 panel_opacity=draft_alpha, panel_style=draft_style, crops=draft_crops, image_ratio=image_ratio,
                 draft=bool(crop_draft), color_input=draft_color if crop_draft else "",
+                language=language_drawer_state(self, request),
             )
         elif tab == "logs":
             limit = 200
@@ -419,10 +448,10 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
                                                mcp_tool_counts=self._mcp_tool_counts())
         return render_panel_page(
             theme_class=theme_body_class(theme),
-            bg_rules=bg_rules,
+            bg_rules=appearance["bg_rules"],
             msg_html=msg_html,
             body_html=body_html,
             active_tab=tab,
-            panel_bg_css=panel_bg_css,
+            panel_bg_css=appearance["panel_bg_css"],
             glass=(panel_style == "glass"),
         )

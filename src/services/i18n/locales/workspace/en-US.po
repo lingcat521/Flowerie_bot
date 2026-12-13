@@ -1,0 +1,75 @@
+# Flowerie i18n workspace 命名空间资源 — en-US (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 3.0 工作区总览 eyebrow（§4.2：简中沿用英文装饰文案）
+msgid "eyebrow.overview"
+msgstr "Workspace Overview"
+
+#. 3.0 软件首页 eyebrow
+msgid "eyebrow.platform"
+msgstr "Platform Hub"
+
+#. 账号概览 eyebrow
+msgid "eyebrow.account-overview"
+msgstr "Account Overview"
+
+#. 账号选择器 eyebrow
+msgid "eyebrow.account-picker"
+msgstr "Account Switcher"
+
+#. 新建账号 eyebrow
+msgid "eyebrow.account-new"
+msgstr "Account Setup"
+
+#. 会话页 eyebrow
+msgid "eyebrow.chats"
+msgstr "Conversation Desk"
+
+#. 连接页 eyebrow
+msgid "eyebrow.connections"
+msgstr "Connection Center"
+
+#. 连接向导 eyebrow
+msgid "eyebrow.connection-new"
+msgstr "Connection Wizard"
+
+#. 诊断页 eyebrow
+msgid "eyebrow.diagnostics"
+msgstr "Connection Diagnostics"
+
+#. 账号配置页 eyebrow
+msgid "eyebrow.config"
+msgstr "Account Configuration"
+
+#. 系统页 eyebrow
+msgid "eyebrow.system"
+msgstr "System Settings"
+
+#. 应用管理 eyebrow
+msgid "eyebrow.apps"
+msgstr "Application Studio"
+
+#. 应用详情 eyebrow
+msgid "eyebrow.app-detail"
+msgstr "Application Details"
+
+#. 升级页 eyebrow
+msgid "eyebrow.upgrade"
+msgstr "Upgrade Planner"
+
+#. 回滚页 eyebrow
+msgid "eyebrow.rollback"
+msgstr "Revision Recovery"
+
+#. 部署范围 eyebrow
+msgid "eyebrow.scope"
+msgstr "Deployment Scope"
+
+#. 卸载页 eyebrow
+msgid "eyebrow.uninstall"
+msgstr "Application Removal"

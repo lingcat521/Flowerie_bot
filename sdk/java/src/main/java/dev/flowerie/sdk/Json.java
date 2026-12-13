@@ -183,6 +183,7 @@ public final class Json {
 
         Parser(String text) {
             this.text = text;
+            this.pos = text.startsWith("\uFEFF") ? 1 : 0;
         }
 
         boolean atEnd() {
@@ -294,6 +295,8 @@ public final class Json {
                 }
                 char esc = next();
                 switch (esc) {
+                    case 'b': out.append('\b'); break;
+                    case 'f': out.append('\f'); break;
                     case 'n': out.append('\n'); break;
                     case 'r': out.append('\r'); break;
                     case 't': out.append('\t'); break;
@@ -301,11 +304,13 @@ public final class Json {
                     case '\\': out.append('\\'); break;
                     case '/': out.append('/'); break;
                     case 'u':
-                        StringBuilder hex = new StringBuilder();
+                        int code = 0;
                         for (int i = 0; i < 4; i++) {
-                            hex.append(next());
+                            int digit = Character.digit(next(), 16);
+                            if (digit < 0) throw new JsonException("JSON unicode 转义非法");
+                            code = code * 16 + digit;
                         }
-                        out.append((char) Integer.parseInt(hex.toString(), 16));
+                        out.append((char) code);
                         break;
                     default:
                         throw new JsonException("JSON 非法转义");

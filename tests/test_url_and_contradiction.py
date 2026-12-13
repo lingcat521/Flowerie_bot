@@ -66,7 +66,7 @@ class TestMemoryContradiction(unittest.TestCase):
         self.tmp.cleanup()
 
     def notes(self, uid=1, gid=10):
-        return [n.get("text") if isinstance(n, dict) else n for n in self.mm.get_user_memory(uid, gid).get("notes", [])]
+        return self.mm.get_current_notes(uid, gid)
 
     def test_quit_replaces_like(self):
         run(self.mm.append_memory_text(1, 10, "喜欢打三角洲"))

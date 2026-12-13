@@ -28,6 +28,7 @@ declare const process: {
   env: Record<string, string | undefined>;
   cwd(): string;
   exitCode?: number;
+  exit(code?: number): never;
   stdin: FlowerieStdin;
   stdout: FlowerieWritable;
   stderr: FlowerieWritable;
@@ -68,4 +69,11 @@ declare module "node:readline" {
     output?: unknown;
     terminal?: boolean;
   }): FlowerieReadline;
+}
+
+declare module "node:async_hooks" {
+  export class AsyncLocalStorage<T> {
+    getStore(): T | undefined;
+    run<R>(store: T, callback: () => R): R;
+  }
 }

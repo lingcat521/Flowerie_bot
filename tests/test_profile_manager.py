@@ -92,14 +92,20 @@ def test_merge_new_overrides_old_and_keeps_unmentioned():
     old = {"personality": {"text": "温柔", "ts": 100}, "interests": {"text": "奶茶", "ts": 100}}
     new = {"personality": "偶尔毒舌"}
     merged = merge_sections(old, new, now=200)
-    assert merged["personality"] == {"text": "偶尔毒舌", "ts": 200}
-    assert merged["interests"] == {"text": "奶茶", "ts": 100}  # 没提到 → 保留
+    assert merged["personality"]["text"] == "偶尔毒舌"
+    assert merged["personality"]["written_at"] == 200
+    assert merged["personality"]["status"] == "current"
+    assert merged["personality"]["history"] == [
+        {"text": "温柔", "ts": 100, "written_at": 100, "status": "expired"}]
+    assert merged["interests"]["text"] == "奶茶"
+    assert merged["interests"]["written_at"] == 100  # 没提到 → 保留
 
 
 def test_merge_empty_new_keeps_old():
     old = {"life": {"text": "大学生", "ts": 100}}
     merged = merge_sections(old, {"life": ""}, now=200)
-    assert merged == old
+    assert merged["life"]["text"] == old["life"]["text"]
+    assert merged["life"]["written_at"] == 100
 
 
 def test_merge_ttl_retires_stale_section():
@@ -108,7 +114,7 @@ def test_merge_ttl_retires_stale_section():
         "life": {"text": "大学生", "ts": time.time() - 1},
     }
     merged = merge_sections(old, {}, ttl_days=30)
-    assert "interests" not in merged  # 过时淘汰
+    assert merged["interests"]["status"] == "current"  # No implicit TTL retirement
     assert merged["life"]["text"] == "大学生"
 
 

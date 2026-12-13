@@ -1,0 +1,255 @@
+# Flowerie i18n nav 命名空间资源 — ja-JP (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 旧壳导航分组：运行配置
+msgid "group.run_config"
+msgstr "実行設定"
+
+#. 旧壳导航分组：对话与记忆
+msgid "group.chat_memory"
+msgstr "会話と記憶"
+
+#. 旧壳导航分组：QQ 与社群
+msgid "group.qq_community"
+msgstr "QQ とコミュニティ"
+
+#. 旧壳导航分组：工具与扩展
+msgid "group.tools_ext"
+msgstr "ツールと拡張"
+
+#. 旧壳导航分组：面板与诊断
+msgid "group.panel_diag"
+msgstr "パネルと診断"
+
+#. 旧壳 tab：配置
+msgid "tab.config"
+msgstr "設定"
+
+#. 旧壳 tab：人格
+msgid "tab.persona"
+msgstr "ペルソナ"
+
+#. 旧壳 tab：群聊知识
+msgid "tab.knowledge"
+msgstr "グループ知識"
+
+#. 旧壳 tab：群友画像
+msgid "tab.profiles"
+msgstr "メンバープロフィール"
+
+#. 旧壳 tab：私聊
+msgid "tab.private"
+msgstr "個人チャット"
+
+#. 旧壳 tab：群管理
+msgid "tab.admin"
+msgstr "グループ管理"
+
+#. 旧壳 tab：群昵称
+msgid "tab.nicknames"
+msgstr "ニックネーム"
+
+#. 旧壳 tab：QQ空间
+msgid "tab.qzone"
+msgstr "QQ空間"
+
+#. 旧壳 tab：文件解析
+msgid "tab.files"
+msgstr "ファイル解析"
+
+#. 旧壳 tab：网页搜索
+msgid "tab.search"
+msgstr "ウェブ検索"
+
+#. 旧壳 tab：自动化
+msgid "tab.automation"
+msgstr "オートメーション"
+
+#. 旧壳 tab：插件
+msgid "tab.plugins"
+msgstr "プラグイン"
+
+#. 旧壳 tab：外观
+msgid "tab.appearance"
+msgstr "外観"
+
+#. 旧壳 tab：日志
+msgid "tab.logs"
+msgstr "ログ"
+
+#. 旧壳 tab：用户状态
+msgid "tab.account"
+msgstr "ユーザー状態"
+
+#. 旧壳导航「总览与账号」固定入口
+msgid "overview_link"
+msgstr "概要とアカウント"
+
+#. 旧壳导航 aria-label
+msgid "aria"
+msgstr "管理ナビゲーション"
+
+#. 退出登录链接
+msgid "logout"
+msgstr "ログアウト"
+
+#. 3.0 合成入口：总览
+msgid "platform.overview"
+msgstr "概要"
+
+#. 3.0 合成入口：插件应用
+msgid "platform.apps"
+msgstr "プラグインアプリ"
+
+#. 3.0 合成入口：系统
+msgid "platform.system"
+msgstr "システム"
+
+#. 3.0 导航分组：工作台
+msgid "platform.section.workspace"
+msgstr "ワークスペース"
+
+#. 3.0 导航分组：软件与账号
+msgid "platform.section.platforms"
+msgstr "ソフトウェアとアカウント"
+
+#. 3.0 导航分组：其他软件
+msgid "platform.section.other"
+msgstr "その他のソフトウェア"
+
+#. 其他软件分组空态提示
+msgid "platform.section.other_empty"
+msgstr "他のソフトウェアは未追加です"
+
+#. 3.0 导航分组：工具与扩展
+msgid "platform.section.tools"
+msgstr "ツールと拡張"
+
+#. 3.0 导航分组：面板与诊断
+msgid "platform.section.panel_diag"
+msgstr "パネルと診断"
+
+#. 面板与诊断固定项：外观
+msgid "platform.item.appearance"
+msgstr "外観"
+
+#. 面板与诊断固定项：日志
+msgid "platform.item.logs"
+msgstr "ログ"
+
+#. 面板与诊断固定项：用户状态
+msgid "platform.item.account"
+msgstr "ユーザー状態"
+
+#. 「添加账号」入口文案
+msgid "platform.add_account"
+msgstr "アカウントを追加"
+
+#. 软件下「账号与连接」首页链接
+msgid "platform.account_and_connections"
+msgstr "アカウントと接続"
+
+#. 待处理计数角标的 title
+msgid "platform.pending_title"
+msgstr "未処理イベント / 問題"
+
+#. 3.0 软件导航 aria-label
+msgid "platform.aria"
+msgstr "ソフトウェアとアカウントのナビゲーション"
+
+#. 桌面账号列表 aria-label；{display_name} 为账号展示名（用户内容）
+msgid "platform.account_list_aria"
+msgstr "{display_name}のアカウント"
+
+#. 在线账号计数角标；{n} 为在线账号数
+msgid "platform.online_count"
+msgstr "{n} 件オンライン"
+
+#. 账号工作区页名：收件箱
+msgid "account_page.inbox"
+msgstr "受信箱"
+
+#. 账号工作区页名：会话
+msgid "account_page.chats"
+msgstr "会話"
+
+#. 账号工作区页名：私聊
+msgid "account_page.private"
+msgstr "個人チャット"
+
+#. 账号工作区页名：群管理
+msgid "account_page.admin"
+msgstr "グループ管理"
+
+#. 账号工作区页名：QQ空间
+msgid "account_page.qzone"
+msgstr "QQ空間"
+
+#. 账号工作区页名：群昵称
+msgid "account_page.nicknames"
+msgstr "グループニックネーム"
+
+#. 账号工作区页名：人格
+msgid "account_page.persona"
+msgstr "ペルソナ"
+
+#. 账号工作区页名：知识
+msgid "account_page.knowledge"
+msgstr "知識"
+
+#. 账号工作区页名：成员画像
+msgid "account_page.profiles"
+msgstr "メンバープロフィール"
+
+#. 账号工作区页名：回复规则
+msgid "account_page.rules"
+msgstr "返信ルール"
+
+#. 账号工作区页名：连接（单数）
+msgid "account_page.connection"
+msgstr "接続"
+
+#. 账号工作区页名：连接（复数）
+msgid "account_page.connections"
+msgstr "接続"
+
+#. 账号工作区页名：诊断（单数）
+msgid "account_page.diagnosis"
+msgstr "診断"
+
+#. 账号工作区页名：诊断（复数）
+msgid "account_page.diagnostics"
+msgstr "診断"
+
+#. 账号工作区页名：应用
+msgid "account_page.apps"
+msgstr "アプリ"
+
+#. 账号工作区页名：提及
+msgid "account_page.mentions"
+msgstr "メンション"
+
+#. 账号工作区页名：草稿与已发
+msgid "account_page.drafts"
+msgstr "下書きと投稿済み"
+
+#. 账号工作区页名：私信
+msgid "account_page.dm"
+msgstr "ダイレクトメッセージ"
+
+#. 账号工作区页名：API 使用量
+msgid "account_page.usage"
+msgstr "API 使用量"
+
+#. 账号工作区页名：总览
+msgid "account_page.overview"
+msgstr "概要"
+
+#. 账号工作区页名：配置
+msgid "account_page.config"
+msgstr "設定"

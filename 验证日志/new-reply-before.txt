@@ -1,0 +1,37 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______________ test_each_new_reply_form_gets_fresh_operation_key _______________
+
+chats = <test_webui_chats._Bundle object at 0x7fca96320ec0>
+
+    async def test_each_new_reply_form_gets_fresh_operation_key(chats):
+        key=_seed_key()
+        _seed_message(chats.world,key,text='question',upstream='7001')
+        detail=await chats.get(_detail_url(key.composite()))
+        action, first=_parse_reply_form(await detail.text())
+        response=await chats.post(action,data={'text':'first response',**first})
+        action, second=_parse_reply_form(await response.text())
+>       assert second['operation_key'] != first['operation_key']
+E       AssertionError: assert 'chatreply_29068132c3e22efc' != 'chatreply_29068132c3e22efc'
+
+tests/test_webui_chats.py:663: AssertionError
+=============================== warnings summary ===============================
+tests/test_webui_chats.py::test_each_new_reply_form_gets_fresh_operation_key
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/test_webui_chats.py::test_each_new_reply_form_gets_fresh_operation_key
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:199: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = ps
+
+tests/test_webui_chats.py::test_each_new_reply_form_gets_fresh_operation_key
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:200: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["business_services"] = BusinessServices(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_webui_chats.py::test_each_new_reply_form_gets_fresh_operation_key
+1 failed, 3 warnings in 0.96s

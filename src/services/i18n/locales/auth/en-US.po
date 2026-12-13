@@ -1,0 +1,83 @@
+# Flowerie i18n auth 命名空间资源 — en-US (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 认证页品牌口号
+msgid "tagline"
+msgstr "Bringing order to every connection."
+
+#. 登录页标题
+msgid "login.title"
+msgstr "Sign In · 花璃"
+
+#. 登录页主标题
+msgid "login.heading"
+msgstr "Sign in to the admin console"
+
+#. 登录页副标题
+msgid "login.sub"
+msgstr "Sign in with an administrator account."
+
+#. 用户名字段标签
+msgid "field.username"
+msgstr "Username"
+
+#. 密码字段标签
+msgid "field.password"
+msgstr "Password"
+
+#. 登录提交按钮
+msgid "login.submit"
+msgstr "Sign In"
+
+#. 登录页注册入口链接
+msgid "login.register_link"
+msgstr "Register an administrator account"
+
+#. 注册页标题
+msgid "register.title"
+msgstr "Register · 花璃"
+
+#. 注册页主标题
+msgid "register.heading"
+msgstr "Create an administrator account"
+
+#. 注册页副标题
+msgid "register.sub"
+msgstr "Registration is open only during first-time setup. Public registration closes once an account is created."
+
+#. 注册页用户名标签
+msgid "register.username_label"
+msgstr "New username (3–32 characters)"
+
+#. 注册页密码标签
+msgid "register.password_label"
+msgstr "New password (at least 6 characters)"
+
+#. 注册提交按钮
+msgid "register.submit"
+msgstr "Register the first administrator"
+
+#. 返回登录链接
+msgid "login.back_link"
+msgstr "Back to sign-in"
+
+#. 注册已关闭页标题
+msgid "closed.title"
+msgstr "Registration Closed · 花璃"
+
+#. 注册已关闭页主标题
+msgid "closed.heading"
+msgstr "Registration closed"
+
+#. 注册已关闭页副标题
+msgid "closed.sub"
+msgstr "Administrator initialization is complete; public registration is permanently closed."
+
+#. 注册已关闭页提示
+msgid "closed.hint"
+msgstr "To change the account, sign in and open “Account Status”."

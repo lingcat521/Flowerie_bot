@@ -1,7 +1,7 @@
 [project]
 name = "flowerie-bot"
-version = "3.0.0"
-description = "花璃 · QQ 群聊机器人（DeepSeek 驱动 + NapCat OneBot11）"
+version = "4.0.0"
+description = "花璃 · 多平台会话、记忆与跨语言插件工作台"
 requires-python = ">=3.14"
 readme = "README.md"
 

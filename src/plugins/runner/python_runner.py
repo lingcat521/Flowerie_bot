@@ -798,6 +798,9 @@ class PluginApi:
     def qzone_rights(self) -> Dict[str, Any]:
         return self._send_action("qzone_rights", {})
 
+    def reminder_policy(self) -> Dict[str, Any]:
+        return self._send_action("reminder_policy", {})
+
     def automation_status(self) -> Dict[str, Any]:
         return self._send_action("automation_status", {})
 
@@ -1013,7 +1016,7 @@ class PluginApi:
         """返回当前时间戳（timestamp + UTC ISO 字符串）。"""
         return self._send_action("now", {})
 
-    def format_time(self, timestamp: float = 0, fmt: str = "%Y-%m-%d %H:%M:%S") -> Dict[str, Any]:
+    def format_time(self, timestamp: Optional[float] = None, fmt: str = "%Y-%m-%d %H:%M:%S") -> Dict[str, Any]:
         """格式化时间戳（format 默认 %Y-%m-%d %H:%M:%S，缺省用当前时间）。"""
         return self._send_action("format_time", {"timestamp": timestamp, "format": fmt})
 
@@ -1456,7 +1459,7 @@ class PluginRunner:
         if not os.path.isfile(path):
             return {"ok": True, "value": None}
         try:
-            with open(path, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8-sig") as fh:
                 return {"ok": True, "value": json.load(fh)}
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": "读取失败: %s" % exc}
@@ -1509,12 +1512,18 @@ class PluginRunner:
     def _config_path(self) -> str:
         return os.path.join(self.data_dir, "config.json")
 
-    def _config_overlay(self) -> Dict[str, Any]:
+    def _config_overlay(self, *, for_write=False) -> Dict[str, Any]:
         try:
-            with open(self._config_path(), encoding="utf-8") as fh:
+            with open(self._config_path(), encoding="utf-8-sig") as fh:
                 data = json.load(fh)
-            return data if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                raise ValueError("配置文件应为 JSON 对象")
+            return data
+        except FileNotFoundError:
+            return {}
         except (OSError, ValueError):
+            if for_write:
+                raise
             return {}
 
     # ---------- 可选方法的**计算**部分（协议分派与插件 API 共用同一实现，避免两套逻辑漂移） ----------
@@ -1539,7 +1548,10 @@ class PluginRunner:
     def _op_config_set(self, values) -> Dict[str, Any]:
         if not isinstance(values, dict):
             return {"ok": False, "error": "config.set 需要 values 对象"}
-        overlay = self._config_overlay()
+        try:
+            overlay = self._config_overlay(for_write=True)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": "无法读取原配置: %s" % exc}
         for k, v in values.items():
             key = str(k)
             if not STORAGE_KEY_RE.match(key):

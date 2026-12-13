@@ -1,0 +1,340 @@
+..........FFFF.........FFFFFF...F....F..............F.....               [100%]
+=================================== FAILURES ===================================
+______________ TestMemoryManagerDedup.test_similar_prefix_skipped ______________
+
+self = <test_memory_manager.TestMemoryManagerDedup testMethod=test_similar_prefix_skipped>
+
+    def test_similar_prefix_skipped(self):
+        run(self.mm.append_memory_text(1, 10, "喜欢穿白丝"))
+        run(self.mm.append_memory_text(1, 10, "喜欢穿白丝袜"))
+>       self.assertEqual(len(self.notes()), 1)
+E       AssertionError: 2 != 1
+
+tests/test_memory_manager.py:47: AssertionError
+______ TestMemoryManagerDedup.test_string_timestamp_does_not_crash_prune _______
+
+self = <test_memory_manager.TestMemoryManagerDedup testMethod=test_string_timestamp_does_not_crash_prune>
+
+    def test_string_timestamp_does_not_crash_prune(self):
+        """回归：旧数据里 created_at 是字符串时，TTL 清理不得抛异常/清空整个记忆库。"""
+        legacy_json = os.path.join(self.tmp.name, "legacy_memory.json")
+        with open(legacy_json, "w", encoding="utf-8") as f:
+            json.dump({
+                "1_10": {"notes": [
+                    {"text": "喜欢打三角洲", "created_at": "2024-01-01", "confidence": "model"},
+                    {"text": "怕黑", "created_at": 1700000000, "confidence": "model"},
+                ]}
+            }, f)
+        # 构造旧 JSON 路径 → 触发自动迁移到 .db；字符串时间戳→NULL→保留；数值超期→清理
+        mm2 = MemoryManager(legacy_json, ttl_days=0, model_memory_ttl_days=30)
+        try:
+            notes = mm2.get_user_memory(1, 10).get("notes", [])
+>           self.assertEqual(len(notes), 1)
+E           AssertionError: 2 != 1
+
+tests/test_memory_manager.py:92: AssertionError
+___________ TestMemoryManagerDedup.test_substring_duplicate_skipped ____________
+
+self = <test_memory_manager.TestMemoryManagerDedup testMethod=test_substring_duplicate_skipped>
+
+    def test_substring_duplicate_skipped(self):
+        run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游"))
+        run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游 好家伙 退游了还提这个 是怀念了吗"))
+>       self.assertEqual(len(self.notes()), 1)
+E       AssertionError: 2 != 1
+
+tests/test_memory_manager.py:36: AssertionError
+_______________ TestMemoryManagerDedup.test_typo_variant_skipped _______________
+
+self = <test_memory_manager.TestMemoryManagerDedup testMethod=test_typo_variant_skipped>
+
+    def test_typo_variant_skipped(self):
+        # 错别字版本（三角州 vs 三角洲）也应被识别为重复
+        run(self.mm.append_memory_text(1, 10, "喜欢打三角州 已退游"))
+        run(self.mm.append_memory_text(1, 10, "喜欢打三角洲 已退游 好家伙 退游了还提这个 是怀念了吗"))
+>       self.assertEqual(len(self.notes()), 1)
+E       AssertionError: 2 != 1
+
+tests/test_memory_manager.py:42: AssertionError
+__________________ test_decision_unknown_policy_value_denies ___________________
+
+store = <src.config_store.store.ConfigStore object at 0x7f4fceaa0750>
+
+    def test_decision_unknown_policy_value_denies(store):
+        """库内出现未知策略值（库损坏兜底）按关闭处理。"""
+        _enable(store, ACC_A, AUTO_REPLY_POLICY_ALL)
+        store._conn.execute(
+            "UPDATE config_values SET value=? WHERE key=? AND scope_kind='account' AND scope_id=?",
+            ("nonsense", AUTO_REPLY_POLICY_KEY, ACC_A))
+        store._conn.commit()
+        decision = auto_reply_decision(store, ACC_A, _session(ACC_A), can_send=True)
+        assert decision.allowed is False
+>       assert decision.reason == DecisionReason.POLICY_OFF
+E       AssertionError: assert <DecisionReas...config_error'> == <DecisionReas... 'policy_off'>
+E         
+E         - policy_off
+E         + config_error
+
+tests/test_reply_policy.py:164: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  src.services.reply_policy:reply_policy.py:155 reply_policy_config_error account=acc_wx_alpha session=acc_wx_alpha|private|880077| err=Expecting value: line 1 column 1 (char 0)（降级为不答复）
+___________________ test_runtime_can_send_online_connection ____________________
+
+    def test_runtime_can_send_online_connection():
+        connection = SimpleNamespace(state="online")
+>       assert runtime_can_send(_runtime(connection=connection)) is True
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reply_policy.py:178: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+status = 'assembled', scope = <object object at 0x7f4fd3a95af0>
+sender = <object object at 0x7f4fd3a96650>
+connection = namespace(state='online'), reverse_ws_server = None
+
+    def _runtime(*, status=STATUS_ASSEMBLED, scope=object(), sender=object(), connection=None,
+                 reverse_ws_server=None) -> AccountRuntime:
+>       return AccountRuntime(
+               ^^^^^^^^^^^^^^
+            account_id=ACC_A, platform_id="wechat", status=status, scope=scope, sender=sender,
+            connection=connection, reverse_ws_server=reverse_ws_server)
+E       NameError: name 'AccountRuntime' is not defined
+
+tests/test_reply_policy.py:171: NameError
+___________________ test_runtime_can_send_offline_connection ___________________
+
+    def test_runtime_can_send_offline_connection():
+        connection = SimpleNamespace(state="offline")
+>       assert runtime_can_send(_runtime(connection=connection)) is False
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reply_policy.py:183: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+status = 'assembled', scope = <object object at 0x7f4fd3a95af0>
+sender = <object object at 0x7f4fd3a96650>
+connection = namespace(state='offline'), reverse_ws_server = None
+
+    def _runtime(*, status=STATUS_ASSEMBLED, scope=object(), sender=object(), connection=None,
+                 reverse_ws_server=None) -> AccountRuntime:
+>       return AccountRuntime(
+               ^^^^^^^^^^^^^^
+            account_id=ACC_A, platform_id="wechat", status=status, scope=scope, sender=sender,
+            connection=connection, reverse_ws_server=reverse_ws_server)
+E       NameError: name 'AccountRuntime' is not defined
+
+tests/test_reply_policy.py:171: NameError
+_____________ test_runtime_can_send_reverse_ws_without_connection ______________
+
+    def test_runtime_can_send_reverse_ws_without_connection():
+        """reverse_ws 账号出站经 MultiAccountWSServer：无 UniversalConnection 亦可发送。"""
+>       assert runtime_can_send(_runtime(connection=None, reverse_ws_server=object())) is True
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reply_policy.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+status = 'assembled', scope = <object object at 0x7f4fd3a95af0>
+sender = <object object at 0x7f4fd3a96650>, connection = None
+reverse_ws_server = <object object at 0x7f4fd3a97960>
+
+    def _runtime(*, status=STATUS_ASSEMBLED, scope=object(), sender=object(), connection=None,
+                 reverse_ws_server=None) -> AccountRuntime:
+>       return AccountRuntime(
+               ^^^^^^^^^^^^^^
+            account_id=ACC_A, platform_id="wechat", status=status, scope=scope, sender=sender,
+            connection=connection, reverse_ws_server=reverse_ws_server)
+E       NameError: name 'AccountRuntime' is not defined
+
+tests/test_reply_policy.py:171: NameError
+________________ test_runtime_can_send_missing_sender_or_scope _________________
+
+    def test_runtime_can_send_missing_sender_or_scope():
+>       assert runtime_can_send(_runtime(sender=None, connection=SimpleNamespace(state="online"))) is False
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reply_policy.py:192: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+status = 'assembled', scope = <object object at 0x7f4fd3a95af0>, sender = None
+connection = namespace(state='online'), reverse_ws_server = None
+
+    def _runtime(*, status=STATUS_ASSEMBLED, scope=object(), sender=object(), connection=None,
+                 reverse_ws_server=None) -> AccountRuntime:
+>       return AccountRuntime(
+               ^^^^^^^^^^^^^^
+            account_id=ACC_A, platform_id="wechat", status=status, scope=scope, sender=sender,
+            connection=connection, reverse_ws_server=reverse_ws_server)
+E       NameError: name 'AccountRuntime' is not defined
+
+tests/test_reply_policy.py:171: NameError
+_____________________ test_runtime_can_send_not_assembled ______________________
+
+    def test_runtime_can_send_not_assembled():
+        assert runtime_can_send(
+>           _runtime(status="failed", connection=SimpleNamespace(state="online"))) is False
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_reply_policy.py:198: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+status = 'failed', scope = <object object at 0x7f4fd3a95af0>
+sender = <object object at 0x7f4fd3a96650>
+connection = namespace(state='online'), reverse_ws_server = None
+
+    def _runtime(*, status=STATUS_ASSEMBLED, scope=object(), sender=object(), connection=None,
+                 reverse_ws_server=None) -> AccountRuntime:
+>       return AccountRuntime(
+               ^^^^^^^^^^^^^^
+            account_id=ACC_A, platform_id="wechat", status=status, scope=scope, sender=sender,
+            connection=connection, reverse_ws_server=reverse_ws_server)
+E       NameError: name 'AccountRuntime' is not defined
+
+tests/test_reply_policy.py:171: NameError
+_________________ test_dual_account_answers_own_coded_message __________________
+
+stores = <tests.test_account_assembly._Stores object at 0x7f4fcefce510>
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-4/test_dual_account_answers_own_0')
+
+    async def test_dual_account_answers_own_coded_message(stores, tmp_path):
+        """同一联系人给 A/B 发不同暗号 → 各自只回答自己收到的（A 的回复不含 B 的暗号）。"""
+        gw_a, gw_b, repo, ai, assembler, _runtimes = await _make_w1_world(stores, tmp_path=tmp_path)
+        try:
+            _enable(stores.config, ACC_A, AUTO_REPLY_POLICY_ALL)
+            _enable(stores.config, ACC_B, AUTO_REPLY_POLICY_ALL)
+            await _start_with_gateways(assembler, _runtimes)
+            assert await gw_a.wait_for_client()
+            assert await gw_b.wait_for_client()
+    
+            await gw_a.push_event(_private_at_message(BOT_A, 7001, "暗号-阿尔法"))
+            await gw_b.push_event(_private_at_message(BOT_B, 7002, "暗号-贝塔"))
+    
+            reply_a = await _wait_for(lambda: gw_a.sent_messages[:1])
+            reply_b = await _wait_for(lambda: gw_b.sent_messages[:1])
+            assert reply_a is not None, "A 的自动答复未到达网关"
+            assert reply_b is not None, "B 的自动答复未到达网关"
+    
+            # 各自只回答自己收到的暗号（断言网关收到的回复内容对应各自暗号）
+            assert reply_a[0]["action"] == "send_private_msg"
+>           assert reply_a[0]["user_id"] == CONTACT_USER_ID
+E           AssertionError: assert '880077' == 880077
+
+tests/test_reply_policy.py:386: AssertionError
+__________________ test_can_send_capability_gate_in_loopback ___________________
+
+stores = <tests.test_account_assembly._Stores object at 0x7f4fcec29d90>
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-4/test_can_send_capability_gate_0')
+
+    async def test_can_send_capability_gate_in_loopback(stores, tmp_path):
+        """发送能力闸门（集成层）：连接断开（state=offline）→ no_send_capability，不答复。"""
+        from src.services.reply_policy import current_session_key as _ctx
+    
+        gw_a, gw_b, repo, ai, assembler, runtimes = await _make_w1_world(stores, tmp_path=tmp_path)
+        try:
+            _enable(stores.config, ACC_A, AUTO_REPLY_POLICY_ALL)
+            await _start_with_gateways(assembler, runtimes)
+            assert await gw_a.wait_for_client()
+    
+            # 拔掉 A 的连接状态（模拟掉线）：策略层应判 NO_SEND_CAPABILITY
+            runtime_a = next(rt for rt in runtimes if rt.account_id == ACC_A)
+            assert runtime_a.connection is not None
+            await runtime_a.connection.stop()
+            assert await runtime_a.connection.wait_state("offline", timeout=5.0)
+    
+            decisions: list = []
+            gated_probe = wrap_ai_call_with_reply_policy(
+                _RecordingAiCall(), stores.config, can_send_of=lambda aid: (
+                    _record_decision(decisions, stores, aid)))
+            # 直接在注入会话键的上下文里跑一次闸门（事件链路此时已断网，无法走回环）
+            token = _ctx.set(_private_session(ACC_A))
+            try:
+                scope = SimpleNamespace(account_id=ACC_A)
+                result = await gated_probe("暗号-阿尔法", "", scope)
+            finally:
+                _ctx.reset(token)
+            assert result is None
+>           assert decisions == [DecisionReason.NO_SEND_CAPABILITY]
+E           AssertionError: assert [] == [<DecisionRea..._capability'>]
+E             
+E             Right contains one more item: <DecisionReason.NO_SEND_CAPABILITY: 'no_send_capability'>
+E             Use -v to get more diff
+
+tests/test_reply_policy.py:561: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  src.services.reply_policy:reply_policy.py:239 reply_policy_can_send_error account=acc_wx_alpha err='runtime'
+_______________ test_async_receipt_pending_and_survives_restart ________________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-4/test_async_receipt_pending_and0')
+
+    async def test_async_receipt_pending_and_survives_restart(tmp_path):
+        """[FIXTURE] 必须证明·写后超时与重启：async → 页面「待核对」；新仓储对象记录仍在。"""
+        bundle = await _make_bundle(tmp_path / "async", send_receipt="async")
+        try:
+            key = _seed_key()
+            _seed_message(bundle.world, key, text="async 测试", upstream="7001")
+            detail = await bundle.get(_detail_url(key.composite()))
+            action, hidden = _parse_reply_form(await detail.text())
+            response = await bundle.post(action, data={"text": "async 回复", **hidden})
+            assert response.status == 200
+            page = await response.text()
+>           assert "上游已受理，待核对" in page
+E           assert '上游已受理，待核对' in '<!DOCTYPE html>\n<html lang="zh-CN" dir="ltr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=...dset></div>\n</main>\n<footer class="panel-foot">{{shell_footer}}</footer>\n</div>\n</div>\n</div>\n</body>\n</html>\n'
+
+tests/test_webui_chats.py:488: AssertionError
+=============================== warnings summary ===============================
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:197: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = ps
+
+tests/test_webui_chats.py: 20 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:198: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_detail_not_wired_falls_back_honestly
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:367: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_confirm_with_evidence_and_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+tests/test_webui_chats.py::test_pending_mark_failed_with_guard
+  /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/aiohttp/web_protocol.py:595: DeprecationWarning: returning HTTPException object is deprecated (#2415) and will be removed, please raise the exception instead
+    warnings.warn(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:581: DeprecationWarning: Changing state of started or joined application is deprecated
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_no_runtime_honest_message
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:581: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    chats.app["business_services"] = BusinessServices(
+
+tests/test_webui_chats.py::test_not_wired_shows_honest_empty_state
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_chats.py:619: DeprecationWarning: Changing state of started or joined application is deprecated
+    del chats.app["business_services"]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_memory_manager.py::TestMemoryManagerDedup::test_similar_prefix_skipped
+FAILED tests/test_memory_manager.py::TestMemoryManagerDedup::test_string_timestamp_does_not_crash_prune
+FAILED tests/test_memory_manager.py::TestMemoryManagerDedup::test_substring_duplicate_skipped
+FAILED tests/test_memory_manager.py::TestMemoryManagerDedup::test_typo_variant_skipped
+FAILED tests/test_reply_policy.py::test_decision_unknown_policy_value_denies
+FAILED tests/test_reply_policy.py::test_runtime_can_send_online_connection - ...
+FAILED tests/test_reply_policy.py::test_runtime_can_send_offline_connection
+FAILED tests/test_reply_policy.py::test_runtime_can_send_reverse_ws_without_connection
+FAILED tests/test_reply_policy.py::test_runtime_can_send_missing_sender_or_scope
+FAILED tests/test_reply_policy.py::test_runtime_can_send_not_assembled - Name...
+FAILED tests/test_reply_policy.py::test_dual_account_answers_own_coded_message
+FAILED tests/test_reply_policy.py::test_can_send_capability_gate_in_loopback
+FAILED tests/test_webui_chats.py::test_async_receipt_pending_and_survives_restart
+13 failed, 45 passed, 69 warnings in 19.87s

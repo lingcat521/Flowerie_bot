@@ -21,13 +21,15 @@ from __future__ import annotations
 
 import functools
 import re
+import secrets
 import time
 from html import escape
 from typing import Any, Callable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from aiohttp import web
 
+from src.business.desk import Desk
 from src.config_store.schema import SCOPE_ACCOUNT
 from src.config_store.store import ConfigConflictError, EnvManagedError
 from src.identity.models import (
@@ -39,6 +41,19 @@ from src.identity.models import (
     new_binding_id,
     new_connection_id,
 )
+from src.identity.session import SessionKey
+from src.services.i18n import DEFAULT_LOCALE, build_context, current
+from src.services.webui_render.chats_panel import (
+    PENDING_PAGE,
+    PENDING_PAGE_SIZE,
+    SESSIONS_PAGE_SIZE,
+    chat_session_url,
+    chats_base_url,
+    render_chat_detail,
+    render_chats_not_wired,
+    render_chats_pending,
+)
+from src.services.webui_render.i18n_runtime import request_subject
 from src.services.webui_render.platform_nav import LEGACY_ROUTE_MAP, resolve_legacy_route
 from src.services.webui_render.platform_pages import (
     ACCOUNT_PAGE_CHATS,
@@ -61,14 +76,17 @@ from src.services.webui_render.platform_pages import (
     render_skeleton,
 )
 from src.services.webui_render.platform_services import (
+    BusinessServices,
     PlatformServices,
     account_status_map,
     app_get,
     collect_problems,
+    get_business_services,
     get_platform_services,
     get_reverse_ws_endpoint,
     pending_event_counts,
 )
+from src.services.webui_render.workspace_style import workspace_page_kind
 
 # 旧入口重定向白名单：与既有字面 GET 路由冲突的旧入口不注册（/panel/nicknames
 # 已是既有页面路由，见下），其余条目全部落成真实重定向路由。
@@ -123,11 +141,13 @@ def _page(request: web.Request, body_html: str, *, page_title: str,
         current_platform=current_platform,
         current_account=current_account,
     )
+    server = app_get(request, "webui_server")
     return web.Response(
         text=render_platform_page(
             body_html=body_html, nav=nav, msg_html=msg_html,
             page_title=page_title, page_description=page_description,
-            page_key=page_key, theme=_theme(request),
+            page_key=workspace_page_kind(request.path), theme=_theme(request),
+            appearance=server._panel_appearance(subject=request_subject(server, request)),
         ),
         content_type="text/html", charset="utf-8",
     )
@@ -177,6 +197,139 @@ def _recent_failures(request: web.Request, account_id: str) -> list:
 # --- 总览首页 ---
 
 
+async def x_callback(request):
+    # SameSite=Strict cookies may be absent on the cross-site return. Store only
+    # a short-lived code and require a same-origin POST by the initiating session.
+    from .x_panel import BASE, tr
+
+    studio = getattr(app_get(request, "webui_server"), "x_studio", None)
+    state = request.query.get("state", "")
+    if not studio:
+        raise web.HTTPNotFound()
+    try:
+        studio.receive(state, request.query.get("code", ""))
+    except ValueError:
+        raise web.HTTPBadRequest(text=tr("expired")) from None
+    body = (
+        f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'<form method="post" action="{BASE}/finish"><input type="hidden" name="state" value="{_esc(state)}">'
+        f'<button type="submit">{tr("finish")}</button></form>'
+    )
+    return web.Response(
+        text=body,
+        content_type="text/html",
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+        },
+    )
+
+
+async def x_panel(request):
+    import base64
+
+    from src.business.x_journal import XError
+
+    from .x_panel import BASE, TABS, View, session, tr, unpack, url
+
+    studio = getattr(app_get(request, "webui_server"), "x_studio", None)
+    if not studio:
+        raise web.HTTPServiceUnavailable(text=tr("offline"))
+    aid = request.match_info.get("account", "")
+    tab = request.query.get("tab", "today")
+    if tab not in TABS:
+        raise web.HTTPNotFound()
+    if aid:
+        _resolve_account(get_platform_services(request), "x", aid)
+    try:
+        if request.method == "POST":
+            data = await request.post()
+            if request.path == BASE + "/finish":
+                aid = await studio.finish(str(data.get("state", "")), session(request))
+                raise web.HTTPSeeOther(url(aid, "access"))
+            signed = unpack(request, aid, data)
+            action = signed["action"]
+            if signed["tab"] != tab:
+                raise XError("expired")
+            if action == "bind":
+                if data.get("confirm") != "yes":
+                    raise XError("confirm")
+                mode = str(data["mode"])
+                start = studio.begin(session(request), aid, "media" if mode == "mediaScope" else mode)
+                raise web.HTTPSeeOther(start.url, headers={"Referrer-Policy": "no-referrer"})
+            fields = {
+                k: str(data[k])
+                for k in (
+                    "confirm",
+                    "text",
+                    "title",
+                    "topic",
+                    "source",
+                    "body",
+                    "limit",
+                    "profile",
+                    "auto",
+                    "model",
+                    "post",
+                    "remote",
+                    "due",
+                    "fact",
+                    "media",
+                    "alt",
+                )
+                if k in data
+            }
+            if action == "media":
+                upload = data["image"]
+                if not isinstance(upload, web.FileField):
+                    raise XError("invalid")
+                fields["image"] = upload.file.read(850001)
+            result = await studio.execute(aid, action, {**fields, **signed})
+            if result and result.get("state") in ("unknown", "sent", "retry"):
+                raise web.HTTPSeeOther(url(aid, "history"))
+            if result:
+                raise web.HTTPSeeOther(url(aid, "edit", draft=result["key"]))
+            raise web.HTTPSeeOther(url(aid, tab))
+        if "asset" in request.match_info:
+            studio.identity(aid, active=False)
+            item = studio.db.get(aid, "media", request.match_info["asset"])
+            if not item or not item.get("image"):
+                raise web.HTTPNotFound()
+            return web.Response(
+                body=base64.b64decode(item["image"]),
+                content_type="image/png",
+                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+            )
+        view = View(request, studio, aid, tab)
+        body = view.render()
+    except web.HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError) as exc:
+        error = str(exc) if isinstance(exc, XError) else "invalid"
+        return web.Response(
+            status=409 if error == "stale" else 400, text=tr(error), headers={"Cache-Control": "no-store"}
+        )
+    except Exception:
+        return web.Response(status=503, text=tr("network"), headers={"Cache-Control": "no-store"})
+    response = _page(
+        request,
+        body,
+        page_title=tr("studio"),
+        page_description=tr("subtitle"),
+        current_account=aid,
+        current_platform="x",
+    )
+    response.headers.update(
+        {
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "frame-ancestors 'none'; form-action 'self' https://x.com",
+        }
+    )
+    return response
+
+
 async def handle_overview(request: web.Request) -> web.Response:
     services = get_platform_services(request)
     repo = services.account_repo
@@ -186,6 +339,11 @@ async def handle_overview(request: web.Request) -> web.Response:
         pending_map=pending_event_counts(request),
         problems=collect_problems(repo),
     )
+    if getattr(app_get(request, "webui_server"), "workflows", None):
+        body = workflow_link("/panel/workflows") + body
+    if getattr(app_get(request, "webui_server"), "x_studio", None):
+        from .x_panel import link
+        body = '<div class="actions-row workflow-link">' + link("/panel/x", "studio") + '</div>' + body
     return _page(request, body, page_title="总览",
                  page_description="各软件、已连接账号、待处理事件和需要人工处理的问题。",
                  current_platform="overview")
@@ -201,19 +359,21 @@ async def handle_apps(request: web.Request) -> web.Response:
 
 
 async def handle_system(request: web.Request) -> web.Response:
-    body = render_skeleton("系统", "模型、搜索、MCP、文件解析、全局默认值、凭据引用、"
-                             "外观、管理员、备份与跨平台日志。", [label for _, label in _SYSTEM_SECTIONS])
-    return _page(request, body, page_title="系统", current_platform="system")
+    links = "".join(
+        f'<a class="tab" href="/panel/system/{key}">{_esc(label)}</a>'
+        for key, label in _SYSTEM_SECTIONS
+    )
+    body = f'<fieldset class="group"><legend>系统设置</legend><div class="workspace-grid">{links}</div></fieldset>'
+    return _page(request, body, page_title="系统", current_platform="system",
+                 page_description="管理通用配置、外观和运行日志。")
 
 
 async def handle_system_section(request: web.Request) -> web.Response:
     section = request.match_info["section"]
-    label = _SYSTEM_SECTION_TITLES.get(section)
-    if label is None:
+    if section not in _SYSTEM_SECTION_TITLES:
         raise web.HTTPNotFound(text="未知系统页面")
-    body = render_skeleton(f"系统 · {label}", "该区块内容由后续阶段从既有面板迁入，"
-                           "本阶段只提供路由与骨架。", (label,))
-    return _page(request, body, page_title=f"系统 · {label}", current_platform="system")
+    tab = {"users": "account"}.get(section, section)
+    raise web.HTTPFound(f"/panel?tab={tab}")
 
 
 # --- 添加账号（「添加账号」始终可见） ---
@@ -228,6 +388,8 @@ async def handle_add_account(request: web.Request) -> web.Response:
 
 
 async def handle_account_create(request: web.Request) -> web.Response:
+    from .platform_nav import BUILTIN_PLATFORM_META
+
     services = get_platform_services(request)
     repo = services.account_repo
     form = await request.post()
@@ -250,7 +412,14 @@ async def handle_account_create(request: web.Request) -> web.Response:
                 platform_id=platform_id, display_name=custom_display,
                 icon="", kind="custom", built_in=False))
     elif platform_id:
-        if not any(p.platform_id == platform_id for p in repo.list_platforms()):
+        if platform_id == "x" and getattr(app_get(request, "webui_server"), "x_studio", None):
+            raise web.HTTPFound("/panel/x")
+        if platform_id in {"qq", "wechat", "instagram", "feishu"} and not errors:
+            if not any(p.platform_id == platform_id for p in repo.list_platforms()):
+                repo.upsert_platform(PlatformRecord(
+                    platform_id=platform_id, display_name=BUILTIN_PLATFORM_META[platform_id][0],
+                    icon=platform_id, kind="onebot", built_in=True))
+        elif not any(p.platform_id == platform_id for p in repo.list_platforms()):
             errors.append(f"未知软件：{platform_id}")
     else:
         errors.append("请选择软件")
@@ -315,6 +484,144 @@ async def handle_account_root(request: web.Request) -> web.Response:
         request.match_info["platform"], request.match_info["account"], ACCOUNT_PAGE_OVERVIEW))
 
 
+async def handle_workflows(request):
+    from .workflow_panel import VIEWS, FormError, render_desk, sign, submit, tr
+
+    server = app_get(request, "webui_server")
+    flow = getattr(server, "workflows", None)
+    if flow is None:
+        raise web.HTTPServiceUnavailable(text=tr("offline"))
+    services = get_platform_services(request)
+    platform = request.match_info.get("platform", "")
+    account = request.match_info.get("account", "")
+    if account:
+        record, software = _resolve_account(services, platform, account)
+        desk = Desk("multi", account)
+        caption = f"{software.display_name} · {record.display_name} · {account}"
+    else:
+        desk = Desk("default", str(flow.config.BOT_QQ))
+        caption = tr("default") + " · " + desk.account
+    views = VIEWS if not account else ("agenda", "memory", "activity")
+    view = request.query.get("view", "agenda")
+    if view not in views:
+        raise web.HTTPNotFound()
+    raw = request.query.get("page", "1")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) < 1:
+        raise web.HTTPBadRequest()
+    page = int(raw) - 1
+    active = request.query.get("all") != "1"
+
+    def url(number):
+        return request.path + "?" + urlencode(dict(view=view, page=number + 1, all=int(not active)))
+
+    if request.method == "POST":
+        try:
+            result = await submit(request, server, desk, view)
+        except FormError as error:
+            return web.Response(status=error.status, text=str(error), headers={"Cache-Control": "no-store"})
+        raise web.HTTPSeeOther(url(page) + "&result=" + result + "&receipt=" + sign(request, desk, {"result": result}))
+
+    body = await render_desk(request, flow, desk, services, views, view, page, active, url)
+    result = request.query.get("result", "")
+    notice = (
+        _message(tr(result), result in ("saved", "published"))
+        if result in {"saved", "sync", "published", "uncertain"}
+        and request.query.get("receipt") == sign(request, desk, {"result": result})
+        else ""
+    )
+    response = _page(
+        request,
+        body,
+        page_title=tr("title"),
+        page_description=caption,
+        current_account=account,
+        current_platform=platform or "",
+        msg_html=notice,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def workflow_link(url):
+    from .graphics import icon
+
+    return (f'<div class="actions-row workflow-link"><a class="btn small" href="{_esc(url)}">'
+            f'{icon("diagnostics", "inline-icon")}{_esc(_ctx().tr("desk.title"))}</a></div>')
+
+
+async def handle_social(request):
+    from src.business.social import SCENES, Desk
+    from src.services.reply_policy import runtime_can_send
+
+    from .social_panel import MODES, View, path, tr
+    from .x_panel import unpack
+
+    pid, aid = request.match_info["platform"], request.match_info["account"]
+    if pid not in SCENES:
+        raise web.HTTPNotFound()
+    account, platform = _resolve_account(get_platform_services(request), pid, aid)
+    biz = get_business_services(request)
+    if not biz or not biz.repository:
+        raise web.HTTPServiceUnavailable(text=tr("gateway"))
+    desk = Desk(biz.repository, pid, aid)
+    rt = biz.runtime_resolver(aid)
+    enabled = (
+        account.status == "active"
+        and biz.outbox
+        and rt
+        and rt.account_id == aid
+        and rt.platform_id == pid
+        and runtime_can_send(rt)
+    )
+    view = View(request, desk, account, enabled)
+    try:
+        if request.method == "POST":
+            form = await request.post()
+            proof = unpack(request, view.scope, form)
+            if account.status != "active" or (proof["action"] == "send" and not enabled):
+                raise web.HTTPConflict(text=tr("offline"))
+            if proof["action"].startswith("native_"):
+                from src.business.native_jobs import apply_job
+                await apply_job(desk,proof,form)
+                raise web.HTTPSeeOther(path(pid,aid,studio="1"))
+            if proof["action"] == "send":
+                await biz.outbox.send_from_desk(rt, desk, view.actor, proof, form)
+            else:
+                desk.apply(view.actor, proof, form)
+            raise web.HTTPSeeOther(path(pid, aid, room=proof["room"]))
+        if "studio" in request.query and pid in ("instagram","feishu"):
+            from .native_panel import studio
+            body=studio(view,int(request.query.get("page","0")))
+        elif "calendar" in request.query and pid in ("wechat","feishu"):
+            from .native_panel import calendar
+            return web.Response(body=calendar(desk),content_type="text/calendar",headers={
+                "Cache-Control":"private, no-store","Content-Disposition":"attachment; filename=flowerie.ics"})
+        elif "room" in request.query:
+            body = view.detail(desk.read(request.query["room"]))
+        else:
+            mode = request.query.get("mode", "all")
+            page = int(request.query.get("page", "0"))
+            if mode not in ("all", *MODES[pid]) or not 0 <= page < 1000000:
+                raise web.HTTPBadRequest()
+            body = view.page(page, mode)
+    except (KeyError, TypeError, ValueError) as exc:
+        reason = str(exc) if str(exc) in {"stale", "unknown", "owner", "expired"} else "invalid"
+        return web.Response(
+            status=409 if reason != "invalid" else 400, text=tr(reason), headers={"Cache-Control": "no-store"}
+        )
+    response = _page(
+        request,
+        body,
+        page_title=tr(pid),
+        page_description=platform.display_name + " · " + aid,
+        current_account=aid,
+        current_platform=pid,
+    )
+    response.headers.update({"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+    return response
+
+
 async def handle_account_overview(request: web.Request) -> web.Response:
     services = get_platform_services(request)
     platform_id = request.match_info["platform"]
@@ -325,17 +632,281 @@ async def handle_account_overview(request: web.Request) -> web.Response:
         account, platform, status, _bindings(services, account),
         _recent_failures(request, account.account_id),
     )
+    if getattr(app_get(request, "webui_server"), "workflows", None):
+        body = workflow_link(account_page_url(platform_id, account_id, "workflows")) + body
+    from .social_panel import entry
+    body = entry(platform_id, account_id) + body
+    studio = getattr(app_get(request, "webui_server"), "x_studio", None)
+    if platform_id == "x" and studio and studio.db.get(account_id, "identity"):
+        from .x_panel import link, url
+        body = link(url(account_id),"studio") + link(url(account_id,"access"),"access")
     return _page(request, body, page_title=f"{account.display_name} · 概览",
                  current_platform=platform_id, current_account=account_id)
 
 
 async def handle_account_chats(request: web.Request) -> web.Response:
+    """会话列表（B3-UI）：list_sessions_by_account 分页游标 + 最近消息预览 + 待核对计数。"""
     services = get_platform_services(request)
     account, platform = _resolve_account(services, request.match_info["platform"],
                                          request.match_info["account"])
-    body = render_account_chats(account, platform)
-    return _page(request, body, page_title=f"{account.display_name} · 会话",
+    biz = get_business_services(request)
+    page_title = _ctx().tr("inbox.chats.page_title", account=account.display_name)
+    if biz is None or biz.repository is None:
+        body = render_chats_not_wired(account, platform)
+        return _page(request, body, page_title=page_title,
+                     current_platform=platform.platform_id, current_account=account.account_id)
+    repo = biz.repository
+    sessions = repo.list_sessions_by_account(
+        account.account_id, limit=SESSIONS_PAGE_SIZE + 1, cursor=_list_cursor(request))
+    page_sessions = sessions[:SESSIONS_PAGE_SIZE]
+    next_cursor = page_sessions[-1].cursor() if len(sessions) > SESSIONS_PAGE_SIZE and page_sessions else None
+    last_messages = {
+        record.session_key: repo.last_message(SessionKey.from_composite(record.session_key))
+        for record in page_sessions
+    }
+    body = render_account_chats(
+        account, platform, page_sessions,
+        last_messages=last_messages, next_cursor=next_cursor, pending_count=_pending_count(biz, account.account_id),
+    )
+    from .social_panel import entry
+    body = entry(platform.platform_id, account.account_id) + body
+    return _page(request, body, page_title=page_title,
                  current_platform=platform.platform_id, current_account=account.account_id)
+
+
+# --- 账号会话：详情 / 文本回复 / 待核对（B3-UI 正文接线） ---
+
+
+def _ctx():
+    """请求级 i18n 上下文（中间件已绑定；离线渲染回落宿主默认语言，不设进程语言）。"""
+    return current() or build_context(locale=DEFAULT_LOCALE)
+
+
+def _new_reply_operation_key() -> str:
+    """表单层幂等键（B3 §6-2）：页面渲染时生成、随表单隐藏域提交——
+    浏览器双击 / 回退重提同一表单时命中同一键 → 原子认领拦截、不重发。"""
+    return "chatreply_" + secrets.token_hex(8)
+
+
+def _resolve_session(segment: str, account: AccountRecord) -> SessionKey:
+    """URL 路径段 → SessionKey：格式非法 → 404（invalid_session_key）；
+    归属其他账号 → 404（session_not_found，§二.1 账号归属）。"""
+    try:
+        key = SessionKey.from_composite(segment)
+    except ValueError:
+        raise web.HTTPNotFound(text=_ctx().tr("inbox.chats.invalid_session_key")) from None
+    if key.account_id != account.account_id:
+        raise web.HTTPNotFound(text=_ctx().tr("inbox.chats.session_not_found"))
+    return key
+
+
+def _list_cursor(request: web.Request) -> Optional[tuple[float, str]]:
+    """解析会话或待核对列表下一页的时间戳与唯一键。"""
+    when = request.query.get("before_ts", "")
+    key = request.query.get("before_key", "")
+    if not when or not key:
+        return None
+    try:
+        return (float(when), key)
+    except ValueError:
+        return None
+
+
+def _pending_count(biz: Optional[BusinessServices], account_id: str) -> int:
+    return biz.outbox.count_pending(account_id) if biz is not None and biz.outbox is not None else 0
+
+
+def _receipt_from_query(request: web.Request, repo, session_key: SessionKey) -> Optional[dict]:
+    """PRG 重定后带回执三态：?receipt=accepted|failed|unknown|duplicate&upstream=…&detail=…"""
+    state = request.query.get("receipt", "")
+    if not state:
+        return None
+    if state in ("accepted", "failed", "unknown"):
+        record = repo.get_operation(request.query.get("op", ""))
+        if record is None or record.account_id != session_key.account_id or record.session_key != session_key.composite():
+            return None
+        return {"state": record.status, "upstream_message_id": record.upstream_message_id or "",
+                "detail": record.detail or ""}
+    return {"state": state} if state in ("empty", "duplicate", "no_runtime") else None
+
+
+
+async def handle_chat_detail(request: web.Request) -> web.Response:
+    """会话详情：消息流（list_messages）+ 文本回复表单 + 回执三态显示。"""
+    services = get_platform_services(request)
+    account, platform = _resolve_account(services, request.match_info["platform"],
+                                         request.match_info["account"])
+    biz = get_business_services(request)
+    page_title = _ctx().tr("inbox.chats.page_title", account=account.display_name)
+    if biz is None or biz.repository is None:
+        body = render_chats_not_wired(account, platform)
+        return _page(request, body, page_title=page_title,
+                     current_platform=platform.platform_id, current_account=account.account_id)
+    repo = biz.repository
+    session_key = _resolve_session(request.match_info["session_key"], account)
+    session = repo.get_session(session_key)
+    if session is None:
+        raise web.HTTPNotFound(text=_ctx().tr("inbox.chats.session_not_found"))
+    messages = repo.list_messages(session_key)
+    # 回复对象：最近一条带上游 ID 的入站消息（无则空串——上游 ID 原义不入资源）
+    reply_target = ""
+    for message in reversed(messages):
+        if message.direction == "inbound" and message.upstream_message_id:
+            reply_target = str(message.upstream_message_id)
+            break
+    form_operation_key = request.query.get("op") or _new_reply_operation_key()
+    if repo.get_operation(form_operation_key) is not None:
+        form_operation_key = _new_reply_operation_key()
+    body = render_chat_detail(
+        account, platform, session, messages,
+        reply_target=reply_target,
+        operation_key=form_operation_key,
+        receipt=_receipt_from_query(request, repo, session_key),
+        pending_count=_pending_count(biz, account.account_id),
+    )
+    from .social_panel import entry
+    body = entry(platform.platform_id, account.account_id, session_key) + body
+    return _page(request, body, page_title=page_title,
+                 current_platform=platform.platform_id, current_account=account.account_id)
+
+
+def _chat_detail_params(form: Any) -> tuple[str, str, int]:
+    """回复表单字段：正文 / 幂等键 / 草稿版本（隐藏域，防双击的关键）。"""
+    text = str(form.get("text", "")).strip()
+    operation_key = str(form.get("operation_key", "")).strip()
+    try:
+        draft_version = int(str(form.get("draft_version", "1")))
+    except ValueError:
+        draft_version = 1
+    return text, operation_key, max(1, draft_version)
+
+
+async def handle_chat_reply(request: web.Request) -> web.Response:
+    """文本回复 POST：outbox.send 出站（三态回执落库）→ PRG 重定向回详情看回执。
+
+    双击防护靠表单隐藏域的 operation_key：第二次提交命中原子认领，sent=False，
+    页面显示「已提交过，未重发」——不是发送失败（B3 §6-4）。
+    """
+    services = get_platform_services(request)
+    account, platform = _resolve_account(services, request.match_info["platform"],
+                                         request.match_info["account"])
+    biz = get_business_services(request)
+    if biz is None or biz.repository is None or biz.outbox is None:
+        body = render_chats_not_wired(account, platform)
+        return _page(request, body, page_title=_ctx().tr("inbox.chats.page_title", account=account.display_name),
+                     msg_html=_message(_ctx().tr("inbox.chats.not_wired"), False),
+                     current_platform=platform.platform_id, current_account=account.account_id)
+    repo = biz.repository
+    session_key = _resolve_session(request.match_info["session_key"], account)
+    session = repo.get_session(session_key)
+    if session is None:
+        raise web.HTTPNotFound(text=_ctx().tr("inbox.chats.session_not_found"))
+    form = await request.post()
+    if platform.platform_id=="instagram" and session_key.conversation_type=="private":
+        from .social_panel import path
+        raise web.HTTPSeeOther(path("instagram",account.account_id,room=session_key.composite()))
+    text, operation_key, draft_version = _chat_detail_params(form)
+    target = str(form.get("target", "")).strip()
+    if not text:
+        # 空正文：原页回显校验错误，保留同一幂等键（仍未发送）
+        raise web.HTTPFound(
+            chat_session_url(platform.platform_id, account.account_id, session_key.composite())
+            + f"?receipt=empty&op={quote(operation_key or _new_reply_operation_key())}")
+    if not operation_key:
+        operation_key = _new_reply_operation_key()
+    runtime = biz.runtime_resolver(account.account_id)
+    if runtime is None:
+        raise web.HTTPFound(
+            chat_session_url(platform.platform_id, account.account_id, session_key.composite())
+            + f"?receipt=no_runtime&op={quote(operation_key)}")
+    try:
+        result = await biz.outbox.send(
+            runtime, session_key, text,
+            operation_key=operation_key, target=target, draft_version=draft_version,
+        )
+    except ValueError:
+        raise web.HTTPConflict(text=_ctx().tr("inbox.chats.confirm_conflict")) from None
+    operation = result.operation
+    if result.duplicate:
+        state = "duplicate"
+    elif operation is not None:
+        state = operation.status
+    else:
+        state = "unknown"
+    raise web.HTTPFound(
+        chat_session_url(platform.platform_id, account.account_id, session_key.composite())
+        + f"?receipt={quote(state)}"
+        + f"&op={quote(operation_key)}")
+
+
+async def handle_chats_pending(request: web.Request) -> web.Response:
+    """待核对页：outbox.list_pending（unknown 发件记录）+ 人工补记入口。"""
+    services = get_platform_services(request)
+    account, platform = _resolve_account(services, request.match_info["platform"],
+                                         request.match_info["account"])
+    biz = get_business_services(request)
+    ctx = _ctx()
+    if biz is None or biz.outbox is None:
+        body = render_chats_not_wired(account, platform)
+        return _page(request, body, page_title=ctx.tr("inbox.chats.pending_page_title", account=account.display_name),
+                     current_platform=platform.platform_id, current_account=account.account_id)
+    operations = biz.outbox.list_pending(account.account_id, limit=PENDING_PAGE_SIZE + 1, cursor=_list_cursor(request))
+    page = operations[:PENDING_PAGE_SIZE]
+    next_cursor = (page[-1].updated_at, page[-1].operation_key) if len(operations) > PENDING_PAGE_SIZE else None
+    body = render_chats_pending(
+        account, platform, page, next_cursor=next_cursor,
+        msg=request.query.get("msg", ""),
+        msg_ok=request.query.get("msg_ok", "1") != "0",
+    )
+    return _page(request, body, page_title=ctx.tr("inbox.chats.pending_page_title", account=account.display_name),
+                 current_platform=platform.platform_id, current_account=account.account_id)
+
+
+def _pending_redirect(platform_id: str, account_id: str, msg: str, ok: bool) -> web.Response:
+    kind = "1" if ok else "0"
+    return web.HTTPFound(f"{chats_base_url(platform_id, account_id)}/{PENDING_PAGE}"
+                         f"?msg={quote(msg)}&msg_ok={kind}")
+
+
+async def handle_pending_confirm(request: web.Request) -> web.Response:
+    """人工补记为已送达（凭远端上游消息 ID 证据；只允许 unknown → accepted）。"""
+    services = get_platform_services(request)
+    account, platform = _resolve_account(services, request.match_info["platform"],
+                                         request.match_info["account"])
+    biz = get_business_services(request)
+    ctx = _ctx()
+    if biz is None or biz.outbox is None:
+        return _pending_redirect(platform.platform_id, account.account_id,
+                                 ctx.tr("inbox.chats.not_wired"), False)
+    form = await request.post()
+    upstream = str(form.get("upstream_message_id", "")).strip()
+    if not upstream:
+        return _pending_redirect(platform.platform_id, account.account_id,
+                                 ctx.tr("inbox.chats.confirm_missing"), False)
+    if biz.outbox.confirm_delivered(request.match_info["operation_key"], upstream, account_id=account.account_id):
+        return _pending_redirect(platform.platform_id, account.account_id,
+                                 ctx.tr("inbox.chats.confirm_done", upstream=upstream), True)
+    return _pending_redirect(platform.platform_id, account.account_id,
+                             ctx.tr("inbox.chats.confirm_conflict"), False)
+
+
+async def handle_pending_mark_failed(request: web.Request) -> web.Response:
+    """人工补记为失败（上游排障后回查；只允许 unknown → failed）。"""
+    services = get_platform_services(request)
+    account, platform = _resolve_account(services, request.match_info["platform"],
+                                         request.match_info["account"])
+    biz = get_business_services(request)
+    ctx = _ctx()
+    if biz is None or biz.outbox is None:
+        return _pending_redirect(platform.platform_id, account.account_id,
+                                 ctx.tr("inbox.chats.not_wired"), False)
+    form = await request.post()
+    detail = str(form.get("detail", "")).strip()
+    if biz.outbox.mark_failed(request.match_info["operation_key"], detail=detail, account_id=account.account_id):
+        return _pending_redirect(platform.platform_id, account.account_id,
+                                 ctx.tr("inbox.chats.mark_failed_done"), True)
+    return _pending_redirect(platform.platform_id, account.account_id,
+                             ctx.tr("inbox.chats.confirm_conflict"), False)
 
 
 async def handle_account_connections(request: web.Request) -> web.Response:
@@ -509,7 +1080,7 @@ async def handle_diagnostics_test(request: web.Request) -> web.Response:
     if not bindings:
         result["text"] = "没有可测试的连接"
     elif reverse_online:
-        server = app_get(request, "multi_account_ws_server")
+        server = app_get(request, "multi_account_ws_server", services.reverse_ws_server)
         endpoint = get_reverse_ws_endpoint(request)
         if server is None or endpoint is None:
             result["text"] = "反向 WS 多连接服务端未运行，无法发送测试动作"
@@ -628,6 +1199,16 @@ def register(app: web.Application, server: Any) -> None:
 
     platform_path = "/panel/platforms/{platform:%s}" % _PLATFORM_ID_PATTERN
     account_base = (platform_path + "/accounts/{account:%s}") % _ACCOUNT_ID_PATTERN
+    app.router.add_get("/panel/x/callback", x_callback)
+    route("POST", "/panel/x/finish", x_panel)
+    route("GET", "/panel/x/asset/{account:acc_[0-9a-f]{8}}/{asset:[0-9a-f]{20}}", x_panel)
+    for path in ("/panel/x", "/panel/platforms/x/accounts/{account:acc_[0-9a-f]{8}}/studio"):
+        route("GET", path, x_panel)
+        route("POST", path, x_panel)
+
+    for path in ("/panel/workflows", account_base + "/workflows"):
+        route("GET", path, handle_workflows)
+        route("POST", path, handle_workflows)
 
     # 总览 / 插件应用 / 系统（旧入口重定向的落点）
     route("GET", "/panel/overview", handle_overview)
@@ -644,8 +1225,19 @@ def register(app: web.Application, server: Any) -> None:
 
     # 账号工作区
     route("GET", account_base, handle_account_root)
+    route("GET", account_base + "/business", handle_social)
+    route("POST", account_base + "/business", handle_social)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_OVERVIEW}", handle_account_overview)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_CHATS}", handle_account_chats)
+    # B3-UI 会话正文：pending 字面量先于 {session_key} 注册（匹配按注册顺序，
+    # pending 不会被动态段吃掉；真实 composite 恒含 '|'，不会碰撞）
+    route("GET", f"{account_base}/{ACCOUNT_PAGE_CHATS}/{PENDING_PAGE}", handle_chats_pending)
+    route("GET", f"{account_base}/{ACCOUNT_PAGE_CHATS}/{{session_key:[^/]+}}", handle_chat_detail)
+    route("POST", f"{account_base}/{ACCOUNT_PAGE_CHATS}/{{session_key:[^/]+}}/reply", handle_chat_reply)
+    route("POST", f"{account_base}/{ACCOUNT_PAGE_CHATS}/{PENDING_PAGE}/{{operation_key:[A-Za-z0-9_.\\-]+}}/confirm",
+          handle_pending_confirm)
+    route("POST", f"{account_base}/{ACCOUNT_PAGE_CHATS}/{PENDING_PAGE}/{{operation_key:[A-Za-z0-9_.\\-]+}}/mark-failed",
+          handle_pending_mark_failed)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_CONNECTIONS}", handle_account_connections)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_CONNECTIONS}/new", handle_connection_wizard)
     route("POST", f"{account_base}/{ACCOUNT_PAGE_CONNECTIONS}/new", handle_connection_wizard)

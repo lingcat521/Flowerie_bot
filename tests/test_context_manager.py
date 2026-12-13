@@ -132,3 +132,30 @@ class TestDuplicateReplyGuard(unittest.TestCase):
         self.assertFalse(cm.is_duplicate_reply(1, "a"))       # 覆盖 100% 但长度比 0.25 < 0.5
         self.assertTrue(cm.is_duplicate_reply(1, "aaaaa"))    # 覆盖 100% + 长度比 1.0
         self.assertTrue(cm.is_duplicate_reply(1, "aaaa"))     # 完全相同（走 in recent 分支）
+
+
+def test_new_message_refreshes_group_activity():
+    cm = ContextManager(make_config(None), {}, GlobalState())
+    state = cm.get_group_state(1)
+    state.last_activity = 0
+    cm.add_context(1, 7, "active")
+    assert state.last_activity == state.context[-1]["time"]
+
+
+def test_zero_context_limit_omits_chat_history():
+    cm = ContextManager(make_config(None), {}, GlobalState())
+    cm.add_context(1, 7, "history")
+    assert cm.get_context_text(1, max_messages=0) == ""
+
+
+def test_id_only_backup_does_not_import_stale_json(tmp_path):
+    path = tmp_path / "backup.json"
+    cm = ContextManager(make_config(str(path)), {}, GlobalState())
+    cm.get_group_state(1).processed_msg_ids.append(20)
+    run(cm.save_context_backup())
+    path.write_text(json.dumps({"1": [{"message": "obsolete"}]}))
+    restored = ContextManager(make_config(str(path)), {}, GlobalState())
+    restored.load_context_backup()
+    state = restored.get_group_state(1)
+    assert list(state.processed_msg_ids) == [20]
+    assert not state.context

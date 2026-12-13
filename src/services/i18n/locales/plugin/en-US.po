@@ -1,0 +1,27 @@
+# Flowerie i18n plugin 命名空间资源 — en-US (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 插件壳面包屑 aria-label
+msgid "breadcrumb.aria"
+msgstr "Current location"
+
+#. 插件壳面包屑根链接
+msgid "breadcrumb.root"
+msgstr "Plugin management"
+
+#. 插件页内导航 aria-label
+msgid "nav.aria"
+msgstr "Plugin pages"
+
+#. 插件页文档标题；{plugin_name}/{page_title} 为插件与页面名（用户内容）
+msgid "doc_title"
+msgstr "花璃 · {plugin_name} · {page_title}"
+
+#. 插件数据钩子异常前缀；{hook_error} 为外部错误文本（不翻译本体）
+msgid "hook_error"
+msgstr "Plugin data hook error: {hook_error}"

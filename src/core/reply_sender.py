@@ -38,22 +38,29 @@ async def send_plan(
     on_sent(index, result)   -> 发送成功后的钩子（记历史/指标用）
     """
     results: List[object] = []
+    failures = []
     for i, msg in enumerate(plan.messages):
         delay = plan.delay_before(i, rng)
         if delay > 0:
             await sleep(delay)
         try:
             res = await send_one(msg, i)
+            if res is False or (isinstance(res, dict) and res.get("ok") is False):
+                detail = res.get("error") if isinstance(res, dict) else None
+                raise RuntimeError(detail or "发送失败")
         except Exception as exc:  # noqa: BLE001 - 逐条失败要如实上报，不让整轮崩掉
             if on_error == "continue":
-                results.append(exc)
+                failures.append((i, str(exc)))
                 continue
             raise MultiReplyError(
                 "第 %d/%d 条发送失败：%s" % (i + 1, len(plan.messages), exc),
-                sent=[r for r in results if not isinstance(r, Exception)],
+                sent=results,
                 failed_index=i,
             ) from exc
         results.append(res)
         if on_sent is not None:
             on_sent(i, res)
+    if failures:
+        errors = ", ".join(f"{idx + 1}: {error}" for idx, error in failures)
+        raise MultiReplyError(f"发送失败（{errors}）", sent=results, failed_index=failures[0][0])
     return results

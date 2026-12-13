@@ -168,6 +168,7 @@ class UniversalConnection:
         self._run_task: Optional[asyncio.Task] = None
         self._transport: Optional[Any] = None
         self._http_obj: Optional[HTTPTransport] = None
+        self._owned_poster = None
         self._dead = asyncio.Event()      # 传输层 I/O 失败信号（读取循环据此退出）
         self._stop_event = asyncio.Event()
         #: 可观测：自最近一次 online 以来的连续连接失败次数
@@ -210,8 +211,9 @@ class UniversalConnection:
             logger.exception("connection run 意外退出 account=%s err=%s", self.account_id, exc)
             self._set_state("degraded")
         finally:
-            self._running = False
+            self._stopped = True
             await self._shutdown_transport()
+            self._running = False
             self._set_state("offline")
 
     async def stop(self) -> None:
@@ -268,6 +270,8 @@ class UniversalConnection:
                 return await transport.request(action, params, timeout)
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "error": "request: %s: %s" % (type(exc).__name__, exc)}
+        if self._stopped:
+            return {"ok": False, "error": "connection stopped"}
         try:
             return await self._http_transport().request(action, params, timeout)
         except Exception as exc:  # noqa: BLE001
@@ -286,14 +290,21 @@ class UniversalConnection:
                     attempts = 0
                     continue
                 await self._sleep(policy.delay_for(attempts))
+            if self._stopped:
+                break
             self._set_state("connecting")
             self._dead.clear()
-            self._transport = self._build_ws_transport()
-            if await self._transport.connect():
+            transport = self._transport = self._build_ws_transport()
+            if await transport.connect():
+                if self._stopped or self._transport is not transport:
+                    await transport.disconnect()
+                    return
                 attempts = 0
                 self.connect_failures = 0
                 self._set_state("online")
                 await self._read_until_dead()
+                # Release the old reader, writer and outstanding requests before replacing the transport.
+                await self._shutdown_transport()
                 if self._stopped:
                     return
                 # 连接掉线：计一次失败，下一轮走退避再重连
@@ -374,13 +385,16 @@ class UniversalConnection:
         return self._http_obj
 
     def _wrap_poster(self) -> Callable[..., Any]:
-        base = self._poster or aiohttp_poster()
-        if not self._headers:
-            return base
+        base = self._poster
+        if base is None:
+            base = self._owned_poster = aiohttp_poster()
 
         async def _poster(url: str, json: Optional[Dict[str, Any]] = None,
                           headers: Optional[Dict[str, str]] = None,
                           timeout: float = 10.0) -> Any:
+            # A delayed retry from an old connection must not re-open its closed session.
+            if self._stopped or (self._poster is None and self._owned_poster is not base):
+                raise ConnectionError("HTTP connection closed")
             merged = dict(headers or {})
             merged.update(self._headers)
             return await base(url, json=json, headers=merged, timeout=timeout)
@@ -454,6 +468,12 @@ class UniversalConnection:
         return str(token or "")
 
     async def _shutdown_transport(self) -> None:
+        http, self._http_obj = self._http_obj, None
+        owned, self._owned_poster = self._owned_poster, None
+        if http is not None:
+            await http.disconnect()
+        if owned is not None:
+            await owned.aclose()
         transport, self._transport = self._transport, None
         if transport is None:
             return

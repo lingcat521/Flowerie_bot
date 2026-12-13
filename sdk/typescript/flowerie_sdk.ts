@@ -11,6 +11,7 @@
  * 1. **零构建**：Node ≥ 22.6 可直接执行 .ts（类型擦除）—— `node src/plugin.ts`
  * 2. 传统构建：`tsc` 编译成 .js 再 `node dist/plugin.js`
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline";
@@ -40,8 +41,6 @@ export const ERROR_CODES = [
 export const DEFAULT_TIMEOUT_MS = 5000;
 /** 循环保护（§二十二）：hop_count 由 SDK 直传，+1 由引擎负责；超过上限回 PLUGIN_CALL_LOOP。 */
 export const MAX_HOP_COUNT = 8;
-/** 入站消息嵌套深度上限：防退化递归（正常链路远小于此，与 Python runner 同口径）。 */
-const MAX_INBOUND_DEPTH = 16;
 /** 已取消 request_id 的记忆上限：有界，不无限增长（§十八）。 */
 const MAX_CANCELLED_IDS = 256;
 export const CAPABILITY_GROUPS: Record<string, string[]> = {
@@ -181,7 +180,8 @@ function toHopCount(value: unknown): number {
  * 非有限数字 / class 实例（Map、Set、Date、Buffer…）不会被悄悄丢掉或 toString，
  * 而是抛 SERIALIZATION_ERROR（引擎边界同样会拒绝）。
  */
-function wireCopy(value: unknown, path: string): unknown {
+function wireCopy(value: unknown, path: string, depth = 0): unknown {
+  if (depth > 32) throw new PluginCommError("SERIALIZATION_ERROR", "嵌套层级过深（>32）", { path });
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
@@ -189,7 +189,7 @@ function wireCopy(value: unknown, path: string): unknown {
     }
     return value;
   }
-  if (Array.isArray(value)) return value.map((item, i) => wireCopy(item, path + "[" + i + "]"));
+  if (Array.isArray(value)) return Array.from(value, (item, i) => wireCopy(item, path + "[" + i + "]", depth + 1));
   if (typeof value === "object") {
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) {
@@ -204,7 +204,7 @@ function wireCopy(value: unknown, path: string): unknown {
         throw new PluginCommError("SERIALIZATION_ERROR",
           "undefined 字段会被 JSON 悄悄丢掉: " + path + "." + key, { path: path + "." + key });
       }
-      out[key] = wireCopy(item, path + "." + key);
+      out[key] = wireCopy(item, path + "." + key, depth + 1);
     }
     return out;
   }
@@ -509,6 +509,9 @@ export class PluginContext {
     return this.action("qzone_rights");
   }
 
+  reminderPolicy(): Promise<Record<string, unknown>> {
+    return this.action("reminder_policy");
+  }
   automationStatus(): Promise<Record<string, unknown>> {
     return this.action("automation_status");
   }
@@ -834,7 +837,7 @@ export class PluginContext {
   storageGet(key: string): unknown {
     const file = this.storagePath(key);
     if (!fs.existsSync(file)) return null;
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   }
   storageSet(key: string, value: unknown): number {
     const file = this.storagePath(key);
@@ -858,9 +861,15 @@ export class PluginContext {
   }
   // ---------------- config：操作员值（引擎，只读）+ 插件自己的覆盖层 ----------------
   private configPath(): string { return path.join(this.dataDir, "config.json"); }
-  private configOverlay(): Record<string, unknown> {
-    try { return JSON.parse(fs.readFileSync(this.configPath(), "utf8")) as Record<string, unknown>; }
-    catch { return {}; }
+  private configOverlay(forWrite = false): Record<string, unknown> {
+    try {
+      const overlay = JSON.parse(fs.readFileSync(this.configPath(), "utf8").replace(/^\uFEFF/, ""));
+      if (!overlay || typeof overlay !== "object" || Array.isArray(overlay)) throw new Error("配置文件应为 JSON 对象");
+      return overlay;
+    } catch (error) {
+      if (forWrite && (error as { code?: string }).code !== "ENOENT") throw error;
+      return {};
+    }
   }
   async configGet(keys?: string[]): Promise<Record<string, unknown>> {
     const res = await this.client.engineOp("config.get", {});
@@ -889,13 +898,14 @@ export class PluginContext {
   }
 
   configSet(values: Record<string, unknown>): string[] {
-    const overlay = this.configOverlay();
+    const overlay = this.configOverlay(true);
     for (const [k, v] of Object.entries(values)) {
       if (!STORAGE_KEY_RE.test(k)) throw new Error("配置键非法: " + k);
       if (Buffer.byteLength(JSON.stringify(v), "utf8") > MAX_CONFIG_VALUE_BYTES) throw new Error("配置值超过上限: " + k);
       overlay[k] = v;
     }
     if (Object.keys(overlay).length > MAX_CONFIG_KEYS) throw new Error("配置键数量超过上限");
+    fs.mkdirSync(this.dataDir, { recursive: true });
     fs.writeFileSync(this.configPath(), JSON.stringify(overlay));
     return Object.keys(values).sort();
   }
@@ -983,8 +993,8 @@ export class FloweriePlugin {
   private webuiHandlers = new Map<string, WebuiHandler>();
   /** 被调方：method -> handler（plugin.expose 注册，§五 CALL 的被调方）。 */
   private exposedHandlers = new Map<string, CommHandler>();
-  /** 入站消息栈（trace/hop 传播，§二十二/§二十三）：嵌套调用期间链路连续。 */
-  private inboundStack: CommTraceContext[] = [];
+  /** 每个异步处理链独立保存 trace，允许入站消息并发处理。 */
+  private inbound = new AsyncLocalStorage<{ trace?: CommTraceContext }>();
   /** 已取消的 request_id（§十八）：有界记忆，避免无限增长。 */
   private cancelledRequests = new Set<string>();
 
@@ -1085,13 +1095,17 @@ export class FloweriePlugin {
   /** 广播事件给所有订阅者（§九）：返回 { ok, delivered, failed }；失败不抛，错误保持结构化。 */
   async emit(name: string, payload: unknown = {}): Promise<CommEmitResult> {
     const trace = this.commTrace();
-    const res = await this.client.engineOp("plugin.emit", {
-      name: asString(name),
-      payload: payload === undefined || payload === null ? {} : wireCopy(payload, "payload"),
-      trace_id: trace.trace_id,
-      hop_count: trace.hop_count,
-    });
-    return normalizeEmitResult(res);
+    try {
+      const res = await this.client.engineOp("plugin.emit", {
+        name: asString(name),
+        payload: payload === undefined || payload === null ? {} : wireCopy(payload, "payload"),
+        trace_id: trace.trace_id,
+        hop_count: trace.hop_count,
+      });
+      return normalizeEmitResult(res);
+    } catch (error) {
+      return { ok: false, delivered: 0, failed: [], error: toCommErrorData(error) };
+    }
   }
 
   /** 暴露一个可被其它插件调用的方法（§五 CALL 的被调方）；handler 传 null 表示注销。 */
@@ -1123,7 +1137,7 @@ export class FloweriePlugin {
 
   /** 当前入站消息的 trace/hop（§二十二/§二十三）：出站调用自动带上，插件作者不用写 trace 代码。 */
   commTrace(): CommTraceContext {
-    const frame = this.inboundStack.length ? this.inboundStack[this.inboundStack.length - 1] : null;
+    const frame = this.inbound.getStore()?.trace;
     return frame
       ? { trace_id: frame.trace_id, hop_count: frame.hop_count,
           source: frame.source, request_id: frame.request_id }
@@ -1283,8 +1297,7 @@ export class FloweriePlugin {
   private async handleInboundCall(id: number, params: Record<string, unknown>): Promise<void> {
     const requestId = asString(params.request_id);
     const method = asString(params.method);
-    const frame = this.pushInbound(params, requestId);
-    try {
+    await this.withInboundTrace(params, requestId, async () => {
       if (requestId && this.cancelledRequests.has(requestId)) {
         this.cancelledRequests.delete(requestId);
         this.client.reply(id, commFailure("CANCELLED", "调用已被取消"));
@@ -1314,16 +1327,13 @@ export class FloweriePlugin {
           failure.code === "PLUGIN_ERROR" ? "SERIALIZATION_ERROR" : failure.code,
           failure.message, failure.data));
       }
-    } finally {
-      this.popInbound(frame);
-    }
+    });
   }
 
   /** 入站 EVENT：投给 on() 注册的 handler（"*" 匹配全部），回 { ok, handled }（§九）。 */
   private async handleInboundEvent(id: number, params: Record<string, unknown>): Promise<void> {
     const name = asString(params.name);
-    const frame = this.pushInbound(params, "");
-    try {
+    await this.withInboundTrace(params, "", async () => {
       const handlers = [...(this.eventHooks.get(name) || [])];
       if (name !== "*") handlers.push(...(this.eventHooks.get("*") || []));
       let handled = 0;
@@ -1336,9 +1346,7 @@ export class FloweriePlugin {
         }
       }
       this.client.reply(id, { ok: true, handled });
-    } finally {
-      this.popInbound(frame);
-    }
+    });
   }
 
   /** 入站 CANCEL：记录 request_id（有界记忆），回 { ok: true, cancelled }（§十八）。 */
@@ -1346,28 +1354,28 @@ export class FloweriePlugin {
     const requestId = asString(params.request_id);
     if (requestId) {
       this.cancelledRequests.add(requestId);
-      if (this.cancelledRequests.size > MAX_CANCELLED_IDS) this.cancelledRequests.clear();
+      if (this.cancelledRequests.size > MAX_CANCELLED_IDS) {
+        const oldest = this.cancelledRequests.values().next();
+        if (!oldest.done) this.cancelledRequests.delete(oldest.value);
+      }
     }
     this.client.reply(id, { ok: true, cancelled: Boolean(requestId) });
   }
 
-  /** 入站消息入栈：trace/hop 传播（§二十二/§二十三）；深度超限只影响 trace，不丢消息。 */
-  private pushInbound(params: Record<string, unknown>, requestId: string): CommTraceContext {
+  private async withInboundTrace(params: Record<string, unknown>, requestId: string,
+                                 handle: () => Promise<void>): Promise<void> {
     const source = (params.source && typeof params.source === "object")
       ? params.source as CommSource : {};
-    const frame: CommTraceContext = {
-      trace_id: asString(params.trace_id),
-      hop_count: toHopCount(params.hop_count),
-      source,
-      request_id: requestId,
-    };
-    if (this.inboundStack.length < MAX_INBOUND_DEPTH) this.inboundStack.push(frame);
-    return frame;
-  }
-
-  private popInbound(frame: CommTraceContext): void {
-    const idx = this.inboundStack.lastIndexOf(frame);
-    if (idx >= 0) this.inboundStack.splice(idx, 1);
+    const scope: { trace?: CommTraceContext } = { trace: {
+      trace_id: asString(params.trace_id), hop_count: toHopCount(params.hop_count),
+      source, request_id: requestId,
+    } };
+    try {
+      await this.inbound.run(scope, handle);
+    } finally {
+      // 处理结束后，后台定时器等后续工作不再属于本次入站调用。
+      delete scope.trace;
+    }
   }
 
   private async dispatchEvent(event: string, payload: any): Promise<Action[]> {

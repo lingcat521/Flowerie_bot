@@ -1,25 +1,25 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{html_lang}}" dir="{{html_dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{page_title}} · 花璃</title>
+<title>{{page_title}} · {{shell_brand_name}}</title>
 <link rel="stylesheet" href="/panel/static/panel.css?v={{css_rev}}">
 <style>{{bg_rules}}</style>
 </head>
 <body class="{{body_class}}"{{inline_style}}>
 <div class="bg-layer" aria-hidden="true"><div class="bg-art"></div></div>
-<a class="skip-link" href="#main-content">跳到正文</a>
+<a class="skip-link" href="#main-content">{{shell_skip_to_content}}</a>
 <div class="panel-shell">
-<aside class="desktop-sidebar" aria-label="侧栏">
-<a class="brand" href="/panel">{{brand}}<span>花璃<small>FLOWERIE</small></span></a>
+<aside class="desktop-sidebar" aria-label="{{shell_sidebar_aria}}">
+<a class="brand" href="/panel">{{brand}}<span>{{shell_brand_name}}<small>{{shell_brand_roman}}</small></span></a>
 {{navigation}}
 </aside>
 <div class="workspace">
 <header class="mobile-header">
-<a class="brand" href="/panel">{{brand}}<span>花璃<small>FLOWERIE</small></span></a>
+<a class="brand" href="/panel">{{brand}}<span>{{shell_brand_name}}<small>{{shell_brand_roman}}</small></span></a>
 <details class="mobile-navigation">
-<summary>导航 <span>当前：{{nav_current}}</span></summary>
+<summary>{{shell_mobile_nav_label}} <span>{{shell_mobile_nav_current}}</span></summary>
 {{mobile_navigation}}
 </details>
 </header>
@@ -36,7 +36,7 @@
 {{msg_html}}
 <div class="page-body page-{{page_key}}">{{body_html}}</div>
 </main>
-<footer class="panel-foot">花璃 · 管理后台 · 面板样式 #{{css_rev}}</footer>
+<footer class="panel-foot">{{shell_footer}}</footer>
 </div>
 </div>
 </div>

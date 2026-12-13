@@ -17,6 +17,8 @@ import random
 import time
 from typing import Optional, Tuple
 
+from src.business.privacy import current_view
+from src.core.conversation import allow_memory
 from src.core.reply_plan import first_text
 from src.services.reply_tool import make_tool_caller
 from src.utils.circuit_breaker import CircuitBreaker
@@ -139,6 +141,7 @@ class AiGateway:
 
         返回 (reply, memory_update, denied)。denied=True 表示预算/熔断拦截。
         """
+        public_job = kwargs.get("purpose") == "editorial"
         max_retries = max(0, int(getattr(self.config, "AI_MAX_RETRIES", 3)))
         attempts = max_retries + 1  # 首次 + 重试
         started = time.monotonic()
@@ -192,7 +195,10 @@ class AiGateway:
             if meme_ctx:
                 kwargs = {**kwargs, "meme_context": meme_ctx}
         # 群友画像注入（本群活跃成员画像块；开关/故障/为空都不影响主流程）
-        kwargs = self._with_profile_context(group_id, kwargs)
+        # 路由的两个位置参数不会自动进入 **kwargs。身份只取可信事件，含私聊虚拟群号。
+        kwargs.update(group_id=group_id, user_id=user_id)
+        if allow_memory(self.config, group_id):
+            kwargs = self._with_profile_context(group_id, kwargs)
         reply, memory_update = None, None
         retryable_failure = False  # 是否发生了可重试的瞬时失败（用于熔断计数）
         # P2-1：MCP 工具额度是一次 logical request 的硬上限——在重试循环前创建，
@@ -201,8 +207,14 @@ class AiGateway:
         tool_quota: Optional[dict] = None
         # 工具使用说明（v2.12.3）：只注入给「已启用内置工具」的会话，作为低优先级补充
         _tool_block = ""
-        if getattr(self.config, "AI_TOOL_PROMPT", True):
-            _reg0 = self.ai_tools
+        _reg0 = None if public_job else self.ai_tools
+        if _reg0 is not None:
+            try:
+                _reg0.bind_context(group_id, user_id)
+            except Exception as exc:
+                logger.warning("ai_tools_bind_failed err=%s", exc)
+                _reg0 = None
+        if current_view.get() is None and getattr(self.config, "AI_TOOL_PROMPT", True):
             if _reg0 is not None and _reg0.enabled():
                 try:
                     from src.services.ai_tools import build_tool_prompt
@@ -228,7 +240,7 @@ class AiGateway:
             _gid = kwargs.get("group_id")
             if _gid is None:
                 _gid = group_id
-            if _gid is not None:
+            if not public_job and attempt == 0 and _gid is not None and allow_memory(self.config, _gid):
                 bm = self._blossom_memory() if callable(self._blossom_memory) else self._blossom_memory
                 if bm is not None:
                     try:
@@ -257,24 +269,23 @@ class AiGateway:
             # （MCP 工具）
             mcp_tools: list = []
             mcp_caller = None
-            if self.tool_manager is not None and self.tool_manager.is_enabled() and mcp_max_calls > 0:
+            if not public_job and self.tool_manager is not None and self.tool_manager.is_enabled() and mcp_max_calls > 0:
                 mcp_tools = self.tool_manager.build_tools_payload()
                 mcp_caller = self.tool_manager.call_tool
             # 内置工具层（v2.12.0）：QQ空间 / 群管理 / 记忆——模型可自主调用，
             # 但每个工具自带开关与权限护栏（管理类要求「群主/管理员在指使」）。
             builtin_tools: list = []
             builtin_caller = None
-            _registry = self.ai_tools
+            _registry = _reg0
             if _registry is not None and _registry.enabled():
-                try:
-                    _registry.bind_context(_gid or 0, user_id)
-                except Exception as e:  # noqa: BLE001 —— 绑定失败不阻断对话
-                    logger.debug("ai_tools_bind_failed err=%s", e)
                 builtin_tools = _registry.schemas()
                 builtin_caller = _registry.call_tool
             tool_payload = list(mcp_tools) + list(builtin_tools)
             # 每次 attempt 单独组装：降级后不带 tools，也不污染 kwargs
             attempt_kwargs = dict(kwargs)
+            if current_view.get() is not None and tool_quota is None:
+                tool_quota = {"max": max(0, mcp_max_calls), "used": 0}
+                attempt_kwargs["tool_quota"] = tool_quota
             if tool_payload:
                 if tool_quota is None:
                     tool_quota = {"max": max(1, mcp_max_calls), "used": 0}
@@ -287,7 +298,7 @@ class AiGateway:
                     "tool_quota": tool_quota,
                 })
             reply, memory_update = await self.ai_client.chat_once(**attempt_kwargs)
-            if first_text(reply) or (memory_update and reply is None):
+            if first_text(reply) or getattr(reply, "stickers", None) or (memory_update and reply is None):
                 # 纯记忆回合（reply 空但有记忆产出）视为成功，不再浪费预算重试
                 latency = time.monotonic() - started
                 _M_AI_OK.inc()

@@ -102,6 +102,14 @@ class XMentions:
         不回溯历史（「从现在开始」语义，见模块 docstring）。分页由
         ``meta.next_token`` 驱动，到 ``max_pages`` 上限或无更多为止。
         """
+        tweets, _ = await self.fetch_batch(account, user_id, since_id=since_id, max_pages=max_pages)
+        return tweets
+
+    async def fetch_batch(self, account: Any, user_id: str, *, since_id: str | None,
+                          max_pages: int, token: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """返回本批提及和下一页游标；首次建立基线只读一页。"""
+        if max_pages < 1:
+            raise ValueError("max_pages must be positive")
         aid = account_id_of(account)
         params: dict[str, Any] = {"max_results": MENTIONS_MAX_RESULTS}
         if since_id:
@@ -110,17 +118,18 @@ class XMentions:
         tweets: list[dict[str, Any]] = []
         pages = max_pages if since_id else 1  # 基线模式只拉一页
         for _ in range(pages):
+            if token:
+                params["pagination_token"] = token
             resp = await self._get(aid, url, params)
             body = resp.json()
             tweets.extend(body.get("data") or [])
-            next_token = (body.get("meta") or {}).get("next_token")
-            if not next_token:
+            token = (body.get("meta") or {}).get("next_token") if since_id else None
+            if not token:
                 break
-            params = {"max_results": MENTIONS_MAX_RESULTS, "pagination_token": next_token}
-            if since_id:
-                params["since_id"] = since_id
+            if self._rate is not None and self._rate.is_paused(aid, MENTIONS_ENDPOINT):
+                break
         logger.info("账号 %s 拉取提及 %d 条（since_id=%s）", aid, len(tweets), since_id)
-        return tweets
+        return tweets, token
 
     async def ingest(self, account: Any, tweets: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """按 seen-store 去重并登记，返回**新事件**（保持原顺序）。
@@ -130,10 +139,12 @@ class XMentions:
         """
         aid = account_id_of(account)
         new_tweets: list[dict[str, Any]] = []
+        batch_ids: set[str] = set()
         for tweet in tweets:
             tweet_id = str(tweet.get("id") or "")
-            if not tweet_id or await _coerce(self._store.is_seen(aid, tweet_id)):
+            if not tweet_id or tweet_id in batch_ids or await _coerce(self._store.is_seen(aid, tweet_id)):
                 continue
+            batch_ids.add(tweet_id)
             new_tweets.append(tweet)
         if new_tweets:
             await _coerce(self._store.mark_seen(aid, [str(t["id"]) for t in new_tweets]))

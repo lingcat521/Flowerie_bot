@@ -49,6 +49,9 @@ class KnowledgePanelMixin:
                     "MEME_BUFFER_PER_GROUP", "MEME_MAX_GROUPS_PER_RUN",
                     "MEME_MIN_MESSAGES_PER_SUMMARY", "MEME_MAX_SUMMARY_CANDIDATES")
                    if name in form}
+        if "MEME_LEARNING_ENABLED" in form and hasattr(form, "getall"):
+            # Checked boxes follow a hidden false value in the browser form.
+            updates["MEME_LEARNING_ENABLED"] = str(form.getall("MEME_LEARNING_ENABLED")[-1])
         ok, message = self.config_service.update_many(updates)
         gid_raw = str(form.get("gid", "") or "").strip()
         gid_q = f"&gid={gid_raw}" if gid_raw.isdigit() else ""

@@ -576,3 +576,287 @@ def test_no_auto_reply_paths_in_module():
     assert "人工发布" in doc and "绝不自动重发" in doc and "自动回复" in doc
     assert not any(name.startswith("auto_reply") or "reply_draft_auto" in name
                    for name in dir(mod.XMentionsPollLoop))
+
+
+async def test_invalid_reconcile_owner_preserves_pending_record():
+    workflow, posts = make_publisher(ScriptedTransport([httpx.Response(200, json={})]))
+    result = await workflow.publish(ACC1, await workflow.prepare(ACC1, "draft"))
+    with pytest.raises(ValueError):
+        await workflow.reconcile(ACC2, result.publish_id, fresh_tweet_id="11")
+    stored = await posts.resolve_pending(result.publish_id)
+    assert stored.status == "pending_receipt" and stored.tweet_id is None
+
+
+@pytest.mark.parametrize("response", [
+    httpx.ReadTimeout("lost receipt"), httpx.Response(502),
+    httpx.Response(201, json={"data": [1]}),
+    httpx.Response(201, json={"data": {"id": " "}}),
+])
+async def test_publish_uncertain_response_stays_pending(response):
+    transport = ScriptedTransport([response])
+    workflow, _ = make_publisher(transport)
+    result = await workflow.publish(ACC1, await workflow.prepare(ACC1, "draft"))
+    assert result.status == "pending_receipt" and result.tweet_id is None
+    assert transport.tweets_calls() == 1
+
+
+def test_long_network_outage_keeps_backoff_capped():
+    loop, _, _ = make_loop(ScriptedTransport([]), backoff_base=1.0, backoff_max=4.0)
+    for _ in range(1100):
+        delay = loop._next_backoff()
+    assert delay == 4.0
+    loop._reset_backoff()
+    assert loop._next_backoff() == 1.0
+
+
+async def test_capped_poll_resumes_before_advancing_watermark():
+    store = InMemoryMentionsStore()
+    store.set_watermark(ACC1, "10")
+    transport = ScriptedTransport([mentions_page(["14", "13"], next_token="page2"),
+                                   mentions_page(["12", "11"])])
+    _, workflow, _ = make_loop(transport, store=store)
+    first = await workflow.poll_mentions(ACC1, max_pages=1)
+    assert [m["id"] for m in first] == ["14", "13"]
+    assert store.get_watermark(ACC1) == "10"
+    second = await workflow.poll_mentions(ACC1, max_pages=1)
+    assert [m["id"] for m in second] == ["12", "11"]
+    assert transport.calls[1].url.params["pagination_token"] == "page2"
+    assert transport.calls[1].url.params["since_id"] == "10"
+    assert store.get_watermark(ACC1) == "14"
+
+
+async def test_poll_restart_mid_pagination_recovers_remaining_mentions():
+    store = InMemoryMentionsStore()
+    store.set_watermark(ACC1, "10")
+    _, first, _ = make_loop(ScriptedTransport([mentions_page(["12"], next_token="p")]), store=store)
+    await first.poll_mentions(ACC1, max_pages=1)
+    resumed = ScriptedTransport([mentions_page(["12"], next_token="p"), mentions_page(["11"])])
+    _, second, _ = make_loop(resumed, store=store)
+    result = await second.poll_mentions(ACC1)
+    assert resumed.calls[0].url.params["since_id"] == "10"
+    assert [m["id"] for m in result] == ["11"]
+    assert store.get_watermark(ACC1) == "12"
+
+
+async def test_overlapping_polls_preserve_latest_watermark():
+    store = InMemoryMentionsStore()
+    store.set_watermark(ACC1, "10")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class DelayedFirstResponse(ScriptedTransport):
+        async def handler(self, request):
+            response = super().handler(request)
+            if len(self.calls) == 1:
+                entered.set()
+                await release.wait()
+            return response
+
+    transport = DelayedFirstResponse([mentions_page(["11"]), mentions_page(["12"])])
+    _, workflow, _ = make_loop(transport, store=store)
+    first = asyncio.create_task(workflow.poll_mentions(ACC1))
+    await asyncio.wait_for(entered.wait(), 2)
+    second = asyncio.create_task(workflow.poll_mentions(ACC1))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, second)
+    assert store.get_watermark(ACC1) == "12"
+    assert transport.calls[1].url.params["since_id"] == "11"
+
+
+async def test_final_available_request_reports_new_mentions():
+    clock = FakeClock()
+    ledger = XRateLimiter(clock=clock)
+    response = mentions_page(["20"])
+    response.headers.update({"x-rate-limit-remaining": "0", "x-rate-limit-reset": str(int(clock.now + 60))})
+    loop, _, _ = make_loop(ScriptedTransport([response]), ledger=ledger, clock=clock)
+    result = await loop.run_once(ACC1)
+    assert result.reason == REASON_RATE_PAUSED
+    assert result.new_ids == ["20"] and result.new_count == 1
+
+
+async def test_expired_page_token_recovers_from_committed_watermark():
+    store = InMemoryMentionsStore()
+    store.set_watermark(ACC1, "10")
+    transport = ScriptedTransport([mentions_page(["12"], next_token="expired"), httpx.Response(400),
+                                   mentions_page(["12", "11"])])
+    _, workflow, _ = make_loop(transport, store=store)
+    await workflow.poll_mentions(ACC1, max_pages=1)
+    assert await workflow.poll_mentions(ACC1) == []
+    assert store.get_watermark(ACC1) == "10"
+    result = await workflow.poll_mentions(ACC1)
+    assert "pagination_token" not in transport.calls[-1].url.params
+    assert [m["id"] for m in result] == ["11"]
+    assert store.get_watermark(ACC1) == "12"
+
+
+async def test_quota_pause_between_pages_resumes_after_reset():
+    clock = FakeClock()
+    ledger = XRateLimiter(clock=clock)
+    store = InMemoryMentionsStore()
+    store.set_watermark(ACC1, "10")
+    first = mentions_page(["12"], next_token="p")
+    first.headers.update({"x-rate-limit-remaining": "0", "x-rate-limit-reset": str(int(clock.now + 60))})
+    transport = ScriptedTransport([first, mentions_page(["11"])])
+    loop, _, _ = make_loop(transport, ledger=ledger, clock=clock, store=store)
+    assert (await loop.run_once(ACC1)).new_ids == ["12"]
+    assert transport.mention_calls() == 1 and store.get_watermark(ACC1) == "10"
+    clock.advance(61)
+    assert (await loop.run_once(ACC1)).new_ids == ["11"]
+    assert transport.calls[1].url.params["pagination_token"] == "p"
+    assert store.get_watermark(ACC1) == "12"
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(201, json={"data": {"id": "888"}}), httpx.Response(502), httpx.Response(400),
+])
+async def test_repeat_publish_reuses_first_attempt(response):
+    transport = ScriptedTransport([response, httpx.Response(200, json={"data": {"id": "999"}})])
+    workflow, _ = make_publisher(transport)
+    draft = await workflow.prepare(ACC1, "同一草稿")
+    first = await workflow.publish(ACC1, draft)
+    second = await workflow.publish(ACC1, draft)
+    assert transport.tweets_calls() == 1
+    assert first == second
+
+
+async def test_cancelled_post_survives_workflow_recreation():
+    entered = asyncio.Event()
+    calls = 0
+
+    async def delayed(_):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        if calls == 1:
+            await asyncio.Event().wait()
+        return httpx.Response(201, json={"data": {"id": "99"}})
+
+    store = InMemoryPostsStore()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(delayed)) as client:
+        flow = XPublishWorkflow(XPosts(client, store))
+        draft = await flow.prepare(ACC1, "发送中断")
+        task = asyncio.create_task(flow.publish(ACC1, draft))
+        await asyncio.wait_for(entered.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        recovered = XPublishWorkflow(XPosts(client, store))
+        pending = await recovered.list_pending(ACC1)
+        assert len(pending) == 1
+        retry = await recovered.publish(ACC1, draft)
+        assert retry.publish_id == pending[0].publish_id
+        assert retry.status == "pending_receipt" and calls == 1
+
+
+async def test_parallel_publish_and_late_receipt_preserve_confirmation():
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = 0
+
+    async def delayed(_):
+        nonlocal calls
+        calls += 1
+        entered.set()
+        await release.wait()
+        return httpx.Response(503)
+
+    store = InMemoryPostsStore()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(delayed)) as client:
+        a, b = [XPublishWorkflow(XPosts(client, store)) for _ in range(2)]
+        draft = await a.prepare(ACC1, "并发发布")
+        first = asyncio.create_task(a.publish(ACC1, draft))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            pending = await b.list_pending(ACC1)
+            assert len(pending) == 1
+            second = await asyncio.wait_for(b.publish(ACC1, draft), 2)
+            assert second.publish_id == pending[0].publish_id
+            await b.reconcile(ACC1, second.publish_id, fresh_tweet_id="77")
+        finally:
+            release.set()
+            result = await first
+        assert (result.status, result.tweet_id) == ("sent", "77")
+        assert not await a.list_pending(ACC1)
+        assert calls == 1
+
+
+async def test_reading_pending_preserves_note_and_attempt_time():
+    transport = ScriptedTransport([httpx.Response(503)])
+    workflow, posts = make_publisher(transport)
+    result = await workflow.publish(ACC1, await workflow.prepare(ACC1, "草稿"))
+    stored = await posts.resolve_pending(result.publish_id)
+    assert stored.error == result.error and "503" in result.error
+    noted = await posts.resolve_pending(result.publish_id, note="已联系上游")
+    again = await posts.resolve_pending(result.publish_id)
+    assert again == noted
+    assert (await workflow.list_pending(ACC1))[0].attempted_at == stored.created_at
+
+
+async def test_recreated_pending_list_observes_peer_resolution():
+    transport = ScriptedTransport([httpx.Response(200, json={})])
+    a, posts = make_publisher(transport)
+    result = await a.publish(ACC1, await a.prepare(ACC1, "待核对"))
+    b = XPublishWorkflow(posts)
+    assert [p.publish_id for p in await b.list_pending(ACC1)] == [result.publish_id]
+    assert await b.list_pending(ACC2) == []
+    await b.reconcile(ACC1, result.publish_id, fresh_tweet_id="123")
+    assert await a.list_pending(ACC1) == []
+
+
+async def test_blank_manual_confirmation_preserves_pending():
+    workflow, _ = make_publisher(ScriptedTransport([httpx.Response(503)]))
+    result = await workflow.publish(ACC1, await workflow.prepare(ACC1, "草稿"))
+    with pytest.raises(ValueError):
+        await workflow.reconcile(ACC1, result.publish_id, fresh_tweet_id="   ")
+    assert len(await workflow.list_pending(ACC1)) == 1
+
+
+async def test_legacy_published_draft_without_receipt_cannot_send():
+    transport = ScriptedTransport([httpx.Response(201, json={"data":{"id":"1"}})])
+    store = InMemoryPostsStore()
+    store.save_draft(dict(draft_id="legacy", account_id=ACC1, text="旧草稿", status="published"))
+    posts = XPosts(transport.client(), store)
+    with pytest.raises(ValueError):
+        await posts.publish("legacy")
+    assert transport.tweets_calls() == 0
+
+
+async def test_reopen_draft_store_after_lost_response(tmp_path):
+    import shelve
+
+    class StoredPosts:
+        def __init__(self, db):
+            self.db = db
+
+        def save_draft(self, data):
+            self.db[data["draft_id"]] = data
+
+        def get_draft(self, key):
+            return self.db.get(key)
+
+        def list_drafts(self, account_id):
+            return [row for key, row in self.db.items()
+                    if key.startswith("draft_") and row["account_id"] == account_id]
+
+        def save_publish(self, data):
+            self.db[data["publish_id"]] = data
+
+        def get_publish(self, key):
+            return self.db.get(key)
+
+    path = str(tmp_path / "posts")
+    transport = ScriptedTransport([httpx.ReadTimeout("lost receipt")])
+    async with transport.client() as client:
+        with shelve.open(path) as db:
+            a = XPublishWorkflow(XPosts(client, StoredPosts(db)))
+            draft_id = await a.prepare(ACC1, "test")
+            result = await a.publish(ACC1, draft_id)
+        with shelve.open(path) as db:
+            b = XPublishWorkflow(XPosts(client, StoredPosts(db)))
+            assert [p.publish_id for p in await b.list_pending(ACC1)] == [result.publish_id]
+            assert await b.publish(ACC1, draft_id) == result
+            await b.reconcile(ACC1, result.publish_id, fresh_tweet_id="77")
+        with shelve.open(path) as db:
+            c = XPublishWorkflow(XPosts(client, StoredPosts(db)))
+            assert await c.list_pending(ACC1) == []
+            assert (await c.publish(ACC1, draft_id)).tweet_id == "77"
+            assert transport.tweets_calls() == 1

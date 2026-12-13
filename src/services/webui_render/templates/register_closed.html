@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{html_lang}}" dir="{{html_dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>注册已关闭 · 花璃</title>
+<title>{{auth_title}}</title>
 <link rel="stylesheet" href="/panel/static/panel.css?v={{css_rev}}">
 </head>
 <body class="theme-dark auth-page">
 <main class="auth-shell">
 <div class="auth-brand" aria-hidden="true">
 {{decoration}}
-<p class="auth-brand-name">花璃 <span>FLOWERIE</span></p>
-<p class="auth-tagline">让每一次连接，都井然有序。</p>
+<p class="auth-brand-name">{{shell_brand_name}} <span>{{shell_brand_roman}}</span></p>
+<p class="auth-tagline">{{auth_tagline}}</p>
 </div>
 <section class="auth-card">
-{{lock}}<h1>注册已关闭</h1><p class="sub">系统已完成管理员账号初始化，公开注册已永久关闭。</p>
-<p class="sub">如需修改账号，请登录后打开「用户状态」。</p>
-<a class="btn secondary" href="/panel">返回登录</a>
+{{lock}}<h1>{{auth_heading}}</h1><p class="sub">{{auth_sub}}</p>
+<p class="sub">{{auth_hint}}</p>
+<a class="btn secondary" href="/panel">{{auth_back_link}}</a>
 </section>
 </main>
 </body>

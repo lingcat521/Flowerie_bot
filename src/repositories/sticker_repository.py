@@ -7,7 +7,13 @@
 import os
 import sqlite3
 import threading
+import time
 from typing import List, Optional
+
+# file_hash identifies a Vision result; each live filename can refer to it.
+_FILES_QUERY = """SELECT f.file_path, f.filename, i.file_hash, i.description, i.mime_type,
+                         i.width, i.height, i.status, i.error, i.created_at, i.updated_at
+                  FROM sticker_files f JOIN sticker_index i ON i.file_hash=f.file_hash"""
 
 
 class StickerRepository:
@@ -46,44 +52,74 @@ class StickerRepository:
                 updated_at REAL NOT NULL
             );
             """)
-            self._conn.commit()
+            with self._conn:
+                self._conn.execute("BEGIN IMMEDIATE")
+                if not self._conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sticker_files'").fetchone():
+                    self._conn.execute("""CREATE TABLE sticker_files (
+                        file_path TEXT PRIMARY KEY, filename TEXT NOT NULL, file_hash TEXT NOT NULL)""")
+                    self._conn.execute("CREATE INDEX idx_sticker_files_hash ON sticker_files(file_hash)")
+                    # Some older scans left multiple content hashes at the same path.
+                    self._conn.execute("""INSERT OR REPLACE INTO sticker_files(file_path, filename, file_hash)
+                        SELECT file_path, filename, file_hash FROM sticker_index ORDER BY updated_at, rowid""")
+
+    def sync_files(self, files: dict[str, tuple[str, str]]) -> None:
+        """Apply a complete directory inventory before choosing new Vision calls."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            previous = {r["file_path"]: (r["filename"], r["file_hash"])
+                        for r in self._conn.execute("SELECT * FROM sticker_files")}
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO sticker_files(file_path, filename, file_hash) VALUES (?, ?, ?)",
+                ((path, *entry) for path, entry in files.items() if previous.get(path) != entry))
+            self._conn.executemany("DELETE FROM sticker_files WHERE file_path=?",
+                                   ((path,) for path in previous.keys() - files.keys()))
+            self._conn.execute("DELETE FROM sticker_index WHERE NOT EXISTS ("
+                               "SELECT 1 FROM sticker_files f WHERE f.file_hash=sticker_index.file_hash)")
 
     def get_by_hash(self, file_hash: str) -> Optional[dict]:
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM sticker_index WHERE file_hash=?", (file_hash,)).fetchone()
+                _FILES_QUERY + " WHERE i.file_hash=? ORDER BY f.file_path LIMIT 1", (file_hash,)).fetchone()
             return dict(row) if row else None
 
     def get_by_path(self, file_path: str) -> Optional[dict]:
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM sticker_index WHERE file_path=?", (file_path,)).fetchone()
+                _FILES_QUERY + " WHERE f.file_path=?", (file_path,)).fetchone()
             return dict(row) if row else None
 
     def list_ok(self, limit: int = 100) -> List[dict]:
         """返回描述成功的表情包（供模型选择）。"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM sticker_index WHERE status='ok' ORDER BY updated_at DESC LIMIT ?",
+                _FILES_QUERY + " WHERE i.status='ok' ORDER BY i.updated_at DESC, f.file_path LIMIT ?",
                 (limit,)).fetchall()
             return [dict(r) for r in rows]
 
     def list_failed(self, older_than: float) -> List[dict]:
         """返回失败且超过 older_than 秒未重试的条目（允许后续 retry）。"""
-        import time
         cutoff = time.time() - older_than
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM sticker_index WHERE status='failed' AND updated_at < ?",
+                _FILES_QUERY + " WHERE i.status='failed' AND i.updated_at < ?",
                 (cutoff,)).fetchall()
             return [dict(r) for r in rows]
 
     def upsert(self, file_hash: str, filename: str, file_path: str,
                description: str = "", mime_type: str = "", width: int = 0, height: int = 0,
-               status: str = "ok", error: str = "") -> None:
-        import time
+               status: str = "ok", error: str = "", *, scanned: bool = False) -> None:
         now = time.time()
-        with self._lock:
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if scanned:
+                # A newer scan may have replaced or removed the source during Vision.
+                if not self._conn.execute("SELECT 1 FROM sticker_files WHERE file_path=? AND file_hash=?",
+                                          (file_path, file_hash)).fetchone():
+                    return
+            else:
+                self._conn.execute("INSERT OR REPLACE INTO sticker_files(file_path, filename, file_hash) VALUES(?,?,?)",
+                                   (file_path, filename, file_hash))
             self._conn.execute(
                 "INSERT OR REPLACE INTO sticker_index (file_hash, filename, file_path, description,"
                 " mime_type, width, height, status, error, created_at, updated_at)"
@@ -91,17 +127,17 @@ class StickerRepository:
                 (file_hash, filename, file_path, description, mime_type, width, height,
                  status, error, now, now),
             )
-            self._conn.commit()
 
     def delete(self, file_path: str) -> None:
         """删除某路径的索引（文件被移除时调用）。"""
-        with self._lock:
-            self._conn.execute("DELETE FROM sticker_index WHERE file_path=?", (file_path,))
-            self._conn.commit()
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM sticker_files WHERE file_path=?", (file_path,))
+            self._conn.execute("DELETE FROM sticker_index WHERE NOT EXISTS ("
+                               "SELECT 1 FROM sticker_files f WHERE f.file_hash=sticker_index.file_hash)")
 
     def count(self) -> int:
         with self._lock:
-            row = self._conn.execute("SELECT COUNT(*) AS c FROM sticker_index").fetchone()
+            row = self._conn.execute("SELECT COUNT(*) AS c FROM sticker_files f JOIN sticker_index i USING(file_hash)").fetchone()
             return int(row["c"])
 
     def close(self) -> None:

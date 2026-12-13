@@ -1,0 +1,201 @@
+# Flowerie i18n inbox namespace — zh-TW（P0）
+# 承接 B3 会话页界面文案；本文件为**机器草译待校**（未由母语者校对，L5 校对交付）。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+# 聊天工作區（清單 / 詳細 / 文字回覆 / 三態回執 / 待核對）（机器草译待校）
+#. chats.page_title（机器草译待校）
+msgid "chats.page_title"
+msgstr "{account} · 聊天"
+
+#. chats.legend（机器草译待校）
+msgid "chats.legend"
+msgstr "聊天 — {account}"
+
+#. chats.hint（机器草译待校）
+msgid "chats.hint"
+msgstr "從帳號收件流落庫的工作階段（群組 / 私人聊天）。點進詳情查看訊息並回覆。"
+
+#. chats.empty（机器草译待校）
+msgid "chats.empty"
+msgstr "本帳號還沒有工作階段（收件流接入並收到上游事件後自動出現）。"
+
+#. chats.pending_link（机器草译待校）
+msgid "chats.pending_link"
+msgstr "待核對（{count}）"
+
+#. chats.type_group（机器草译待校）
+msgid "chats.type_group"
+msgstr "群組聊天"
+
+#. chats.type_private（机器草译待校）
+msgid "chats.type_private"
+msgstr "私人聊天"
+
+#. chats.type_channel（机器草译待校）
+msgid "chats.type_channel"
+msgstr "頻道"
+
+#. chats.type_temp（机器草译待校）
+msgid "chats.type_temp"
+msgstr "臨時工作階段"
+
+#. chats.state_open（机器草译待校）
+msgid "chats.state_open"
+msgstr "待處理"
+
+#. chats.state_taken（机器草译待校）
+msgid "chats.state_taken"
+msgstr "人工處理中"
+
+#. chats.state_resolved（机器草译待校）
+msgid "chats.state_resolved"
+msgstr "已解決"
+
+#. chats.state_closed（机器草译待校）
+msgid "chats.state_closed"
+msgstr "已關閉"
+
+#. chats.last_active（机器草译待校）
+msgid "chats.last_active"
+msgstr "最近活動：{time}"
+
+#. chats.no_preview（机器草译待校）
+msgid "chats.no_preview"
+msgstr "暫無訊息"
+
+#. chats.open_button（机器草译待校）
+msgid "chats.open_button"
+msgstr "開啟工作階段"
+
+#. chats.next_page（机器草译待校）
+msgid "chats.next_page"
+msgstr "下一頁"
+
+#. chats.detail_legend（机器草译待校）
+msgid "chats.detail_legend"
+msgstr "工作階段詳情"
+
+#. chats.back_list（机器草译待校）
+msgid "chats.back_list"
+msgstr "← 返回工作階段列表"
+
+#. chats.no_messages（机器草译待校）
+msgid "chats.no_messages"
+msgstr "此工作階段還沒有訊息"
+
+#. chats.dir_inbound（机器草译待校）
+msgid "chats.dir_inbound"
+msgstr "收入"
+
+#. chats.dir_outbound（机器草译待校）
+msgid "chats.dir_outbound"
+msgstr "發出"
+
+#. chats.dir_echo（机器草译待校）
+msgid "chats.dir_echo"
+msgstr "回聲"
+
+#. chats.reply_title（机器草译待校）
+msgid "chats.reply_title"
+msgstr "回覆"
+
+#. chats.reply_target（机器草译待校）
+msgid "chats.reply_target"
+msgstr "回覆對象（上游訊息 ID）：{target}"
+
+#. chats.reply_placeholder（机器草译待校）
+msgid "chats.reply_placeholder"
+msgstr "輸入回覆內容…"
+
+#. chats.reply_submit（机器草译待校）
+msgid "chats.reply_submit"
+msgstr "傳送回覆"
+
+#. chats.reply_empty_error（机器草译待校）
+msgid "chats.reply_empty_error"
+msgstr "回覆內容不可為空"
+
+#. chats.no_runtime（机器草译待校）
+msgid "chats.no_runtime"
+msgstr "此帳號目前沒有組配出站執行時期（連線未上線），無法傳送；請在連線頁檢查狀態。"
+
+#. chats.not_wired（机器草译待校）
+msgid "chats.not_wired"
+msgstr "業務收件流尚未接入 Web UI（business.db 未注入），聊天頁暫時無法使用。"
+
+#. chats.receipt_accepted（机器草译待校）
+msgid "chats.receipt_accepted"
+msgstr "已傳送：上游已接受（上游訊息 ID：{upstream}）"
+
+#. chats.receipt_unknown（机器草译待校）
+msgid "chats.receipt_unknown"
+msgstr "上游已受理，結果待核對（未取得上游訊息 ID）。可前往「待核對」以遠端證據補記，不會自動重送。"
+
+#. chats.receipt_failed（机器草译待校）
+msgid "chats.receipt_failed"
+msgstr "傳送失敗：{detail}"
+
+#. chats.receipt_duplicate（机器草译待校）
+msgid "chats.receipt_duplicate"
+msgstr "此回覆已提交過，未重送（表單冪等鍵命中，不是傳送失敗）。"
+
+#. chats.w2_placeholder（机器草译待校）
+msgid "chats.w2_placeholder"
+msgstr "[W2 待實作] 接管 / 復原按鈕（人工模式切換）掛載點"
+
+#. chats.pending_page_title（机器草译待校）
+msgid "chats.pending_page_title"
+msgstr "{account} · 待核對"
+
+#. chats.pending_legend（机器草译待校）
+msgid "chats.pending_legend"
+msgstr "待核對 — {account}"
+
+#. chats.pending_hint（机器草译待校）
+msgid "chats.pending_hint"
+msgstr "未取得上游回執的傳送（async 受理 / 逾時 / 重啟中斷）在此列出；以遠端證據人工補記，不盲目重送。"
+
+#. chats.pending_empty（机器草译待校）
+msgid "chats.pending_empty"
+msgstr "暫無待核對的傳送記錄"
+
+#. chats.confirm_label（机器草译待校）
+msgid "chats.confirm_label"
+msgstr "上游訊息 ID（證據）"
+
+#. chats.confirm_button（机器草译待校）
+msgid "chats.confirm_button"
+msgstr "補記為已送達"
+
+#. chats.mark_failed_button（机器草译待校）
+msgid "chats.mark_failed_button"
+msgstr "補記為失敗"
+
+#. chats.confirm_missing（机器草译待校）
+msgid "chats.confirm_missing"
+msgstr "補記為已送達需要填寫上游訊息 ID 作為證據"
+
+#. chats.confirm_conflict（机器草译待校）
+msgid "chats.confirm_conflict"
+msgstr "補記未生效：此記錄已不在待核對狀態（可能已結案或已補記）"
+
+#. chats.confirm_done（机器草译待校）
+msgid "chats.confirm_done"
+msgstr "已憑遠端證據補記為已送達（上游訊息 ID：{upstream}）"
+
+#. chats.mark_failed_done（机器草译待校）
+msgid "chats.mark_failed_done"
+msgstr "已補記為失敗"
+
+#. chats.invalid_session_key（机器草译待校）
+msgid "chats.invalid_session_key"
+msgstr "工作階段鍵非法"
+
+#. chats.session_not_found（机器草译待校）
+msgid "chats.session_not_found"
+msgstr "工作階段不存在或屬於其他帳號"
+

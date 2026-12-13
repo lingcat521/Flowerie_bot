@@ -1,0 +1,2 @@
+Successful final run (exec session 72478): exit_code=0.
+The raw shared output file also contains residual tail output from a cancelled earlier attempt. The successful run ends at its first 37/37 summary; final-acceptance.txt preserves that contiguous section.

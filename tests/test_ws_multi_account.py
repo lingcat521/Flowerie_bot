@@ -552,3 +552,15 @@ async def test_shutdown_closes_everything_cleanly(tmp_path):
     await asyncio.sleep(0.1)
     assert collector.events == []
     await _stop_gateways(gw_a, gw_b)
+
+
+@pytest.mark.parametrize(("envelope", "state"), [
+    ({"status": "async", "retcode": 1}, "unknown"),
+    ({"ok": True, "async": True, "data": {"message_id": 7}}, "unknown"),
+    ({"status": "ok", "retcode": 10001, "data": {"message_id": 7}}, "failed"),
+])
+def test_reverse_ws_preserves_send_receipt_state(envelope, state):
+    from src.runtime.account_assembly import _receipt_from_result
+
+    result = MultiAccountWSServer._normalize_action_response("acc", "send_group_msg", envelope)
+    assert _receipt_from_result(result).state == state

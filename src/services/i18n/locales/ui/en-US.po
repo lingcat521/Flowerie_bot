@@ -1,0 +1,58 @@
+# Flowerie i18n ui namespace — en-US (P0)
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. Appearance: interface language label
+msgid "appearance.language.label"
+msgstr "Interface language"
+
+#. Appearance: apply language button
+msgid "appearance.language.apply"
+msgstr "Apply language settings"
+
+#. Appearance: switch confirmation; {locale} is the target language tag (machine value)
+msgid "appearance.language.applied"
+msgstr "Language switched to {locale}"
+
+#. Appearance: language & region drawer title
+msgid "appearance.language.section"
+msgstr "Language & Region"
+
+#. Appearance: automatic option
+msgid "appearance.language.auto"
+msgstr "Automatic"
+
+#. Appearance: automatic option explanation
+msgid "appearance.language.auto_hint"
+msgstr "Negotiated from the browser request; after login, manual choices persist per user."
+
+#. Appearance: display timezone label
+msgid "appearance.language.timezone"
+msgstr "Display timezone"
+
+#. Appearance: effective language; {locale} is native name (tag)
+msgid "appearance.language.current_locale"
+msgstr "Current language: {locale}"
+
+#. Appearance: effective timezone; {timezone} is an IANA zone name
+msgid "appearance.language.current_timezone"
+msgstr "Current timezone: {timezone}"
+
+#. Appearance: local time sample; {time} is locale-formatted
+msgid "appearance.language.current_time"
+msgstr "Local time sample: {time}"
+
+#. Appearance: drawer note (interface language only)
+msgid "appearance.language.hint"
+msgstr "Changes the interface language only; bot replies and other users' message history stay unchanged."
+
+#. Appearance: language validation failure
+msgid "appearance.language.error_language"
+msgstr "Invalid language (choose: automatic or a supported language)"
+
+#. Appearance: timezone validation failure
+msgid "appearance.language.error_timezone"
+msgstr "Invalid timezone (choose: automatic or an IANA timezone)"

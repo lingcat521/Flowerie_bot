@@ -104,3 +104,51 @@ def test_manager_delegates_and_no_longer_holds_scheduler_state():
     assert "_schedule_tasks" not in src
     assert "self._schedules" not in src
     assert "def cancel_all_schedules" in src
+
+
+@pytest.mark.parametrize(("kind", "when"), [
+    ("daily", "24:00"), ("daily", "12:60"), ("interval", "abc"), ("delay", {}),
+    ("delay", ["bad"]),
+])
+async def test_invalid_schedule_preserves_previous_registration(kind, when):
+    scheduler, _ = _sched()
+    try:
+        await scheduler.register("p", "job", "daily", "09:30")
+        result = await scheduler.register("p", "job", kind, when)
+        assert result["ok"] is False
+        assert scheduler.list_for("p")[0]["when"] == "09:30"
+    finally:
+        scheduler.cancel_all()
+
+
+async def test_unnamed_registration_preserves_surviving_task():
+    scheduler, _ = _sched()
+    try:
+        for _ in range(2):
+            await scheduler.register("p", scheduler.default_name(), "interval", 60)
+        await scheduler.cancel("p", "p:task1")
+        await scheduler.register("p", scheduler.default_name(), "interval", 60)
+        assert len(scheduler.list_for("p")) == 2
+    finally:
+        scheduler.cancel_all()
+
+
+async def test_delay_handler_can_rearm_same_name():
+    triggers = []
+    complete = asyncio.Event()
+
+    async def dispatch(event, payload):
+        triggers.append(payload["trigger"])
+        if len(triggers) == 1:
+            await scheduler.register("p", "again", "delay", 0.001)
+        else:
+            complete.set()
+
+    scheduler = PluginScheduler(dispatch)
+    try:
+        await scheduler.register("p", "again", "delay", 0.001)
+        await asyncio.wait_for(complete.wait(), timeout=1)
+        assert triggers == ["delay", "delay"]
+        assert scheduler.list_for("p") == []
+    finally:
+        scheduler.cancel_all()

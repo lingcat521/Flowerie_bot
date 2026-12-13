@@ -1,9 +1,5 @@
 """面板窄屏导航的真实浏览器回归（v2.19.0 夜间控制台）。
 
-文件名刻意排在 test_plugin_chain_engine.py 之后：Playwright 的同步 API 会占用主线程的
-事件循环，若它早于 pytest-asyncio 的 async 用例启动，那些用例会报
-"Runner.run() cannot be called from a running event loop"（本仓库真实踩过）。
-
 v2.19.0 把旧的“☰ + 遮罩抽屉”（需要 JS 控制 checkbox）换成了**原生 >details> 折叠导航**：
 
     <header class="mobile-header">
@@ -48,6 +44,9 @@ def test_mobile_navigation_expands_and_links_clickable(browser_provider, webui_s
         assert _is_open(page) is True, "点 summary 应展开导航"
 
         link = nav.locator('a[href="/panel?tab=appearance"]')
+        section = nav.locator("details.nav-section").filter(has=page.locator('a[href="/panel?tab=appearance"]'))
+        section.locator("summary").click()
+        link.scroll_into_view_if_needed()
         assert link.is_visible(), "展开后页签应可见"
         box = link.bounding_box()
         assert box, "导航里的页签没有渲染出来"

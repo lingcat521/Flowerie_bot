@@ -234,7 +234,7 @@ class PersonaManager:
         self.repository.upsert_persona({
             "id": persona_id,
             "name": name or existing.get("name", persona_id),
-            "description": (description or existing.get("description") or "").strip()[:200],
+            "description": (description if description is not None else existing.get("description") or "").strip()[:200],
             "system_prompt": system_prompt,
             "vocabulary": (vocabulary if vocabulary is not None else existing.get("vocabulary") or "").strip(),
             "behavior_rules": (behavior_rules if behavior_rules is not None else existing.get("behavior_rules") or "").strip(),

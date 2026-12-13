@@ -1,0 +1,43 @@
+# Flowerie i18n shell 命名空间资源 — zh-TW (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 品牌名（§17 不可翻译：各语言沿用本名）
+msgid "brand.name"
+msgstr "花璃"
+
+#. 品牌罗马字（装饰，各语言沿用）
+msgid "brand.roman"
+msgstr "FLOWERIE"
+
+#. 侧栏 aria-label
+msgid "sidebar.aria"
+msgstr "側欄"
+
+#. 无障碍跳过链接
+msgid "skip_to_content"
+msgstr "跳到正文"
+
+#. 移动端导航摘要标签
+msgid "mobile_nav.label"
+msgstr "導覽"
+
+#. 移动端导航当前页；{nav_current} 为当前 tab/页名（已转义）
+msgid "mobile_nav.current"
+msgstr "目前：{nav_current}"
+
+#. 面板页脚；{css_rev} 为 CSS 资源指纹（机器标识，不翻译）
+msgid "footer"
+msgstr "花璃 · 管理後台 · 面板樣式 #{css_rev}"
+
+#. 消息条成功图标的可访问名称（§5.3-3）
+msgid "message.ok"
+msgstr "成功"
+
+#. 消息条错误图标的可访问名称（§5.3-3）
+msgid "message.err"
+msgstr "錯誤"

@@ -1,0 +1,92 @@
+# Flowerie i18n common namespace — en-US (P0)
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. Generic verb: save
+msgid "save"
+msgstr "Save"
+
+#. Generic verb: delete
+msgid "delete"
+msgstr "Delete"
+
+#. Generic verb: edit
+msgid "edit"
+msgstr "Edit"
+
+#. Generic verb: view
+msgid "view"
+msgstr "View"
+
+#. Generic verb: refresh
+msgid "refresh"
+msgstr "Refresh"
+
+#. Generic verb: cancel
+msgid "cancel"
+msgstr "Cancel"
+
+#. Generic verb: ok
+msgid "ok"
+msgstr "OK"
+
+#. Generic verb: back
+msgid "back"
+msgstr "Back"
+
+#. Generic verb: confirm
+msgid "confirm"
+msgstr "Confirm"
+
+#. Generic verb: close
+msgid "close"
+msgstr "Close"
+
+#. Generic verb: copy
+msgid "copy"
+msgstr "Copy"
+
+#. Generic verb: search
+msgid "search"
+msgstr "Search"
+
+#. Generic word: all
+msgid "all"
+msgstr "All"
+
+#. Empty-state hint
+msgid "empty"
+msgstr "No data"
+
+#. Unknown state
+msgid "unknown"
+msgstr "Unknown"
+
+#. Enabled state
+msgid "enabled"
+msgstr "Enabled"
+
+#. Disabled state
+msgid "disabled"
+msgstr "Disabled"
+
+#. Generic verb: retry
+msgid "retry"
+msgstr "Retry"
+
+#. Greeting: {name} is a user nickname (user content, escaped at render)
+msgid "greeting"
+msgstr "Hello, {name}"
+
+#. Plural: item count
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} item"
+msgstr[1] "{n} items"
+
+#. i18n infrastructure: missing-translation notice (never leaks internal keys)
+msgid "i18n.missing_notice"
+msgstr "(translation pending)"

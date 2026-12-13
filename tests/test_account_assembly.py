@@ -343,6 +343,8 @@ async def test_reverse_ws_skipped_and_bad_account_does_not_block(stores):
         assert manager.list_registered() == ["acc_qq_demo", "acc_feishu_demo"]
     finally:
         await assembler.stop_all()
+        await _gw_qq.stop()
+        await _gw_feishu.stop()
 
 
 async def test_disabled_account_not_assembled(stores):

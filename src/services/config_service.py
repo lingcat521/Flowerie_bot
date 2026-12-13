@@ -533,7 +533,7 @@ class ConfigService:
                 return ",".join(items)
             if ctype == "textarea":
                 items = [x.strip() for x in raw.splitlines() if x.strip()]
-                return "\n".join(items)
+                return self._pack_lines(items)
         except ValueError:
             return None
         return raw
@@ -568,13 +568,22 @@ class ConfigService:
         return result
 
     @staticmethod
+    def _pack_lines(lines: List[str]) -> str:
+        joined = "\n".join(lines)
+        # The legacy form writer strips leading blank lines. Reserve one to
+        # distinguish a JSON array when individual items contain line breaks.
+        if lines != [line for line in joined.split("\n") if line.strip()]:
+            return "\n" + json.dumps(lines, ensure_ascii=False)
+        return joined
+
+    @staticmethod
     def _coerce(ctype: str, value: str):
         if ctype == "int":
             return int(value)
         if ctype == "float":
             return float(value)
         if ctype == "bool":
-            return value.lower() in ("true", "1")
+            return value.strip().lower() in ("true", "1")
         if ctype in ("list-int", "list-str"):
             raw = str(value).strip()
             # Web UI/db 保存为 JSON 数组（"[1,2]"）；.env 手工写法为逗号列表（"1,2"）
@@ -590,18 +599,20 @@ class ConfigService:
                 items = [x.strip() for x in raw.split(",") if x.strip()]
             return [int(x) for x in items] if ctype == "list-int" else [str(x) for x in items]
         if ctype == "textarea":
+            if value.startswith("\n["):
+                try:
+                    items = json.loads(value)
+                except ValueError:
+                    items = None
+                if isinstance(items, list) and all(isinstance(item, str) for item in items):
+                    return items
             return [x for x in value.split("\n") if x.strip()]
         return value
 
     def _env_value(self, key: str, ctype: str, value: str) -> str:
         """配置值 → .env 存储表示（列表/多行序列化为 JSON 数组，pydantic 可解析）。"""
         if ctype in ("list-int", "list-str", "textarea"):
-            if ctype == "list-int":
-                items = [int(x) for x in value.split(",") if x.strip()]
-            else:
-                sep = "\n" if ctype == "textarea" else ","
-                items = [x.strip() for x in value.split(sep) if x.strip()]
-            return json.dumps(items, ensure_ascii=False)
+            return json.dumps(self._coerce(ctype, value), ensure_ascii=False)
         return value
 
     @classmethod
@@ -620,7 +631,7 @@ class ConfigService:
             items = current.split(",") if isinstance(current, str) else current
             return ", ".join(str(x) for x in items)
         if ctype == "textarea":
-            items = current.split("\n") if isinstance(current, str) else current
+            items = cls._coerce(ctype, current) if isinstance(current, str) else current
             return "\n".join(str(x) for x in items)
         return str(current)
 

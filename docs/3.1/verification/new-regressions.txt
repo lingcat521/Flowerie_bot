@@ -1,0 +1,48 @@
+........................................................................ [ 32%]
+........................................................................ [ 64%]
+........................................................................ [ 96%]
+.......                                                                  [100%]
+=============================== warnings summary ===============================
+tests/test_webui_platform.py: 47 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/src/services/web_ui.py:176: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["webui_server"] = self
+
+tests/test_webui_platform.py: 47 warnings
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:71: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["platform_services"] = services
+
+tests/test_webui_platform.py::test_wizard_reverse_ws_with_running_server
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:354: DeprecationWarning: Changing state of started or joined application is deprecated
+    client["app"]["multi_account_ws_server"] = FakeWsServer(port=58081)
+
+tests/test_webui_platform.py::test_wizard_reverse_ws_with_running_server
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:354: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    client["app"]["multi_account_ws_server"] = FakeWsServer(port=58081)
+
+tests/test_webui_platform.py: 15 warnings
+  /workspace/Flowerie_bot/.venv/lib/python3.14/site-packages/aiohttp/web_protocol.py:595: DeprecationWarning: returning HTTPException object is deprecated (#2415) and will be removed, please raise the exception instead
+    warnings.warn(
+
+tests/test_webui_platform.py::test_diagnostics_test_with_stub_reverse_ws_server
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:542: DeprecationWarning: Changing state of started or joined application is deprecated
+    client["app"]["multi_account_ws_server"] = fake
+
+tests/test_webui_platform.py::test_diagnostics_test_with_stub_reverse_ws_server
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:542: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    client["app"]["multi_account_ws_server"] = fake
+
+tests/test_webui_platform.py::test_diagnostics_test_reports_failure_honestly
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:563: DeprecationWarning: Changing state of started or joined application is deprecated
+    client["app"]["multi_account_ws_server"] = FakeWsServer(
+
+tests/test_webui_platform.py::test_diagnostics_test_reports_failure_honestly
+  /workspace/flowerie-3.1-handoff/Flowerie_bot/tests/test_webui_platform.py:563: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    client["app"]["multi_account_ws_server"] = FakeWsServer(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+223 passed, 115 warnings in 11.32s

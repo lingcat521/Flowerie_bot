@@ -36,11 +36,16 @@ _ASCII_WORD = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 def contains_knowledge_term(text: str, term: str) -> bool:
     """Match a normalized term, with word boundaries for Latin letters and numbers."""
+    return any(_term_spans(text, term))
+
+
+def _term_spans(text, term):
     if not term or term not in text:
-        return False
+        return
     left = r"(?<![a-z0-9_])" if term[0] in _ASCII_WORD else ""
     right = r"(?![a-z0-9_])" if term[-1] in _ASCII_WORD else ""
-    return not (left or right) or re.search(left + re.escape(term) + right, text) is not None
+    for match in re.finditer(left + re.escape(term) + right, text):
+        yield match.span()
 
 
 class MemeKnowledgeManager:
@@ -92,10 +97,17 @@ class MemeKnowledgeManager:
 
         返回按时间排序的消息文本列表（批量喂给一次 AI 总结请求）。
         """
+        lines, last = self.summary_batch(group_id, max_chars_per_msg, max_total_chars)
+        self.finish_batch(group_id, last)
+        return lines
+
+    def summary_batch(self, group_id: int, max_chars_per_msg: int = 200,
+                      max_total_chars: int = 6000) -> tuple[list[str], Optional[tuple]]:
+        """Sample a bounded prompt, retaining the batch until the caller finishes."""
         buf = self._buffers.pop(group_id, None)
-        self._buffer_activity.pop(group_id, None)
         if not buf:
-            return []
+            return [], None
+        self._buffers[group_id] = buf  # Retrying groups go behind other waiting groups.
         lines: List[str] = []
         total = 0
         for _ts, _uid, text in buf:
@@ -106,7 +118,18 @@ class MemeKnowledgeManager:
                 break
             lines.append(t)
             total += len(t)
-        return lines
+        return lines, buf[-1]
+
+    def finish_batch(self, group_id: int, last: Optional[tuple]) -> None:
+        """Consume only messages present when the prompt was sampled."""
+        buf = self._buffers.get(group_id)
+        if not buf or not any(item is last for item in buf):
+            return  # The original batch was already evicted.
+        while buf.popleft() is not last:
+            pass
+        if not buf:
+            del self._buffers[group_id]
+            self._buffer_activity.pop(group_id, None)
 
     # ================= 检索注入（只注入命中的知识） =================
     def retrieve_matches(self, group_id: int, text: str, max_items: int = 10) -> List[dict]:
@@ -116,21 +139,28 @@ class MemeKnowledgeManager:
         """
         if not text or not text.strip():
             return []
-        terms = self.repository.list_all_terms(group_id)
+        terms = self.repository.list_all_terms(group_id, limit=self.max_memes_per_group)
         if not terms:
             return []
         normalized_text = normalize_knowledge_text(text)
-        hits: List[Tuple[str, int]] = []
-        for term in terms:
-            if contains_knowledge_term(normalized_text, normalize_knowledge_text(term)):
-                hits.append((term, len(term)))
-        # 长词优先（避免短词过度命中），最多 max_items
-        hits.sort(key=lambda x: -x[1])
+        if max_items <= 0:
+            return []
+        # “电子宠物”中的“宠物”不重复解释；若原文另有独立的“宠物”，仍然保留。
+        terms.sort(key=lambda term: -len(normalize_knowledge_text(term)))
+        covered = bytearray(len(normalized_text))
         results: List[dict] = []
         seen: set = set()
-        for term, _ln in hits[: max_items * 2]:
+        for term in terms:
+            spans = _term_spans(normalized_text, normalize_knowledge_text(term))
+            fresh = False
+            for start, end in spans:
+                if not all(covered[start:end]):
+                    fresh = True
+                    covered[start:end] = b"\x01" * (end - start)
+            if not fresh:
+                continue
             row = self.repository.get_by_term(group_id, term)
-            if row is None or row["id"] in seen:
+            if row is None or row["id"] in seen or row.get("status") != "active":
                 continue
             seen.add(row["id"])
             self.repository.touch_last_seen(row["id"])
@@ -202,11 +232,22 @@ class MemeKnowledgeManager:
             old_conf = existing.get("confidence") or "low"
             new_conf = confidence if _CONFIDENCE_ORDER[confidence] > _CONFIDENCE_ORDER.get(old_conf, 0) else old_conf
             merged_examples = self._merge_examples(existing.get("examples") or "", examples)
-            merged_meaning = meaning if len(meaning) >= len(existing.get("meaning") or "") else existing["meaning"]
+            # 手动订正即使更短也应生效。低置信自动总结可贡献例句，但不能覆盖可靠释义。
+            protected = source == "summary" and (
+                existing["source"] == "manual" or _CONFIDENCE_ORDER[confidence] < _CONFIDENCE_ORDER.get(old_conf, 0))
+            replace = source == "manual" or (not protected and (
+                _CONFIDENCE_ORDER[confidence] > _CONFIDENCE_ORDER.get(old_conf, 0)
+                or len(meaning) >= len(existing.get("meaning") or "")))
+            merged_meaning = meaning if replace else existing["meaning"]
+            if protected:
+                new_conf = old_conf
+            elif source == "manual":
+                new_conf = confidence
             self.repository.update_knowledge(
                 existing["id"], group_id,
                 meaning=merged_meaning, examples=merged_examples,
-                confidence=new_conf, source=source, status=status,
+                confidence=new_conf, source=source if replace else existing["source"],
+                status=existing["status"] if source == "summary" else status,
             )
             _M_WRITE.inc()
             return True, "updated"
@@ -216,7 +257,7 @@ class MemeKnowledgeManager:
             logger.warning("meme_knowledge_cap_reached group=%s term=%r", group_id, term)
             return False, f"本群知识已达上限（{self.max_memes_per_group} 条），未写入"
         self.repository.insert_knowledge(
-            group_id, term, meaning, examples=examples, source=source,
+            group_id, term, meaning, examples=examples[:400], source=source,
             confidence=confidence, status=status,
         )
         _M_WRITE.inc()
@@ -237,7 +278,7 @@ class MemeKnowledgeManager:
                 merged.append(line)
             if sum(len(x) for x in merged) > 400:
                 break
-        return "\n".join(merged)
+        return "\n".join(merged)[:400]
 
     # ================= 编辑（Web UI，双作用域） =================
     def list_for_group(self, group_id: int, search: str = "", limit: int = 200) -> List[dict]:
@@ -263,6 +304,7 @@ class MemeKnowledgeManager:
                 return False, f"含义过长（上限 {self.meaning_max_length} 字）"
             meaning, _ = sanitize_untrusted_text(meaning)
             fields["meaning"] = meaning
+            fields["source"] = "manual"
         if examples is not None:
             fields["examples"] = (examples or "").strip()[:400]
         if confidence is not None:

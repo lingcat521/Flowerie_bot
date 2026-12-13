@@ -686,11 +686,12 @@ class MultiAccountWSServer:
             status, retcode = envelope.get("status"), envelope.get("retcode")
         else:
             status = envelope.get("status")
-            ok = status == "ok"
             retcode, data = envelope.get("retcode"), envelope.get("data")
+            ok = status == "ok" and retcode in (None, 0)
             error = None if ok else (envelope.get("msg") or envelope.get("message"))
         return {
             "ok": ok,
+            "async": envelope.get("async") is True or (status == "async" and retcode in (1, None)),
             "status": status,
             "retcode": retcode,
             "data": data,

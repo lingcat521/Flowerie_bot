@@ -286,3 +286,29 @@ def test_meme_search_wildcard_escaped(stack):
     mgr.add_knowledge(100, "axb", "含义D")
     hits = mgr.list_for_group(100, search="_")
     assert [h["term"] for h in hits] == ["a_b"]
+
+
+def test_configured_group_capacity_is_searchable(stack):
+    mgr, repo, _ = stack
+    mgr.max_memes_per_group = 501
+    for i in range(501):
+        repo.insert_knowledge(1, f"key{i:03}", "meaning")
+    assert mgr.build_context_block(1, "key500")
+
+
+def test_auto_summary_respects_disabled_term(stack):
+    mgr, repo, _ = stack
+    mgr.add_knowledge(1, "梗", "释义")
+    row = repo.get_by_term(1, "梗")
+    mgr.update_knowledge(row["id"], 1, status="inactive")
+    mgr.add_knowledge(1, "梗", "另一个释义", source="summary")
+    assert mgr.build_context_block(1, "梗") == ""
+
+
+@pytest.mark.parametrize("prior", ["", "旧例句"])
+def test_example_cap_for_add_and_merge(stack, prior):
+    mgr, repo, _ = stack
+    if prior:
+        mgr.add_knowledge(1, "梗", "释义", examples=prior)
+    mgr.add_knowledge(1, "梗", "释义", examples="例" * 500)
+    assert len(repo.get_by_term(1, "梗")["examples"]) == 400

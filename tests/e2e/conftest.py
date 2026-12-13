@@ -130,9 +130,9 @@ class BrowserProvider(object):
         self._playwright = None
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def browser_provider():
-    """浏览器提供者（session 级；惰性启动，见 BrowserProvider 注释）。"""
+    """每个用例释放同步 Playwright 的事件循环，后续异步用例可独立运行。"""
     provider = BrowserProvider()
     try:
         yield provider

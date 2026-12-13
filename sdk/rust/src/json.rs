@@ -136,7 +136,7 @@ fn write_string(s: &str, out: &mut String) {
 
 /// 解析一个完整 JSON 文本。
 pub fn parse(text: &str) -> Result<Json, String> {
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = text.strip_prefix('\u{feff}').unwrap_or(text).chars().collect();
     let mut parser = Parser { chars, pos: 0 };
     parser.skip_ws();
     let value = parser.value()?;
@@ -245,6 +245,15 @@ impl Parser {
         Ok(Json::Arr(items))
     }
 
+    fn unicode_unit(&mut self) -> Result<u32, String> {
+        let mut code = 0u32;
+        for _ in 0..4 {
+            let ch = self.next().ok_or("JSON unicode 转义不完整")?;
+            code = code * 16 + ch.to_digit(16).ok_or("JSON unicode 转义非法")?;
+        }
+        Ok(code)
+    }
+
     fn string(&mut self) -> Result<String, String> {
         if self.next() != Some('"') {
             return Err("JSON 期望字符串".to_string());
@@ -255,6 +264,8 @@ impl Parser {
                 None => return Err("JSON 字符串未闭合".to_string()),
                 Some('"') => break,
                 Some('\\') => match self.next() {
+                    Some('b') => out.push('\u{0008}'),
+                    Some('f') => out.push('\u{000c}'),
                     Some('n') => out.push('\n'),
                     Some('r') => out.push('\r'),
                     Some('t') => out.push('\t'),
@@ -262,12 +273,18 @@ impl Parser {
                     Some('\\') => out.push('\\'),
                     Some('/') => out.push('/'),
                     Some('u') => {
-                        let mut code = 0u32;
-                        for _ in 0..4 {
-                            let ch = self.next().ok_or("JSON unicode 转义不完整")?;
-                            code = code * 16 + ch.to_digit(16).ok_or("JSON unicode 转义非法")?;
+                        let mut code = self.unicode_unit()?;
+                        if (0xd800..=0xdbff).contains(&code) {
+                            if self.next() != Some('\\') || self.next() != Some('u') {
+                                return Err("JSON 高代理项缺少低代理项".to_string());
+                            }
+                            let low = self.unicode_unit()?;
+                            if !(0xdc00..=0xdfff).contains(&low) {
+                                return Err("JSON 低代理项非法".to_string());
+                            }
+                            code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
                         }
-                        out.push(char::from_u32(code).unwrap_or('?'));
+                        out.push(char::from_u32(code).ok_or("JSON unicode 转义非法")?);
                     }
                     _ => return Err("JSON 非法转义".to_string()),
                 },

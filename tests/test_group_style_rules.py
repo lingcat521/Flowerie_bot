@@ -38,6 +38,7 @@ def test_prompt_priority():
     pyd.BaseModel = type("BaseModel", (), {})
     ps = types.ModuleType("pydantic_settings")
     ps.BaseSettings = type("BaseSettings", (), {})
+    ps.NoDecode = type("NoDecode", (), {})
     ps.SettingsConfigDict = dict
     # 这两个替身必须在用例结束时**还原**：整套 pytest 同进程跑时，它们会污染后面所有
     # 真需要 pydantic 的用例（实测 CI Acceptance：tests/webui 全部 102 条 setup 阶段就

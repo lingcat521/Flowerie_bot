@@ -1,27 +1,27 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{html_lang}}" dir="{{html_dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>登录 · 花璃</title>
+<title>{{auth_title}}</title>
 <link rel="stylesheet" href="/panel/static/panel.css?v={{css_rev}}">
 </head>
 <body class="theme-dark auth-page">
 <main class="auth-shell">
 <div class="auth-brand" aria-hidden="true">
 {{decoration}}
-<p class="auth-brand-name">花璃 <span>FLOWERIE</span></p>
-<p class="auth-tagline">让每一次连接，都井然有序。</p>
+<p class="auth-brand-name">{{shell_brand_name}} <span>{{shell_brand_roman}}</span></p>
+<p class="auth-tagline">{{auth_tagline}}</p>
 </div>
 <section class="auth-card">
-{{brand}}<h1>登录管理后台</h1><p class="sub">使用管理员账号登录花璃。</p>
+{{brand}}<h1>{{auth_heading}}</h1><p class="sub">{{auth_sub}}</p>
 {{msg_html}}
 <form method="post" action="/panel/login">
-<div class="auth-field"><label for="login-username">用户名</label><input id="login-username" name="username" type="text" required autocomplete="username"></div>
-<div class="auth-field"><label for="login-password">密码</label><input id="login-password" name="password" type="password" required autocomplete="current-password"></div>
-<button type="submit" class="btn">登录</button>
+<div class="auth-field"><label for="login-username">{{auth_username}}</label><input id="login-username" name="username" type="text" required autocomplete="username"></div>
+<div class="auth-field"><label for="login-password">{{auth_password}}</label><input id="login-password" name="password" type="password" required autocomplete="current-password"></div>
+<button type="submit" class="btn">{{auth_submit}}</button>
 </form>
-<p class="foot"><a href="/panel/register">注册管理员账号</a></p>
+<p class="foot"><a href="/panel/register">{{auth_register_link}}</a></p>
 </section>
 </main>
 </body>

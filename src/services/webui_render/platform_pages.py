@@ -20,7 +20,8 @@ from src.config_store.schema import ConfigKey
 from src.config_store.store import ConfigStore
 from src.identity.models import AccountBinding, AccountRecord, ConnectionRecord, PlatformRecord
 from src.services.webui_render.assets import render_template
-from src.services.webui_render.graphics import flower
+from src.services.webui_render.graphics import flower, heading_art, icon, platform_symbol
+from src.services.webui_render.i18n_runtime import html_lang_dir, request_tr
 from src.services.webui_render.pages import render_message
 from src.services.webui_render.platform_nav import (
     ACCOUNT_URL_PREFIX,
@@ -30,7 +31,8 @@ from src.services.webui_render.platform_nav import (
     platform_home_url,
     render_platform_nav_html,
 )
-from src.services.webui_render.theme import PANEL_ASSET_VER, theme_default_bg
+from src.services.webui_render.theme import PANEL_ASSET_VER, theme_body_class, theme_default_bg
+from src.services.webui_render.workspace_style import WORKSPACE_PRESENTATION
 
 _STATUS_LABEL = {
     "online": "在线", "connecting": "连接中", "degraded": "降级",
@@ -95,22 +97,40 @@ def _card(head: str, meta: str = "", extra: str = "") -> str:
 
 
 def _platform_icon(record: PlatformRecord) -> str:
-    return _esc(record.icon or "🔌")
+    return icon(platform_symbol(record.platform_id, record.icon), "platform-icon")
 
 
 def render_platform_page(*, body_html: str, nav: Sequence[Any], msg_html: str = "",
                          page_title: str, page_description: str = "",
-                         page_key: str = "platform", theme: str = "default") -> str:
+                         page_key: str = "platform", theme: str = "default",
+                         appearance: Optional[Mapping[str, Any]] = None) -> str:
     """平台工作区页面壳：复用 panel.html 模板与既有主题 CSS，侧栏换成软件导航。"""
-    navigation = render_platform_nav_html(nav, theme=theme)
-    navigation += '<div class="nav-logout"><a class="tab danger" href="/panel/logout">退出</a></div>'
-    bg_rules = f"body{{background-color:{theme_default_bg(theme)};}}"
+    appearance = appearance or {}
+    theme = str(appearance.get("theme", theme))
+    logout = f'<div class="nav-logout"><a class="tab danger" href="/panel/logout">{icon("logout")}退出</a></div>'
+    desk_active = page_key == "workflows" and not any(item.active for item in nav)
+    navigation = render_platform_nav_html(nav, theme=theme, desk_active=desk_active) + logout
+    mobile_navigation = render_platform_nav_html(nav, theme=theme, mobile=True, desk_active=desk_active) + logout
+    art_key, eyebrow = WORKSPACE_PRESENTATION.get(page_key, WORKSPACE_PRESENTATION["platform"])
+    panel_bg = str(appearance.get("panel_bg_css", ""))
+    lang, direction = html_lang_dir()
     return render_template(
-        "panel.html", css_rev=PANEL_ASSET_VER, bg_rules=bg_rules,
-        body_class=f"theme-{theme}", brand=flower(),
-        navigation=navigation, mobile_navigation=navigation,
-        nav_current="平台工作区", page_title=page_title, page_eyebrow="平台工作区",
-        page_description=page_description, page_art="", page_icon="",
+        "panel.html", css_rev=PANEL_ASSET_VER,
+        bg_rules=appearance.get("bg_rules", f"body{{background-color:{theme_default_bg(theme)};}}"),
+        body_class=theme_body_class(theme) + (" pglass" if appearance.get("glass") else ""),
+        inline_style=f' style="--panel-bg:{_esc(panel_bg)}"' if panel_bg else "", brand=flower(),
+        html_lang=lang, html_dir=direction,
+        shell_brand_name=request_tr("shell.brand.name", "花璃"),
+        shell_brand_roman=request_tr("shell.brand.roman", "FLOWERIE"),
+        shell_sidebar_aria=request_tr("shell.sidebar.aria", "侧栏"),
+        shell_skip_to_content=request_tr("shell.skip_to_content", "跳到正文"),
+        shell_mobile_nav_label=request_tr("shell.mobile_nav.label", "导航"),
+        shell_mobile_nav_current=request_tr("shell.mobile_nav.current", "当前：" + page_title, nav_current=page_title),
+        shell_footer=request_tr("shell.footer", f"花璃 · 管理后台 · 面板样式 #{PANEL_ASSET_VER}", css_rev=PANEL_ASSET_VER),
+        navigation=navigation, mobile_navigation=mobile_navigation,
+        nav_current=_esc(page_title), page_title=_esc(page_title), page_eyebrow=str(eyebrow),
+        page_description=_esc(page_description), page_art=heading_art(art_key),
+        page_icon=icon(art_key, "heading-icon"),
         page_key=page_key, msg_html=msg_html, body_html=body_html,
     )
 
@@ -130,27 +150,39 @@ _WIZARD_IMPL_PLACEHOLDER = "留空走标准协议；自定义实现可填 napcat
 def render_overview_home(platforms: Sequence[PlatformRecord], accounts: Sequence[AccountRecord],
                          status_map: Mapping[str, str], pending_map: Mapping[str, int],
                          problems: Sequence[Mapping[str, str]]) -> str:
-    parts = ['<fieldset class="group"><legend>软件与账号</legend>']
+    online_total = sum(status_map.get(a.account_id) == "online" for a in accounts)
+    total_pending = sum(pending_map.values())
+    metrics = (("已接入软件", len(platforms)), ("已连接账号", online_total),
+               ("待处理事件", total_pending), ("需要处理", len(problems)))
+    parts = ['<div class="workspace-metrics" aria-label="运行概况">']
+    for label, value in metrics:
+        parts.append(f'<div class="mcp-card workspace-metric"><span class="hint">{label}</span>'
+                     f'<strong>{value}</strong></div>')
+    parts.append('</div><fieldset class="group"><legend>软件与账号</legend>'
+                 '<p class="hint">先选择软件，再进入账号工作区。各账号的连接和配置独立管理。</p>'
+                 '<div class="workspace-grid">')
     if not platforms:
-        parts.append(_empty_hint("尚未添加任何软件。从左侧「＋ 添加账号」开始接入第一个账号。"))
+        parts.append(_empty_hint("尚未添加任何软件。从左侧「添加账号」开始接入第一个账号。"))
     for record in platforms:
         platform_accounts = [a for a in accounts if a.platform_id == record.platform_id]
         online = sum(1 for a in platform_accounts if status_map.get(a.account_id) == "online")
         parts.append(
             f'<div class="mcp-card"><div class="mcp-card-head">'
-            f'<span aria-hidden="true">{_platform_icon(record)}</span>&nbsp;<b>{_esc(record.display_name)}</b>'
+            f'{_platform_icon(record)}<b>{_esc(record.display_name)}</b>'
             f'<span class="badge ok">{online} 在线</span>'
             f'<a class="btn small" href="{_esc(platform_home_url(record.platform_id))}">进入</a></div>'
-            f'<div class="mcp-card-meta">账号 {len(platform_accounts)} 个 · kind={_esc(record.kind)}'
+            f'<div class="mcp-card-meta">账号 {len(platform_accounts)} 个'
             f'{" · 内置" if record.built_in else " · 自定义"}</div></div>'
         )
-    parts.append(f'<div class="actions-row"><a class="btn" href="{_esc(add_account_url())}">＋ 添加账号</a></div>')
+    parts.append("</div>")
+    parts.append(f'<div class="actions-row"><a class="btn" href="{_esc(add_account_url())}">'
+                 f'{icon("add", "inline-icon")}{request_tr("nav.platform.add_account", "添加账号")}</a></div>')
     parts.append("</fieldset>")
 
     parts.append('<fieldset class="group"><legend>待处理事件</legend>')
     total_pending = sum(pending_map.values())
     if total_pending <= 0:
-        parts.append(_empty_hint("暂无待处理事件（会话事件流接入后由组合根注入计数）"))
+        parts.append(_empty_hint("暂无待处理事件"))
     else:
         for account in accounts:
             count = int(pending_map.get(account.account_id, 0) or 0)
@@ -182,8 +214,7 @@ def render_platform_home(platform: PlatformRecord, accounts: Sequence[AccountRec
                          status_map: Mapping[str, str], pending_map: Mapping[str, int]) -> str:
     parts = [
         f'<fieldset class="group"><legend>{_platform_icon(platform)} {_esc(platform.display_name)}</legend>',
-        f'<div class="hint">kind={_esc(platform.kind)}{" · 内置软件" if platform.built_in else " · 自定义软件"}'
-        f' · platform_id={_esc(platform.platform_id)}</div>',
+        '<p class="hint">选择账号以查看会话、管理连接和调整账号配置。</p>',
     ]
     if not accounts:
         parts.append(_empty_hint("该软件下还没有账号。"))
@@ -192,17 +223,19 @@ def render_platform_home(platform: PlatformRecord, accounts: Sequence[AccountRec
         pending = int(pending_map.get(account.account_id, 0) or 0)
         pending_html = f'<span class="badge warn">{pending} 待处理</span>' if pending > 0 else ""
         workspace = account_page_url(platform.platform_id, account.account_id)
+        from .social_panel import entry
+
+        shortcut = entry(platform.platform_id, account.account_id)
         parts.append(
             f'<div class="mcp-card"><div class="mcp-card-head">'
             f'<a href="{_esc(workspace)}"><b>{_esc(account.display_name)}</b></a>'
             f'{_status_badge(status)}{pending_html}'
             f'<a class="btn small" href="{_esc(workspace)}">进入工作区</a></div>'
-            f'<div class="mcp-card-meta">account_id={_esc(account.account_id)}'
-            f' · 状态记录={_esc(account.status or "active")}</div></div>'
+            f'<div class="mcp-card-meta">{_esc(platform.display_name)} · 账号工作区</div>{shortcut}</div>'
         )
     parts.append(
         f'<div class="actions-row"><a class="btn" href="{_esc(add_account_url(platform.platform_id))}">'
-        "＋ 添加账号</a></div></fieldset>"
+        f'{icon("add", "inline-icon")}{request_tr("nav.platform.add_account", "添加账号")}</a></div></fieldset>'
     )
     return "".join(parts)
 
@@ -260,25 +293,32 @@ def render_account_overview(account: AccountRecord, platform: PlatformRecord,
         f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_CONFIG}">配置覆盖</a>'
         "</div></fieldset>"
     )
-    # 会话页：占位骨架（[TODO] 阶段二会话流接入后实装）
+    # 会话页：B3-UI 已实装（列表 + 详情 + 文本回复 + 回执三态 + 待核对）
     parts.append(
         f'<fieldset class="group"><legend>会话</legend>'
-        f'<div class="hint">[TODO] 会话列表（收件箱 / 群聊 / 私聊）属阶段二会话流接入后的实装内容。</div>'
+        f'<div class="hint">本账号的会话（群聊 / 私聊 / 收件箱）在会话页列出，'
+        "可进入详情查看消息、发送文本回复并核对发送结果。</div>"
         f'<div class="actions-row"><a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_CHATS}">打开会话页</a></div>'
         "</fieldset>"
     )
     return "".join(parts)
 
 
-def render_account_chats(account: AccountRecord, platform: PlatformRecord) -> str:
-    """会话页占位骨架（[TODO]）。"""
-    return (
-        f'<fieldset class="group"><legend>会话 — {_esc(account.display_name)}</legend>'
-        '<div class="hint">[TODO] 本账号的会话（群聊 / 私聊 / 收件箱）在此列出。'
-        "会话事件流由阶段二组合根装配注入，本阶段只提供路由与页面骨架。</div>"
-        '<div class="mcp-card"><div class="mcp-card-head"><b>收件箱</b></div>'
-        '<div class="hint">暂无会话</div></div>'
-        "</fieldset>"
+def render_account_chats(account: AccountRecord, platform: PlatformRecord,
+                         sessions: Sequence[Any] = (), *,
+                         last_messages: Mapping[str, Any] = (),
+                         next_cursor: Optional[tuple[float, str]] = None,
+                         pending_count: int = 0) -> str:
+    """会话页正文（B3-UI）：会话列表壳调用。
+
+    正文渲染拆到 ``chats_panel.render_chats_list``——本文件已接近 700 行
+    新模块线，会话列表/详情/回复/待核对四页正文一律落在 chats_panel。
+    """
+    from src.services.webui_render.chats_panel import render_chats_list
+
+    return render_chats_list(
+        account, platform, sessions,
+        last_messages=last_messages, next_cursor=next_cursor, pending_count=pending_count,
     )
 
 
@@ -589,20 +629,34 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
 
 def render_add_account(platforms: Sequence[PlatformRecord], *, target_platform: str = "",
                        errors: Sequence[str] = ()) -> str:
+    from .platform_nav import BUILTIN_PLATFORM_META
+    from .social_panel import tr
+    from .x_panel import tr as xtr
+
     parts = ['<fieldset class="group"><legend>添加账号</legend>']
+    shortcuts = []
+    choices = {p.platform_id: p.display_name for p in platforms}
+    for pid in ("qq", "wechat", "instagram", "feishu", "x"):
+        if pid != "x":
+            choices.setdefault(pid, BUILTIN_PLATFORM_META[pid][0])
+        href = "/panel/x" if pid == "x" else add_account_url(pid)
+        title = xtr("studio") if pid == "x" else tr(pid)
+        shortcuts.append(f'<a class="btn small" href="{_esc(href)}">{icon(pid, "inline-icon")}{_esc(title)}</a>')
+    parts.append('<div class="actions-row">' + "".join(shortcuts) + '</div>')
+    parts.append(f'<div class="hint">{_esc(tr("gateway"))}</div>')
     if errors:
         parts.append("<div class='msg err'>" + "".join(f"<div>{_esc(e)}</div>" for e in errors) + "</div>")
     options = "".join(
-        f'<option value="{_esc(p.platform_id)}"{" selected" if target_platform == p.platform_id else ""}>'
-        f'{_esc(p.display_name)}（{_esc(p.platform_id)}）</option>'
-        for p in platforms
+        f'<option value="{_esc(pid)}"{" selected" if target_platform == pid else ""}>'
+        f'{_esc(name)}（{_esc(pid)}）</option>'
+        for pid, name in choices.items() if pid != "x"
     )
     parts.append(
         '<form method="post" action="/panel/platforms/accounts/create">'
         '<div class="row"><label class="row-info" for="new-platform"><span class="row-title">选择软件</span>'
         '<span class="row-key">platform</span></label>'
         f'<div class="row-control"><select name="platform" id="new-platform">'
-        f'<option value="__custom__">＋ 新软件（自定义）</option>{options}</select></div></div>'
+        f'<option value="__custom__">新软件（自定义）</option>{options}</select></div></div>'
         '<div class="row"><label class="row-info" for="new-platform-id"><span class="row-title">新软件 ID</span>'
         '<span class="row-key">platform_id（仅新软件）</span></label>'
         '<div class="row-control"><input type="text" name="new_platform_id" id="new-platform-id"'

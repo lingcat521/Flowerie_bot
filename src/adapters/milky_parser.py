@@ -128,7 +128,8 @@ def parse_milky_event(raw: Dict[str, Any], bot_qq: Optional[int] = None) -> Inte
         ev.message_id = (data.get("message_id") or data.get("msg_id")
                          or data.get("message_seq"))
         # Milky 段容器字段：segments（SDK 标准）；兼容 message（旧样例）
-        _scan_segments(ev, data.get("segments", data.get("message")), bot_qq)
+        receiver = bot_qq if bot_qq is not None else _int_or(raw.get("self_id"))
+        _scan_segments(ev, data.get("segments", data.get("message")), receiver)
     elif ev.kind == "request":
         _fill_request(ev, event_type, data)
     elif ev.kind == "notice":
@@ -252,6 +253,12 @@ def _scan_segments(ev: InternalEvent, segments: Any, bot_qq: Optional[int]) -> N
             # Milky: data.message_seq；OneBot 兼容: data.id（脏数据 -> None）
             ev.reply_id = _int_or(data.get("message_seq") or data.get("id"))
             _fill_reply(ev, data)          # G4：内联被引段进入 Reply 模型
+            sender = ev.reply_ref.get("sender_id")
+            if sender is not None and bot:
+                if str(sender) == bot:
+                    ev.is_reply_to_bot = True
+                else:
+                    ev.has_reply_to_other = True
             if data.get("segments"):
                 ev.segments_summary.append((seg_type, dict(data)))
         elif seg_type == "light_app":
@@ -281,7 +288,7 @@ def _scan_segments(ev: InternalEvent, segments: Any, bot_qq: Optional[int]) -> N
             # 表情 → faces（与 OneBot face 段同形：kind/face_id/result_id/chain_count）
             # 证据：LagrangeV2 Entity/Segment/ISegment.cs L9 "face" + FaceSegment.cs{face_id}；
             #      规范 common.ts L323-326 另有 is_large（since 1.1）——实现比规范窄，逐字段兜底
-            ev.faces.append({"kind": "face", "face_id": str(data.get("face_id") or ""),
+            ev.faces.append({"kind": "face", "face_id": str(data["face_id"]) if data.get("face_id") is not None else "",
                              "result_id": "", "chain_count": None,
                              "is_large": bool(data.get("is_large"))})
             ev.segments_summary.append((seg_type, dict(data)))

@@ -1,0 +1,200 @@
+# Flowerie i18n inbox 命名空间源资源（宿主默认语言 zh-CN）。
+# inbox.* 承接 B3 账号会话页（列表 / 详情 / 文本回复 / 回执三态 / 待核对）界面文案。
+# 用户内容（账号名、外部 ID、上游消息 ID、错误明细）一律以参数传入，不进资源。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 会话页标题；{account} 为账号显示名（用户内容，不进资源）
+msgid "chats.page_title"
+msgstr "{account} · 会话"
+
+#. 会话页区块标题；{account} 为账号显示名
+msgid "chats.legend"
+msgstr "会话 — {account}"
+
+#. 会话页说明
+msgid "chats.hint"
+msgstr "从账号收件流落库的会话（群聊 / 私聊）。点进详情查看消息并回复。"
+
+#. 会话列表空态
+msgid "chats.empty"
+msgstr "本账号还没有会话（收件流接入并收到上游事件后自动出现）。"
+
+#. 待核对入口链接；{count} 为待核对发送条数
+msgid "chats.pending_link"
+msgstr "待核对（{count}）"
+
+#. 会话类型：群聊
+msgid "chats.type_group"
+msgstr "群聊"
+
+#. 会话类型：私聊
+msgid "chats.type_private"
+msgstr "私聊"
+
+#. 会话类型：频道
+msgid "chats.type_channel"
+msgstr "频道"
+
+#. 会话类型：临时会话
+msgid "chats.type_temp"
+msgstr "临时会话"
+
+#. 业务状态：待处理（自动处理中）
+msgid "chats.state_open"
+msgstr "待处理"
+
+#. 业务状态：已认领（人工处理中）
+msgid "chats.state_taken"
+msgstr "人工处理中"
+
+#. 业务状态：已解决
+msgid "chats.state_resolved"
+msgstr "已解决"
+
+#. 业务状态：已关闭
+msgid "chats.state_closed"
+msgstr "已关闭"
+
+#. 会话卡片最近活动时间；{time} 为按语言格式化的时间
+msgid "chats.last_active"
+msgstr "最近活动：{time}"
+
+#. 会话卡片无消息时的预览占位
+msgid "chats.no_preview"
+msgstr "暂无消息"
+
+#. 会话卡片打开按钮
+msgid "chats.open_button"
+msgstr "打开会话"
+
+#. 会话列表下一页链接
+msgid "chats.next_page"
+msgstr "下一页"
+
+#. 会话详情页区块标题
+msgid "chats.detail_legend"
+msgstr "会话详情"
+
+#. 返回会话列表链接
+msgid "chats.back_list"
+msgstr "← 返回会话列表"
+
+#. 会话详情无消息空态
+msgid "chats.no_messages"
+msgstr "该会话还没有消息"
+
+#. 消息方向：收入
+msgid "chats.dir_inbound"
+msgstr "收入"
+
+#. 消息方向：发出
+msgid "chats.dir_outbound"
+msgstr "发出"
+
+#. 消息方向：回声（机器人自身发出的回执痕迹）
+msgid "chats.dir_echo"
+msgstr "回声"
+
+#. 回复表单标题
+msgid "chats.reply_title"
+msgstr "回复"
+
+#. 回复表单对象说明；{target} 为被回复的上游消息 ID（原义不入资源）
+msgid "chats.reply_target"
+msgstr "回复对象（上游消息 ID）：{target}"
+
+#. 回复表单正文占位提示
+msgid "chats.reply_placeholder"
+msgstr "输入回复正文…"
+
+#. 回复表单提交按钮
+msgid "chats.reply_submit"
+msgstr "发送回复"
+
+#. 回复正文为空时的错误提示
+msgid "chats.reply_empty_error"
+msgstr "回复内容不能为空"
+
+#. 账号运行时未装配，无法发送
+msgid "chats.no_runtime"
+msgstr "该账号当前没有装配出站运行时（连接未上线），无法发送；请在连接页检查装配状态。"
+
+#. 业务收件流未注入 WebUI 时的页面空态
+msgid "chats.not_wired"
+msgstr "业务收件流尚未装配（business.db 未注入 WebUI），会话页暂时不可用。"
+
+#. 回执：已发送（accepted）；{upstream} 为上游平台消息 ID
+msgid "chats.receipt_accepted"
+msgstr "已发送：上游已接受（上游消息 ID：{upstream}）"
+
+#. 回执：上游已受理，结果待核对（unknown）
+msgid "chats.receipt_unknown"
+msgstr "上游已受理，结果待核对（未拿到上游消息 ID）。可前往「待核对」凭远端证据补记，不会自动重发。"
+
+#. 回执：明确失败（failed）；{detail} 为上游错误明细（原义不入资源）
+msgid "chats.receipt_failed"
+msgstr "发送失败：{detail}"
+
+#. 回执：重复提交被拦截（sent=False，不是发送失败）
+msgid "chats.receipt_duplicate"
+msgstr "该回复已提交过，未重发（表单幂等键命中，不是发送失败）。"
+
+#. W2 接管/恢复按钮挂载点标注（本轮未实现）
+msgid "chats.w2_placeholder"
+msgstr "[W2 待实现] 接管 / 恢复按钮（人工模式开关）挂载点"
+
+#. 待核对页标题；{account} 为账号显示名
+msgid "chats.pending_page_title"
+msgstr "{account} · 待核对"
+
+#. 待核对页区块标题；{account} 为账号显示名
+msgid "chats.pending_legend"
+msgstr "待核对 — {account}"
+
+#. 待核对页说明
+msgid "chats.pending_hint"
+msgstr "未拿到上游回执的发送（async 受理 / 超时 / 重启中断）在此列出；凭远端证据人工补记，不盲重发。"
+
+#. 待核对列表空态
+msgid "chats.pending_empty"
+msgstr "暂无待核对的发送记录"
+
+#. 补记表单：上游消息 ID 输入框标签
+msgid "chats.confirm_label"
+msgstr "上游消息 ID（证据）"
+
+#. 补记表单：补记为已送达按钮
+msgid "chats.confirm_button"
+msgstr "补记为已送达"
+
+#. 补记表单：补记为失败按钮
+msgid "chats.mark_failed_button"
+msgstr "补记为失败"
+
+#. 补记缺少上游消息 ID 证据时的错误提示
+msgid "chats.confirm_missing"
+msgstr "补记为已送达需要填写上游消息 ID 作为证据"
+
+#. 补记未生效（记录已不在待核对状态）
+msgid "chats.confirm_conflict"
+msgstr "补记未生效：该记录已不在待核对状态（可能已闭环或已被补记）"
+
+#. 补记为已送达成功提示；{upstream} 为上游平台消息 ID
+msgid "chats.confirm_done"
+msgstr "已凭远端证据补记为已送达（上游消息 ID：{upstream}）"
+
+#. 补记为失败成功提示
+msgid "chats.mark_failed_done"
+msgstr "已补记为失败"
+
+#. 会话键非法（URL 路径段不是合法会话键）
+msgid "chats.invalid_session_key"
+msgstr "会话键非法"
+
+#. 会话不存在或不属于当前账号（§二.1 账号归属）
+msgid "chats.session_not_found"
+msgstr "会话不存在或属于其他账号"

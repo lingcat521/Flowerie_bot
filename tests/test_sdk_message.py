@@ -109,3 +109,13 @@ def test_to_bot_message_payload_multimedia():
     file_seg = segs[4]
     assert file_seg["data"]["file"] == "http://a/f.pdf"
     assert file_seg["data"]["name"] == "报告.pdf"
+
+
+def test_core_merge_preserves_reply_and_file_name():
+    fragment = BotMessage().reply(12).file("doc", name="报告")
+    message = BotMessage("标题").merge(fragment)
+    assert to_bot_message_payload(message) == [
+        {"type": "reply", "data": {"id": 12}}, {"type": "text", "data": {"text": "标题"}},
+        {"type": "file", "data": {"file": "doc", "name": "报告"}},
+    ]
+    assert BotMessage().reply(7).merge(fragment).reply_id == 7

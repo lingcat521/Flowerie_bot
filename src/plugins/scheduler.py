@@ -35,16 +35,17 @@ class PluginScheduler:
     # ---------------------------------------------------------------- 对外 API
     async def register(self, plugin_id: str, name: str, kind: str, when: Any) -> dict:
         """注册（同插件同名 → 覆盖，幂等）。返回与拆分前 action 分支逐字一致的 dict。"""
-        if kind == "interval":
-            seconds = float(when or 60)
-            if not (1 <= seconds <= 86400):
+        if kind in ("interval", "delay"):
+            try:
+                seconds = float(when or (60 if kind == "interval" else 0))
+            except (TypeError, ValueError, OverflowError):
+                return {"ok": False, "error": "调度时间必须是秒数"}
+            if kind == "interval" and not 1 <= seconds <= 86400:
                 return {"ok": False, "error": "interval 必须 1~86400 秒"}
-        elif kind == "delay":
-            seconds = float(when or 0)
-            if not (0 < seconds <= 86400 * 7):
+            if kind == "delay" and not 0 < seconds <= 86400 * 7:
                 return {"ok": False, "error": "delay 必须 0~604800 秒"}
         elif kind == "daily":
-            if not re.match(r"^\d{2}:\d{2}$", str(when or "")):
+            if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", str(when or "")):
                 return {"ok": False, "error": "daily 需要 HH:MM（如 09:30）"}
         else:
             return {"ok": False, "error": "未知 schedule kind: %s" % kind}
@@ -80,41 +81,49 @@ class PluginScheduler:
         self._schedules.clear()
 
     def default_name(self, prefix: str = "task") -> str:
-        """未显式命名时的默认名（与拆分前 f"task{len(self._schedules) + 1}" 等价）。"""
-        return "%s%d" % (prefix, len(self._schedules) + 1)
+        """为未命名任务选取尚未使用的名称。"""
+        names = {schedule["name"] for schedule in self._schedules.values()}
+        number = len(self._schedules) + 1
+        while f"{prefix}{number}" in names:
+            number += 1
+        return f"{prefix}{number}"
 
     # ---------------------------------------------------------------- 内部
     async def _loop(self, sid: str, kind: str, when: Any) -> None:
         """interval/delay/daily 三条循环（与拆分前逐字一致）。"""
+        owner = asyncio.current_task()
         try:
             if kind == "delay":
                 await asyncio.sleep(float(when or 0))
                 await self._dispatch_one(sid)
                 # delay 一次性任务：触发即清理（interval/daily 保留）
-                self._tasks.pop(sid, None)
-                self._schedules.pop(sid, None)
             elif kind == "interval":
                 seconds = float(when or 60)
-                while sid in self._tasks:
+                while self._tasks.get(sid) is owner:
                     await asyncio.sleep(seconds)
-                    if sid not in self._tasks:
+                    if self._tasks.get(sid) is not owner:
                         break
                     await self._dispatch_one(sid)
             elif kind == "daily":
                 hh, mm = str(when or "00:00").split(":")
-                while sid in self._tasks:
+                while self._tasks.get(sid) is owner:
                     now = datetime.now()
                     nxt = now.replace(hour=int(hh), minute=int(mm), second=0, microsecond=0)
                     if nxt <= now:
                         nxt = nxt + timedelta(days=1)
                     await asyncio.sleep(max(1.0, (nxt - now).total_seconds()))
-                    if sid not in self._tasks:
+                    if self._tasks.get(sid) is not owner:
                         break
                     await self._dispatch_one(sid)
         except asyncio.CancelledError:
             return
         except Exception:  # noqa: BLE001 - 调度器异常不拖垮管理器
             return
+
+        finally:
+            if self._tasks.get(sid) is owner:
+                self._tasks.pop(sid, None)
+                self._schedules.pop(sid, None)
 
     async def _dispatch_one(self, sid: str) -> None:
         sched = self._schedules.get(sid)
@@ -131,7 +140,7 @@ class PluginScheduler:
     async def _cancel_one(self, sid: str) -> None:
         task = self._tasks.pop(sid, None)
         self._schedules.pop(sid, None)
-        if task is not None:
+        if task is not None and task is not asyncio.current_task():
             try:
                 task.cancel()
             except Exception:  # noqa: BLE001

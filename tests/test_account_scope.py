@@ -660,3 +660,28 @@ class TestLegacyCompat(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_group_rejection_preserves_other_session_budget():
+    scope = make_scope("acc_a", config=make_config(DAILY_AI_CALL_BUDGET=2, GROUP_DAILY_AI_CALL_BUDGET=1))
+    first, second = group_key("acc_a", "1"), group_key("acc_a", "2")
+    budget = scope.policy.budget
+    assert budget.check(first, 100) == (True, "")
+    assert budget.check(first, 100) == (False, "group")
+    assert budget.check(second, 100) == (True, "")
+    assert budget.ai_budget_count == 2
+
+
+def test_active_session_survives_idle_pruning():
+    policy = make_scope("acc_a").policy
+    key = group_key("acc_a")
+    policy.get_session_state(key).last_activity = 0
+    policy.add_context(key, 100, "active")
+    assert policy.prune_stale_sessions() == 0
+
+
+def test_zero_scoped_context_limit_omits_chat_history():
+    policy = make_scope("acc_a").policy
+    key = group_key("acc_a")
+    policy.add_context(key, 100, "history")
+    assert policy.get_context_text(key, max_messages=0) == ""

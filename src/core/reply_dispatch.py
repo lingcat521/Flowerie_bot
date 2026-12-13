@@ -9,6 +9,7 @@ Anti-flood: at most SPLIT_REPLY_MAX_MESSAGES (3) fragments per burst.
 Overflow fragments are buffered and sent after a 4-6s delay each.
 """
 import asyncio
+import inspect
 import random
 from typing import Optional
 
@@ -26,12 +27,23 @@ _OVERFLOW_MAX_DELAY = 6.0
 class ReplyDispatchMixin:
     """Hosts must provide sender / config / policy_engine."""
 
-    async def _dispatch_group_reply(self, reply, group_id: int, *, summoned: bool) -> None:
+    async def _deliver_image(self, group_id, text, path):
+        sm = self.sticker_manager
+        deliver = getattr(sm, "deliver", None)
+        if inspect.iscoroutinefunction(deliver):
+            return await deliver(self.sender, group_id, text, path)
+        # 旧版表情包管理器自行处理冷却。
+        sm.mark_sent(group_id)
+        return await self.sender.send_group_message_with_image(group_id, text, path)
+
+    async def _dispatch_group_reply(self, reply, group_id: int, *, summoned: bool,
+                                    request_text: str = "") -> bool:
         """Dispatch an accepted group reply, including duplicate and sticker handling."""
-        # 查重/表情包/日志一律看首条
-        if self.policy_engine.is_duplicate_reply(group_id, first_text(reply)):
+        # 多段回答常有相同的开头，按整轮判重，避免吞掉后续更正。
+        content = "\n".join(str(part) for part in reply) if isinstance(reply, (list, tuple)) else first_text(reply)
+        if self.policy_engine.is_duplicate_reply(group_id, content):
             logger.debug("Duplicate reply, skip")
-            return
+            return False
 
         # 表情包：解析模型回复中的 [STICKER:filename] 标记并发送（多条时标记随首条）
         sticker_path = None
@@ -47,25 +59,26 @@ class ReplyDispatchMixin:
                 logger.debug("Sticker cooldown, skip image (text only)")
                 sticker_path = None
             else:
-                self.sticker_manager.mark_sent(group_id)
                 # 多条回复与表情包同时命中：表情包配第一条，避免把 list 当消息发
                 reply_text = first_text(reply)
-                success = await self.sender.send_group_message_with_image(
-                    group_id, reply_text or None, sticker_path)
+                success = await self._deliver_image(group_id, reply_text or None, sticker_path)
                 if success:
                     self.policy_engine.record_bot_reply(group_id)
                     self.policy_engine.add_context(group_id, 0, reply_text or "[表情包]", is_bot=True)
                     self.policy_engine.add_recent_reply(group_id, reply_text or "[表情包]")
                     logger.info("Sticker sent: %s", sticker_path, extra={"event": "sticker_selected"})
-                return
+                return bool(success)
 
         success = await self._send_reply(reply, group_id=group_id)
         if success:
             logger.info("reply_sent g=%s len=%d", group_id, len(first_text(reply)),
                         extra={"event": "reply_sent"})
-            await self._maybe_attach_random_sticker(group_id, summoned=summoned)
+            if not getattr(reply, "stickers", None):
+                options = {"request_text": request_text} if request_text else {}
+                await self._maybe_attach_random_sticker(group_id, summoned=summoned, **options)
         else:
             logger.error("Reply send failed")
+        return success
 
     async def _send_reply(self, reply, *, group_id: Optional[int] = None,
                          user_id: Optional[int] = None,
@@ -91,25 +104,35 @@ class ReplyDispatchMixin:
                 return await self.sender.send_group_message(group_id, msg)
             return await self.sender.send_private_message(user_id, msg)
 
-        def after_sent(_idx, _res):
-            if plan.count_as_one:
-                if _idx != 0:
-                    return
-                text = chr(10).join(m for m in plan.messages if m)[:200]
-            else:
-                text = plan.messages[_idx] if _idx < len(plan.messages) else ""
+        delivered = []
+
+        def record_history(text):
             try:
-                self.policy_engine.record_bot_reply(target)
                 self.policy_engine.add_context(target, 0, text, is_bot=True)
                 self.policy_engine.add_recent_reply(target, text)
             except Exception:
                 logger.debug("record reply failed for %s", target)
+
+        def after_sent(idx, _res):
+            text = plan.messages[idx]
+            if idx == 0 or not plan.count_as_one:
+                try:
+                    self.policy_engine.record_bot_reply(target)
+                except Exception:
+                    logger.debug("record reply count failed for %s", target)
+            if plan.count_as_one:
+                delivered.append(text)
+            else:
+                record_history(text)
 
         try:
             results = await send_plan(plan, send_one, on_sent=after_sent)
         except MultiReplyError as exc:
             logger.warning("multi_reply_partial sent=%d failed_at=%d", len(exc.sent), exc.failed_index)
             return False
+        finally:
+            if delivered:
+                record_history("\n".join(delivered)[:200])
         ok = all(bool(r) for r in results) if results else False
         if overflow and ok:
             kwargs = {"group_id": group_id} if group_id else {"user_id": user_id}
@@ -122,7 +145,7 @@ class ReplyDispatchMixin:
             await self._send_sticker_files(group_id, sticker_names)
         return ok
 
-    async def _maybe_attach_random_sticker(self, group_id: int, *, summoned: bool) -> None:
+    async def _maybe_attach_random_sticker(self, group_id: int, *, summoned: bool, request_text: str = "") -> None:
         """被召唤回复后按概率附一张随机表情包（受群级冷却约束）。"""
         if not summoned:
             return
@@ -132,15 +155,21 @@ class ReplyDispatchMixin:
         prob = float(getattr(self.config, "STICKER_REPLY_PROBABILITY", 0.0) or 0.0)
         if prob <= 0 or random.random() >= prob or not sm.can_send(group_id):
             return
-        stickers = sm.repository.list_ok(limit=200)
-        if not stickers:
-            return
-        pick = random.choice(stickers)
+        recommend = getattr(sm, "recommend", None)
+        if callable(recommend) and request_text:
+            stickers = recommend(group_id, request_text, limit=1, automatic=True)
+            if not stickers:
+                return
+            pick = stickers[0]
+        else:
+            stickers = sm.repository.list_ok(limit=200)
+            if not stickers:
+                return
+            pick = random.choice(stickers)
         path = sm.extract_sticker("[STICKER:%s]" % pick["filename"])
         if not path:
             return
-        sm.mark_sent(group_id)
-        if await self.sender.send_group_message_with_image(group_id, None, path):
+        if await self._deliver_image(group_id, None, path):
             logger.info("sticker_attached group=%s file=%s", group_id, pick["filename"],
                         extra={"event": "sticker_attached"})
 
@@ -158,8 +187,7 @@ class ReplyDispatchMixin:
             if not path:
                 logger.warning("sticker not found: %s", name)
                 continue
-            _sm.mark_sent(group_id)
-            if await self.sender.send_group_message_with_image(group_id, None, path):
+            if await self._deliver_image(group_id, None, path):
                 ok_any = True
                 try:
                     self.policy_engine.record_bot_reply(group_id)
@@ -183,11 +211,10 @@ class ReplyDispatchMixin:
                     _path = _sm.extract_sticker(str(msg))
                     if _path and _sm.can_send(group_id or 0):
                         _txt = _sm.strip_sticker_marker(str(msg))
-                        _sm.mark_sent(group_id or 0)
                         msg = (_txt or None, _path)  # 图片发送元组
                 if isinstance(msg, tuple):
-                    ok = await self.sender.send_group_message_with_image(
-                        group_id, msg[0], msg[1]) if group_id else False
+                    ok = await self._deliver_image(group_id, msg[0], msg[1]) if group_id else False
+                    msg = msg[0] or "[表情包]"
                 elif group_id:
                     ok = await self.sender.send_group_message(group_id, msg)
                 else:

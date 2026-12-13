@@ -1,0 +1,201 @@
+# Flowerie i18n inbox namespace — en-US（P0）
+# 承接 B3 会话页界面文案；本文件为**机器草译待校**（未由母语者校对，L5 校对交付）。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+# Chats workspace (list / detail / text reply / three-state receipt / pending review).（机器草译待校）
+#. chats.page_title（机器草译待校）
+msgid "chats.page_title"
+msgstr "{account} · Chats"
+
+#. chats.legend（机器草译待校）
+msgid "chats.legend"
+msgstr "Chats — {account}"
+
+#. chats.hint（机器草译待校）
+msgid "chats.hint"
+msgstr "Sessions recorded by this account's inbox stream (groups / private chats). Open a session to read messages and reply."
+
+#. chats.empty（机器草译待校）
+msgid "chats.empty"
+msgstr "No sessions yet for this account (they appear once the inbox stream receives upstream events)."
+
+#. chats.pending_link（机器草译待校）
+msgid "chats.pending_link"
+msgstr "Pending review ({count})"
+
+#. chats.type_group（机器草译待校）
+msgid "chats.type_group"
+msgstr "Group chat"
+
+#. chats.type_private（机器草译待校）
+msgid "chats.type_private"
+msgstr "Private chat"
+
+#. chats.type_channel（机器草译待校）
+msgid "chats.type_channel"
+msgstr "Channel"
+
+#. chats.type_temp（机器草译待校）
+msgid "chats.type_temp"
+msgstr "Temporary session"
+
+#. chats.state_open（机器草译待校）
+msgid "chats.state_open"
+msgstr "Open"
+
+#. chats.state_taken（机器草译待校）
+msgid "chats.state_taken"
+msgstr "Taken over (manual)"
+
+#. chats.state_resolved（机器草译待校）
+msgid "chats.state_resolved"
+msgstr "Resolved"
+
+#. chats.state_closed（机器草译待校）
+msgid "chats.state_closed"
+msgstr "Closed"
+
+#. chats.last_active（机器草译待校）
+msgid "chats.last_active"
+msgstr "Last activity: {time}"
+
+#. chats.no_preview（机器草译待校）
+msgid "chats.no_preview"
+msgstr "No messages"
+
+#. chats.open_button（机器草译待校）
+msgid "chats.open_button"
+msgstr "Open session"
+
+#. chats.next_page（机器草译待校）
+msgid "chats.next_page"
+msgstr "Next page"
+
+#. chats.detail_legend（机器草译待校）
+msgid "chats.detail_legend"
+msgstr "Session detail"
+
+#. chats.back_list（机器草译待校）
+msgid "chats.back_list"
+msgstr "← Back to sessions"
+
+#. chats.no_messages（机器草译待校）
+msgid "chats.no_messages"
+msgstr "This session has no messages yet"
+
+#. chats.dir_inbound（机器草译待校）
+msgid "chats.dir_inbound"
+msgstr "Received"
+
+#. chats.dir_outbound（机器草译待校）
+msgid "chats.dir_outbound"
+msgstr "Sent"
+
+#. chats.dir_echo（机器草译待校）
+msgid "chats.dir_echo"
+msgstr "Echo"
+
+#. chats.reply_title（机器草译待校）
+msgid "chats.reply_title"
+msgstr "Reply"
+
+#. chats.reply_target（机器草译待校）
+msgid "chats.reply_target"
+msgstr "Replying to (upstream message ID): {target}"
+
+#. chats.reply_placeholder（机器草译待校）
+msgid "chats.reply_placeholder"
+msgstr "Type your reply…"
+
+#. chats.reply_submit（机器草译待校）
+msgid "chats.reply_submit"
+msgstr "Send reply"
+
+#. chats.reply_empty_error（机器草译待校）
+msgid "chats.reply_empty_error"
+msgstr "Reply text must not be empty"
+
+#. chats.no_runtime（机器草译待校）
+msgid "chats.no_runtime"
+msgstr "This account has no assembled outbound runtime (connection not online); sending is unavailable. Check the connections page."
+
+#. chats.not_wired（机器草译待校）
+msgid "chats.not_wired"
+msgstr "The business inbox stream is not wired into the Web UI (business.db not injected); the chats page is unavailable."
+
+#. chats.receipt_accepted（机器草译待校）
+msgid "chats.receipt_accepted"
+msgstr "Sent: accepted upstream (upstream message ID: {upstream})"
+
+#. chats.receipt_unknown（机器草译待校）
+msgid "chats.receipt_unknown"
+msgstr "Accepted upstream, result pending review (no upstream message ID yet). Record the outcome from the pending-review page with remote evidence; it is never auto-resent."
+
+#. chats.receipt_failed（机器草译待校）
+msgid "chats.receipt_failed"
+msgstr "Send failed: {detail}"
+
+#. chats.receipt_duplicate（机器草译待校）
+msgid "chats.receipt_duplicate"
+msgstr "This reply was already submitted and was not resent (form idempotency key matched — not a send failure)."
+
+#. chats.w2_placeholder（机器草译待校）
+msgid "chats.w2_placeholder"
+msgstr "[W2 TODO] take-over / resume buttons (manual mode switch) mount point"
+
+#. chats.pending_page_title（机器草译待校）
+msgid "chats.pending_page_title"
+msgstr "{account} · Pending review"
+
+#. chats.pending_legend（机器草译待校）
+msgid "chats.pending_legend"
+msgstr "Pending review — {account}"
+
+#. chats.pending_hint（机器草译待校）
+msgid "chats.pending_hint"
+msgstr "Sends without an upstream receipt (async accepted / timed out / interrupted by restart) are listed here; confirm with remote evidence, never blindly resend."
+
+#. chats.pending_empty（机器草译待校）
+msgid "chats.pending_empty"
+msgstr "No sends pending review"
+
+#. chats.confirm_label（机器草译待校）
+msgid "chats.confirm_label"
+msgstr "Upstream message ID (evidence)"
+
+#. chats.confirm_button（机器草译待校）
+msgid "chats.confirm_button"
+msgstr "Mark delivered"
+
+#. chats.mark_failed_button（机器草译待校）
+msgid "chats.mark_failed_button"
+msgstr "Mark failed"
+
+#. chats.confirm_missing（机器草译待校）
+msgid "chats.confirm_missing"
+msgstr "Marking delivered requires the upstream message ID as evidence"
+
+#. chats.confirm_conflict（机器草译待校）
+msgid "chats.confirm_conflict"
+msgstr "Not updated: this record is no longer pending review (already closed or already confirmed)"
+
+#. chats.confirm_done（机器草译待校）
+msgid "chats.confirm_done"
+msgstr "Marked delivered with remote evidence (upstream message ID: {upstream})"
+
+#. chats.mark_failed_done（机器草译待校）
+msgid "chats.mark_failed_done"
+msgstr "Marked failed"
+
+#. chats.invalid_session_key（机器草译待校）
+msgid "chats.invalid_session_key"
+msgstr "Invalid session key"
+
+#. chats.session_not_found（机器草译待校）
+msgid "chats.session_not_found"
+msgstr "Session does not exist or belongs to another account"
+

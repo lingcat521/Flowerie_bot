@@ -1,0 +1,466 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "qq"
+msgstr "QQ グループの質問"
+
+msgid "wechat"
+msgstr "WeChat 対応窓口"
+
+msgid "instagram"
+msgstr "Instagram DM 対応"
+
+msgid "feishu"
+msgstr "Feishu 議事録"
+
+msgid "qqHint"
+msgstr "直近80件の受信から同じ質問を集約。回答案はグループごとに1件です。"
+
+msgid "wechatHint"
+msgstr "引き継ぐと自動返信を停止します。送信済みは撤回できません。期限はこの画面で確認できます。"
+
+msgid "instagramHint"
+msgstr "個別DM専用。担当を取得して下書きと送信を行います。返信期限は不明です。送信結果を確認してください。"
+
+msgid "feishuHint"
+msgstr "同じグループとトピックの直近80件から1～12件を選択。再選択で下書きを置き換えます。"
+
+msgid "all"
+msgstr "すべて"
+
+msgid "qqTitle"
+msgstr "グループの質問"
+
+msgid "wechatTitle"
+msgstr "WeChat 窓口"
+
+msgid "instagramTitle"
+msgstr "ダイレクトメッセージ"
+
+msgid "feishuTitle"
+msgstr "会議ノート"
+
+msgid "qqOpen"
+msgstr "未整理"
+
+msgid "wechatOpen"
+msgstr "アカウント設定"
+
+msgid "instagramOpen"
+msgstr "未担当"
+
+msgid "feishuOpen"
+msgstr "未選択"
+
+msgid "content"
+msgstr "本文と出典"
+
+msgid "manual"
+msgstr "手動対応"
+
+msgid "taken"
+msgstr "対応中"
+
+msgid "resolved"
+msgstr "完了"
+
+msgid "selected"
+msgstr "選択済み"
+
+msgid "review"
+msgstr "確認待ち"
+
+msgid "service"
+msgstr "引き継ぎとフォロー"
+
+msgid "empty"
+msgstr "該当なし"
+
+msgid "gateway"
+msgstr "対応ゲートウェイを接続し、対象のメッセージを受信してください。"
+
+msgid "inbox"
+msgstr "受信箱"
+
+msgid "process"
+msgstr "開く"
+
+msgid "questions"
+msgstr "グループ内の質問"
+
+msgid "operator"
+msgstr "担当セッション"
+
+msgid "private"
+msgstr "個別"
+
+msgid "group"
+msgstr "グループ"
+
+msgid "overdue"
+msgstr "期限切れ"
+
+msgid "due"
+msgstr "次回の対応"
+
+msgid "back"
+msgstr "一覧へ"
+
+msgid "context"
+msgstr "会話を見る"
+
+msgid "accepted"
+msgstr "受理済み"
+
+msgid "unknown"
+msgstr "結果不明。送信状況を確認してください。"
+
+msgid "failed"
+msgstr "送信失敗。編集後に再確認してください。"
+
+msgid "pending"
+msgstr "送信状況"
+
+msgid "offline"
+msgstr "アカウントまたは送信経路が利用できません"
+
+msgid "history"
+msgstr "操作履歴"
+
+msgid "stale"
+msgstr "会話または出典が変更されました。再読み込みして確認してください。"
+
+msgid "scope"
+msgstr "送信先のトピックを確認できないため送信不可"
+
+msgid "send"
+msgstr "確認して送信"
+
+msgid "consent"
+msgstr "アカウント、宛先、全文を確認しました"
+
+msgid "take"
+msgstr "担当する"
+
+msgid "follow"
+msgstr "フォローを保存"
+
+msgid "note"
+msgstr "内部メモ"
+
+msgid "hours"
+msgstr "次回までの時間"
+
+msgid "save"
+msgstr "保存して確認"
+
+msgid "draft"
+msgstr "下書き"
+
+msgid "resume"
+msgstr "引き継ぎ終了"
+
+msgid "resumeHint"
+msgstr "メモと下書きを消去し元の設定に戻す"
+
+msgid "resolvedHint"
+msgstr "新しいDMで再開します。"
+
+msgid "claim"
+msgstr "担当を取得"
+
+msgid "release"
+msgstr "担当解除"
+
+msgid "override"
+msgstr "他のセッションの担当を解除"
+
+msgid "resolve"
+msgstr "完了にする"
+
+msgid "resolveHint"
+msgstr "返信不要。下書きを消去する"
+
+msgid "sources"
+msgstr "議事録の出典"
+
+msgid "collect"
+msgstr "選択内容を整理"
+
+msgid "minutes"
+msgstr "議事録の下書き"
+
+msgid "clear"
+msgstr "出典と下書きを消去"
+
+msgid "answer"
+msgstr "グループ回答を保存"
+
+msgid "decision"
+msgstr "決定"
+
+msgid "todo"
+msgstr "タスク"
+
+msgid "owner"
+msgstr "先に担当を取得してください"
+
+msgid "expired"
+msgstr "フォームの期限切れです。更新してください。"
+
+msgid "invalid"
+msgstr "入力、選択数、送信先を確認してください"
+
+msgid "memo"
+msgstr "記録"
+
+msgid "wechatBoard"
+msgstr "連絡と約束"
+
+msgid "instagramBoard"
+msgstr "投稿カレンダー"
+
+msgid "feishuBoard"
+msgstr "プロジェクト管理"
+
+msgid "promise"
+msgstr "約束"
+
+msgid "birthday"
+msgstr "誕生日"
+
+msgid "preference"
+msgstr "連絡設定"
+
+msgid "reconnect"
+msgstr "再連絡"
+
+msgid "post"
+msgstr "投稿"
+
+msgid "story"
+msgstr "ストーリー"
+
+msgid "reel"
+msgstr "リール台本"
+
+msgid "collab"
+msgstr "コラボ提案"
+
+msgid "task"
+msgstr "タスク"
+
+msgid "decisionLog"
+msgstr "決定事項"
+
+msgid "meeting"
+msgstr "会議予定"
+
+msgid "risk"
+msgstr "リスク"
+
+msgid "planned"
+msgstr "予定"
+
+msgid "contacting"
+msgstr "対応中"
+
+msgid "working"
+msgstr "進行中"
+
+msgid "finished"
+msgstr "完了"
+
+msgid "idea"
+msgstr "下書き"
+
+msgid "checking"
+msgstr "確認中"
+
+msgid "ready"
+msgstr "承認済み"
+
+msgid "work_add"
+msgstr "項目追加"
+
+msgid "work_edit"
+msgstr "変更を保存"
+
+msgid "work_import"
+msgstr "タスクと決定を抽出"
+
+msgid "work_next"
+msgstr "次へ"
+
+msgid "work_remove"
+msgstr "項目削除"
+
+msgid "work_reset"
+msgstr "やり直す"
+
+msgid "removeHint"
+msgstr "削除を確認"
+
+msgid "workEmpty"
+msgstr "未処理項目なし"
+
+msgid "workTime"
+msgstr "予定日時（UTC+8）"
+
+msgid "workKind"
+msgstr "種類"
+
+msgid "workTitle"
+msgstr "タイトル"
+
+msgid "wechatDetail"
+msgstr "連絡メモ"
+
+msgid "instagramDetail"
+msgstr "本文・台本・タグ"
+
+msgid "feishuDetail"
+msgstr "担当者と手順"
+
+msgid "localOnly"
+msgstr "通常は画面表示のみ。通知を有効にするとこの会話に件名が届きます。件名に個人情報を入れないでください。"
+
+msgid "wechatExtra"
+msgstr "呼び名"
+
+msgid "feishuExtra"
+msgstr "担当者"
+
+msgid "instagramExtra"
+msgstr "ハッシュタグ"
+
+msgid "lastContact"
+msgstr "最新の受信"
+
+msgid "noOwner"
+msgstr "未割当"
+
+msgid "slotConflict"
+msgstr "この会話の予定重複"
+
+msgid "work_arm"
+msgstr "通知を有効化"
+
+msgid "work_disarm"
+msgstr "通知を取り消す"
+
+msgid "armHint"
+msgstr "期限時に件名をこの会話の全員に送信"
+
+msgid "notice_armed"
+msgstr "予約済み"
+
+msgid "notice_sending"
+msgstr "送信中・要確認"
+
+msgid "notice_failed"
+msgstr "失敗"
+
+msgid "notice_unknown"
+msgstr "要確認"
+
+msgid "notice_accepted"
+msgstr "受付済み"
+
+msgid "notice_missed"
+msgstr "期限切れ"
+
+msgid "native_archive"
+msgstr "保留記録を保存"
+
+msgid "archiveHint"
+msgstr "確認済み・再送しない"
+
+msgid "job_archived"
+msgstr "未確認で保存"
+
+msgid "media_photo"
+msgstr "写真"
+
+msgid "media_reels"
+msgstr "リール"
+
+msgid "media_stories"
+msgstr "写真ストーリー（本文はローカルのみ）"
+
+msgid "mediaUrl"
+msgstr "公開画像・動画URL"
+
+msgid "native_minutes"
+msgstr "議事録を文書の下書きにコピー"
+
+msgid "wechatcalendar"
+msgstr "連絡予定を書き出す"
+
+msgid "feishucalendar"
+msgstr "タスク予定を書き出す"
+
+msgid "instagramstudio"
+msgstr "写真投稿"
+
+msgid "feishustudio"
+msgstr "クラウド文書"
+
+msgid "native_add"
+msgstr "下書きを保存"
+
+msgid "native_delete"
+msgstr "ローカル記録を削除"
+
+msgid "instagramnative_prepare"
+msgstr "メディアを準備"
+
+msgid "instagramnative_commit"
+msgstr "公開投稿"
+
+msgid "feishunative_prepare"
+msgstr "文書を作成"
+
+msgid "feishunative_commit"
+msgstr "本文を追加"
+
+msgid "cloudConfirm"
+msgstr "外部操作の対象と内容を確認しました"
+
+msgid "localDelete"
+msgstr "ローカル記録のみ削除"
+
+msgid "configured"
+msgstr "認証情報設定済み・権限未確認"
+
+msgid "needConfig"
+msgstr "未設定・下書きのみ"
+
+msgid "jpeg"
+msgstr "公開JPEGのURL"
+
+msgid "job_draft"
+msgstr "下書き"
+
+msgid "job_prepared"
+msgstr "作成済み・確認待ち"
+
+msgid "job_sent"
+msgstr "完了"
+
+msgid "job_uncertain"
+msgstr "処理中または不明・再送せず確認"
+
+msgid "docLink"
+msgstr "文書を開く"
+
+msgid "checkStatus"
+msgstr "準備中"
+
+msgid "expiredMedia"
+msgstr "メディアを再作成"
+
+msgid "rejected"
+msgstr "拒否・認証と内容を確認"

@@ -120,6 +120,8 @@ def unused_imports(path: str, tree, text: str):
             continue
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue
         for local in local_names(node):
             if len(re.findall(r"\b" + re.escape(local) + r"\b", text)) <= 1:
                 problems.append("L%d: %s 可能未使用（F401）" % (node.lineno, local))

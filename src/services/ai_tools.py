@@ -15,12 +15,14 @@
 - AI_MEMORY_ENABLED: memory_recall
   （读当前用户在本群的记忆，供模型主动回忆）
 """
+import inspect
 import json
 import os
 import time
 from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
 
+from src.core.conversation import allow_memory
 from src.utils.file_source import to_uri_source
 from src.utils.logging_setup import get_logger
 
@@ -68,8 +70,6 @@ class AiToolRegistry:
         self.poke = poke_adapter
         self.stickers = sticker_manager
         self.sender = sender
-        self.stickers = sticker_manager
-        self.sender = sender
         self._dir = str(image_dir or getattr(config, "QZONE_IMAGE_DIR", "./data/qzone_images"))
         self._index_path = str(index_path or getattr(
             config, "QZONE_IMAGE_INDEX_PATH", "./data/qzone_image_index.json"))
@@ -93,7 +93,8 @@ class AiToolRegistry:
         return bool(getattr(self.config, "AI_ADMIN_ENABLED", False)) and self.admin is not None
 
     def memory_enabled(self) -> bool:
-        return bool(getattr(self.config, "AI_MEMORY_ENABLED", False)) and self.memory is not None
+        return bool(allow_memory(self.config, self._ctx.get("group_id")) and
+                    getattr(self.config, "AI_MEMORY_ENABLED", False)) and self.memory is not None
 
     def search_enabled(self) -> bool:
         # 双闸：AI_SEARCH_ENABLED 配置开关 + WebSearchService 注入（缺一不可，默认关）
@@ -109,7 +110,7 @@ class AiToolRegistry:
 
     def profiles_enabled(self) -> bool:
         # 群友画像读取：读 profile_repository（只读）
-        return self._soc("AI_PROFILES_ENABLED", self.profiles)
+        return allow_memory(self.config, self._ctx.get("group_id")) and self._soc("AI_PROFILES_ENABLED", self.profiles)
 
     def knowledge_enabled(self) -> bool:
         # 群聊知识/梗检索：读 meme_manager.retrieve_matches（只读）
@@ -262,11 +263,11 @@ class AiToolRegistry:
         return out
 
     # ---------- 表情包工具 ----------
-    async def _sticker_search(self, payload: dict) -> str:
+    async def _sticker_search(self, payload: dict) -> dict:
         kw = str((payload or {}).get("keyword") or "").strip()
         stickers = self.stickers.repository.list_ok(limit=500) if self.stickers else []
         if not stickers:
-            return json.dumps({"ok": False, "error": "no stickers"}, ensure_ascii=False)
+            return {"ok": False, "error": "no stickers"}
         if kw:
             kw_l = kw.lower()
             scored = []
@@ -279,31 +280,36 @@ class AiToolRegistry:
             stickers = [s for _, s in scored[:8]]
         else:
             stickers = stickers[:8]
-        return json.dumps({"ok": True, "stickers": [
+        return {"ok": True, "stickers": [
             {"filename": s["filename"], "description": str(s.get("description") or "")[:120]}
-            for s in stickers]}, ensure_ascii=False)
+            for s in stickers]}
 
-    async def _sticker_send(self, payload: dict) -> str:
+    async def _sticker_send(self, payload: dict) -> dict:
         filename = str((payload or {}).get("filename") or "").strip()
         gid = self._ctx.get("group_id", 0)
         if not gid:
-            return json.dumps({"ok": False, "error": "no group context"}, ensure_ascii=False)
+            return {"ok": False, "error": "no group context"}
         if not self.stickers.can_send(gid):
-            return json.dumps({"ok": False, "error": "cooldown"}, ensure_ascii=False)
+            return {"ok": False, "error": "cooldown"}
         path = self.stickers.extract_sticker(f"[STICKER:{filename}]")
         if not path:
-            return json.dumps({"ok": False, "error": "not found"}, ensure_ascii=False)
+            return {"ok": False, "error": "not found"}
         text = (payload or {}).get("text") or None
-        sent = await self.sender.send_group_message_with_image(gid, text, path)
+        deliver = getattr(self.stickers, "deliver", None)
+        if inspect.iscoroutinefunction(deliver):
+            sent = await deliver(self.sender, gid, text, path)
+        else:
+            sent = await self.sender.send_group_message_with_image(gid, text, path)
+            if sent:
+                self.stickers.mark_sent(gid)
         if not sent:
-            return json.dumps({"ok": False, "error": "send failed"}, ensure_ascii=False)
-        self.stickers.mark_sent(gid)
+            return {"ok": False, "error": "send failed"}
         _touch = getattr(self.stickers.repository, "touch_sent", None)
         if callable(_touch):
             _touch(filename)
         logger.info("sticker_tool_sent group=%s file=%s", gid, filename,
                     extra={"event": "sticker_tool_sent"})
-        return json.dumps({"ok": True, "filename": filename}, ensure_ascii=False)
+        return {"ok": True, "filename": filename}
 
     # ---------- 统一调用 ----------
     async def call_tool(self, name: str, args: Any) -> Optional[str]:
@@ -334,7 +340,10 @@ class AiToolRegistry:
                     extra={"event": "ai_tool_call", "tool": name,
                            "group_id": gid, "user_id": uid})
         try:
-            result = await handler(payload)
+            if name in self.tool_names():
+                result = await handler(payload)
+            else:
+                result = {"ok": False, "error": "工具未启用"}
         except Exception as e:  # noqa: BLE001 —— 工具失败不能打崩对话
             logger.warning("ai_tool_failed name=%s group=%s user=%s err=%s: %s",
                            name, gid, uid, type(e).__name__, e,
@@ -517,7 +526,9 @@ class AiToolRegistry:
         gid, uid = self._ctx.get("group_id", 0), self._ctx.get("user_id", 0)
         if gid <= 0 or uid <= 0:
             return {"ok": False, "error": "不在群聊上下文里"}
-        notes = self.memory.get_user_notes(uid, gid) or []
+        # Older injected stores predate versioning and expose only get_user_notes.
+        read = getattr(self.memory, "get_current_notes", None) or self.memory.get_user_notes
+        notes = read(uid, gid) or []
         return {"ok": True, "notes": [str(n)[:120] for n in notes[-10:]]}
 
 

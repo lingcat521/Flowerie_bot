@@ -47,16 +47,16 @@ class BudgetManager:
                 return False, "user"
 
         # 全局预算
-        self.global_state.ai_budget_count += 1
-        if self.config.DAILY_AI_CALL_BUDGET > 0 and self.global_state.ai_budget_count > self.config.DAILY_AI_CALL_BUDGET:
+        if self.config.DAILY_AI_CALL_BUDGET > 0 and self.global_state.ai_budget_count + 1 > self.config.DAILY_AI_CALL_BUDGET:
             return False, "global"
 
         # 群级预算
         gcount = self.global_state.group_ai_budget_count.get(group_id, 0) + 1
-        self.global_state.group_ai_budget_count[group_id] = gcount
         if self.config.GROUP_DAILY_AI_CALL_BUDGET > 0 and gcount > self.config.GROUP_DAILY_AI_CALL_BUDGET:
             return False, "group"
 
+        self.global_state.ai_budget_count += 1
+        self.global_state.group_ai_budget_count[group_id] = gcount
         if user_interval:
             self._prev_user_call[user_id] = self.global_state.user_ai_last_call.get(user_id, 0.0)
             self.global_state.user_ai_last_call.set(user_id, time.time())

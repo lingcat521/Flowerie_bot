@@ -106,7 +106,54 @@ class SettingsRepository:
                 PRIMARY KEY (plugin_id, key)
             );
             """)
+            self._migrate_legacy_schema()
             self._conn.commit()
+
+    def _migrate_legacy_schema(self) -> None:
+        """Add columns introduced after early 2.x without replacing existing tables.
+
+        ``CREATE TABLE IF NOT EXISTS`` does not evolve an already existing SQLite
+        table.  Older installations therefore kept their rows but crashed as soon
+        as current repository queries selected a newer column.  These additive
+        migrations are deliberately idempotent and give historical rows the same
+        defaults as a fresh database.
+        """
+        additions = {
+            "app_config": {
+                "updated_at": "REAL NOT NULL DEFAULT 0",
+            },
+            "personas": {
+                "description": "TEXT NOT NULL DEFAULT ''",
+                "system_prompt": "TEXT NOT NULL DEFAULT ''",
+                "vocabulary": "TEXT NOT NULL DEFAULT ''",
+                "behavior_rules": "TEXT NOT NULL DEFAULT ''",
+                "response_style": "TEXT NOT NULL DEFAULT ''",
+                "builtin": "INTEGER NOT NULL DEFAULT 0",
+                "created_at": "REAL NOT NULL DEFAULT 0",
+                "updated_at": "REAL NOT NULL DEFAULT 0",
+            },
+            "group_persona": {
+                "updated_at": "REAL NOT NULL DEFAULT 0",
+            },
+            "plugins": {
+                "manifest_json": "TEXT NOT NULL DEFAULT '{}'",
+                "enabled": "INTEGER NOT NULL DEFAULT 0",
+                "approved_permissions": "TEXT NOT NULL DEFAULT ''",
+                "protection": "TEXT NOT NULL DEFAULT 'normal'",
+                "status": "TEXT NOT NULL DEFAULT 'discovered'",
+                "install_source": "TEXT NOT NULL DEFAULT ''",
+                "installed_at": "REAL NOT NULL DEFAULT 0",
+                "updated_at": "REAL NOT NULL DEFAULT 0",
+            },
+            "plugin_kv": {
+                "updated_at": "REAL NOT NULL DEFAULT 0",
+            },
+        }
+        for table, columns in additions.items():
+            existing = {str(row["name"]) for row in self._conn.execute(f'PRAGMA table_info("{table}")')}
+            for name, definition in columns.items():
+                if name not in existing:
+                    self._conn.execute(f'ALTER TABLE "{table}" ADD COLUMN "{name}" {definition}')
 
     # ---------- Prompt ----------
     def get_prompt(self, scope: str, group_id: Optional[int] = None) -> Optional[str]:

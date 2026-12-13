@@ -1,0 +1,2 @@
+P0 zh-CN/en-US/ja-JP/zh-TW: 0 errors
+All resources: 1104 errors (unfinished translations, NOT release-ready)

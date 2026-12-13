@@ -1,0 +1,415 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "studio"
+msgstr "X 创作工作台"
+
+msgid "eyebrow"
+msgstr "Public Conversations"
+
+msgid "subtitle"
+msgstr "管理公开讨论与发布。私聊和群聊记忆不会进入这里。"
+
+msgid "today"
+msgstr "今日"
+
+msgid "discuss"
+msgstr "讨论"
+
+msgid "edit"
+msgstr "创作"
+
+msgid "memory"
+msgstr "记忆与承诺"
+
+msgid "history"
+msgstr "发布记录"
+
+msgid "access"
+msgstr "授权与用量"
+
+msgid "confirm"
+msgstr "确认操作"
+
+msgid "finish"
+msgstr "返回花璃，完成 X 授权"
+
+msgid "bind"
+msgstr "连接 X 账号"
+
+msgid "authorizeConsent"
+msgstr "同意授权所选权限，初始关闭自动同步"
+
+msgid "setup"
+msgstr "在进程环境中配置应用 ID 和完整回调 URL 后重启。"
+
+msgid "permissions"
+msgstr "授权范围"
+
+msgid "read"
+msgstr "只读与本地拟稿"
+
+msgid "write"
+msgstr "读取与发帖"
+
+msgid "mediaScope"
+msgstr "读取、发帖与上传图片"
+
+msgid "legacy"
+msgstr "旧入口，需通过 X 授权连接"
+
+msgid "open"
+msgstr "打开"
+
+msgid "active"
+msgstr "已连接"
+
+msgid "offline"
+msgstr "未连接或授权已失效"
+
+msgid "switch"
+msgstr "切换账号"
+
+msgid "empty"
+msgstr "暂无记录"
+
+msgid "prev"
+msgstr "上一页"
+
+msgid "next"
+msgstr "下一页"
+
+msgid "mentions"
+msgstr "待处理提及"
+
+msgid "editing"
+msgstr "编辑中"
+
+msgid "follow"
+msgstr "跟进事项"
+
+msgid "unknown"
+msgstr "待核对，请勿重发"
+
+msgid "sync"
+msgstr "同步提及"
+
+msgid "last"
+msgstr "上次完整同步"
+
+msgid "author"
+msgstr "发言者"
+
+msgid "original"
+msgstr "查看原帖"
+
+msgid "baseline"
+msgstr "首次同步，仅供回顾"
+
+msgid "quote"
+msgstr "引用"
+
+msgid "mention"
+msgstr "直接提及"
+
+msgid "none"
+msgstr "无直接邀请"
+
+msgid "expand"
+msgstr "更新上下文"
+
+msgid "mute"
+msgstr "静默处理"
+
+msgid "reply"
+msgstr "回复目标"
+
+msgid "import"
+msgstr "导入公开帖"
+
+msgid "link"
+msgstr "帖子链接或 ID"
+
+msgid "title"
+msgstr "标题"
+
+msgid "deadline"
+msgstr "时间，可选。如 2027-01-02T09:00+08:00，限未来 30 天"
+
+msgid "case"
+msgstr "保存跟进"
+
+msgid "forget"
+msgstr "移除本地资料"
+
+msgid "removeConfirm"
+msgstr "清除本地内容、历史与关联文稿，无法撤销"
+
+msgid "publicOnly"
+msgstr "仅录入获准公开的事实。修改后，依赖旧版的待发稿会失效。"
+
+msgid "content"
+msgstr "正文"
+
+msgid "source"
+msgstr "公开来源与许可说明"
+
+msgid "publicConfirm"
+msgstr "确认有权公开使用"
+
+msgid "fact"
+msgstr "公开事实"
+
+msgid "past"
+msgstr "历史与修订"
+
+msgid "current"
+msgstr "当前"
+
+msgid "media"
+msgstr "公开素材池"
+
+msgid "image"
+msgstr "图片，静态 JPG、PNG 或 WebP，最多 850 KB"
+
+msgid "alt"
+msgstr "图片描述"
+
+msgid "separator"
+msgstr "每段最多 280 加权字符，单独一行 --- 分段。图片仅随首段发布。"
+
+msgid "compose"
+msgstr "保存草稿"
+
+msgid "suggest"
+msgstr "生成候选稿"
+
+msgid "topic"
+msgstr "选题与写作要求"
+
+msgid "aiConsent"
+msgstr "允许向配置的模型提供本分支、选定事实、选题及近期已发标题"
+
+msgid "newDraft"
+msgstr "新建原创"
+
+msgid "preview"
+msgstr "公开预览"
+
+msgid "schedule"
+msgstr "排期"
+
+msgid "similar"
+msgstr "与近期稿件相似，请复查"
+
+msgid "threadHint"
+msgstr "请逐段确认。未启用串联能力时可复制草稿。"
+
+msgid "revise"
+msgstr "编辑并保存新版本"
+
+msgid "readonly"
+msgstr "只读授权，不能发布"
+
+msgid "approval"
+msgstr "核对账号与完整内容。填写时间会授权届时自动公开发布，留空则仍需手动发送。"
+
+msgid "approve"
+msgstr "批准当前版本"
+
+msgid "publish"
+msgstr "公开发布本段"
+
+msgid "publicSend"
+msgstr "确认以本账号向 X 公开发送"
+
+msgid "cancel"
+msgstr "取消草稿"
+
+msgid "segment"
+msgstr "段落"
+
+msgid "metrics"
+msgstr "更新互动数据"
+
+msgid "reconcile"
+msgstr "验证远端回执"
+
+msgid "profile"
+msgstr "表达风格"
+
+msgid "creator"
+msgstr "个人创作者"
+
+msgid "project"
+msgstr "项目维护"
+
+msgid "community"
+msgstr "社区交流"
+
+msgid "limit"
+msgstr "账号每日 API 请求上限"
+
+msgid "auto"
+msgstr "自动同步提及，通常每 15 分钟一次"
+
+msgid "model"
+msgstr "允许手动请求模型拟稿"
+
+msgid "settings"
+msgstr "保存策略"
+
+msgid "settingsConsent"
+msgstr "确认所选策略，调用可能计费"
+
+msgid "disconnect"
+msgstr "断开本地授权"
+
+msgid "disconnectHint"
+msgstr "停止同步与排期并移除本地令牌。平台授权请在 X 撤销。"
+
+msgid "app"
+msgstr "应用今日 API 请求"
+
+msgid "modelCalls"
+msgstr "应用今日模型拟稿"
+
+msgid "nextSync"
+msgstr "下次同步"
+
+msgid "usage"
+msgstr "今日用量 · UTC"
+
+msgid "cost"
+msgstr "按业务请求次数限额，不含授权。实际费用以 X 控制台为准。"
+
+msgid "ok"
+msgstr "正常"
+
+msgid "new"
+msgstr "新提及"
+
+msgid "merged"
+msgstr "已合并"
+
+msgid "muted"
+msgstr "已静默"
+
+msgid "resolved"
+msgstr "问题已解决"
+
+msgid "quiet"
+msgstr "建议静默"
+
+msgid "review"
+msgstr "需人工判断"
+
+msgid "uninvited"
+msgstr "缺少有效邀请或对方已退订"
+
+msgid "correct"
+msgstr "优先核实更正"
+
+msgid "clarify"
+msgstr "建议追问复现条件"
+
+msgid "answer"
+msgstr "建议答复"
+
+msgid "feedback"
+msgstr "作品反馈"
+
+msgid "done"
+msgstr "已完成"
+
+msgid "candidate"
+msgstr "待确认承诺"
+
+msgid "approved"
+msgstr "已批准"
+
+msgid "partial"
+msgstr "部分已发布"
+
+msgid "sent"
+msgstr "已发布"
+
+msgid "cancelled"
+msgstr "已取消"
+
+msgid "scheduled"
+msgstr "已排期"
+
+msgid "retry"
+msgstr "未发出，需重新审核"
+
+msgid "failed"
+msgstr "发送失败"
+
+msgid "stale"
+msgstr "版本或依据已变更，请刷新核对"
+
+msgid "invalid"
+msgstr "输入无效，请检查后重试"
+
+msgid "network"
+msgstr "服务暂不可用，请核对记录"
+
+msgid "expired"
+msgstr "流程已失效，请重新开始"
+
+msgid "busy"
+msgstr "授权请求过多"
+
+msgid "identity"
+msgstr "账号身份不匹配"
+
+msgid "authorize"
+msgstr "请重新授权"
+
+msgid "missing"
+msgstr "没有对应记录"
+
+msgid "budget"
+msgstr "今日额度不足"
+
+msgid "limited"
+msgstr "端点限流暂停"
+
+msgid "removed"
+msgstr "来源不可用"
+
+msgid "forbidden"
+msgstr "权限或回复范围受限"
+
+msgid "bad_request"
+msgstr "平台未接受参数"
+
+msgid "rejected"
+msgstr "平台拒绝请求"
+
+msgid "incomplete"
+msgstr "上下文或同步结果不完整"
+
+msgid "length"
+msgstr "请检查长度、分段和图片大小"
+
+msgid "answered"
+msgstr "已经回复过该帖"
+
+msgid "model_off"
+msgstr "尚未启用模型拟稿"
+
+msgid "model_failed"
+msgstr "模型没有返回草稿"
+
+msgid "threads"
+msgstr "未开启连续帖能力"
+
+msgid "duplicate"
+msgstr "重复操作或已有待核对回执"
+
+msgid "mismatch"
+msgstr "远端记录不匹配，仍待核对"

@@ -34,6 +34,7 @@ from src.services.web_ui import WebUIServer
 from src.services.webui_render.platform_nav import LEGACY_ROUTE_MAP
 from src.services.webui_render.platform_router import LEGACY_REDIRECT_KEYS
 from src.services.webui_render.platform_services import PlatformServices
+from src.transport.webui_lifecycle import PLATFORM_SERVICES_KEY
 
 NOW = 1_700_000_000.0
 
@@ -68,7 +69,7 @@ def platform(tmp_path):
     config_service = ConfigService(config, repo, env_path=str(tmp_path / ".env"))
     server = WebUIServer(config, config_service, data_dir=str(tmp_path / "webui"))
     app = server.build_app()
-    app["platform_services"] = services
+    app[PLATFORM_SERVICES_KEY] = services
     token = server._issue_token()
     try:
         yield {
@@ -198,7 +199,7 @@ async def test_platform_home_lists_accounts(client):
     response = await client.get("/panel/platforms/qq", headers=auth(client))
     assert response.status == 200
     body = await response.text()
-    assert "主号" in body and "account_id=acc_00000000" in body
+    assert "主号" in body and "进入工作区" in body
 
 
 async def test_account_root_redirects_to_overview(client):
@@ -217,16 +218,16 @@ async def test_account_overview_shows_real_status_and_no_fake_data(client):
     body = await response.text()
     assert "当前状态" in body and "离线" in body  # 无连接 → 离线（真实推导）
     assert "暂无失败收发记录" in body
-    assert "[TODO]" in body  # 会话页占位骨架
+    assert "[TODO]" not in body  # 会话正文已接线
 
 
-async def test_account_chats_is_todo_skeleton(client):
+async def test_account_chats_reports_missing_business_services(client):
     account = seed_qq(client)[0]
     response = await client.get(
         f"/panel/platforms/qq/accounts/{account.account_id}/chats", headers=auth(client))
     body = await response.text()
-    assert "[TODO]" in body
-    assert "暂无会话" in body
+    assert "[TODO]" not in body
+    assert "业务收件流尚未装配" in body
 
 
 async def test_account_status_aggregates_from_connection_records(client):
@@ -351,7 +352,7 @@ async def test_wizard_reverse_ws_blocked_when_server_not_running(client):
 
 async def test_wizard_reverse_ws_with_running_server(client):
     account = seed_qq(client)[0]
-    client["app"]["multi_account_ws_server"] = FakeWsServer(port=58081)
+    client["services"].reverse_ws_server = FakeWsServer(port=58081)
     base = f"/panel/platforms/qq/accounts/{account.account_id}"
     response = await client.post(f"{base}/connections/create",
                                  data={"protocol": "onebot12", "transport": "reverse_ws",
@@ -519,7 +520,7 @@ async def test_legacy_knowledge_redirect_points_to_qq_selector(client):
 async def test_legacy_target_system_pages_resolve(client):
     response = await client.get("/panel/system/config", headers=auth(client))
     assert response.status == 200
-    assert "系统 · 配置" in await response.text()
+    assert "配置管理" in await response.text()
     response = await client.get("/panel/apps", headers=auth(client))
     assert response.status == 200
     assert "插件应用" in await response.text()
@@ -539,7 +540,7 @@ async def test_diagnostics_test_with_stub_reverse_ws_server(client):
         binding_id="bind_00000002", account_id=account.account_id,
         connection_id="conn_00000002", role="both", self_identity={}))
     fake = FakeWsServer(port=58082)
-    client["app"]["multi_account_ws_server"] = fake
+    client["services"].reverse_ws_server = fake
     response = await client.post(
         f"/panel/platforms/qq/accounts/{account.account_id}/diagnostics/test",
         headers=auth(client), allow_redirects=False)
@@ -560,7 +561,7 @@ async def test_diagnostics_test_reports_failure_honestly(client):
     repo.upsert_binding(AccountBinding(
         binding_id="bind_00000003", account_id=account.account_id,
         connection_id="conn_00000003", role="both", self_identity={}))
-    client["app"]["multi_account_ws_server"] = FakeWsServer(
+    client["services"].reverse_ws_server = FakeWsServer(
         port=58083, action_result={"ok": False, "error": "account_not_bound"})
     response = await client.post(
         f"/panel/platforms/qq/accounts/{account.account_id}/diagnostics/test",
@@ -607,3 +608,41 @@ async def test_platform_pages_contain_no_script(client):
     for url in urls:
         body = await (await client.get(url, headers=headers)).text()
         assert "<script" not in body, url
+
+
+@pytest.mark.parametrize("theme", ["default", "dark", "sakura", "ocean", "amoled"])
+async def test_workspaces_share_legacy_background_and_glass_preferences(client, theme):
+    server = client["server"]
+    repo = server.config_service.repository
+    for key, value in {"theme": theme, "bg_color__" + theme: "#182436",
+                       "panel_opacity": "68", "panel_style": "glass"}.items():
+        repo.set_pref(key, value)
+    # A real image exercises the same adaptive composition as legacy pages.
+    server._background_composition = lambda: ("/panel/background?v=123", 1.5)
+    seed_qq(client)
+    baseline = server._panel_appearance()
+    for path in ("/panel/overview", "/panel/platforms/qq", "/panel/apps",
+                 "/panel/platforms/qq/accounts/acc_00000000/diagnostics"):
+        response = await client.get(path, headers=auth(client))
+        assert response.status == 200
+        body = await response.text()
+        assert f'class="theme-{theme} pglass"' in body
+        assert baseline["bg_rules"] in body
+        assert f'--panel-bg:{baseline["panel_bg_css"]}' in body
+        assert 'class="heading-art"' in body and 'class="heading-icon"' in body
+        assert '<script' not in body
+
+
+@pytest.mark.parametrize(("suffix", "eyebrow"), [
+    ("overview", "Account Overview"), ("chats", "Conversation Desk"),
+    ("connections", "Connection Center"), ("connections/new", "Connection Wizard"),
+    ("diagnostics", "Connection Diagnostics"), ("config", "Account Configuration"),
+])
+async def test_account_pages_have_independent_heading_and_mobile_context(client, suffix, eyebrow):
+    seed_qq(client)
+    response = await client.get(f"/panel/platforms/qq/accounts/acc_00000000/{suffix}", headers=auth(client))
+    assert response.status == 200
+    body = await response.text()
+    assert f'class="page-eyebrow">{eyebrow}</p>' in body
+    assert "当前：平台工作区" not in body
+    assert 'name="panel-nav-group" open' in body

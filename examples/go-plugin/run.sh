@@ -4,6 +4,6 @@
 set -e
 cd "$(dirname "$0")"
 BUILD_DIR="${FLOWERIE_GO_BUILD_DIR:-$(mktemp -d)}"
-export GOFLAGS="-mod=mod"
+export GOFLAGS="-mod=mod -buildvcs=false"
 go build -o "$BUILD_DIR/plugin" .
 exec "$BUILD_DIR/plugin"

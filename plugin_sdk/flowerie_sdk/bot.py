@@ -103,14 +103,11 @@ class FlowerieBot:
         await self._feed_waiters(event)
         if self._api is None:
             return None
-        matched = event_dict.get("matched") or {}
-        if isinstance(matched, list):
-            matched = matched[0] if matched else {}   # 主进程按 priority 降序；命中链第一优先
-        self._matched_name = str(matched.get("name") or "")
-        self._last_args = str(matched.get("args") or "")
-        if self._matched_name:
+        self._matched_name = event.matcher_name
+        self._last_args = event.matcher_args
+        if event.matcher_name:
             for m, handler in self._handlers:
-                if self._matched_name == m.get("name"):
+                if event.matcher_name == m.get("name"):
                     await self._invoke(handler, event)
                     break
         else:
@@ -154,7 +151,7 @@ class FlowerieBot:
             if waiter in self._waiters:
                 self._waiters.remove(waiter)
 
-    async def ask(self, event, prompt, timeout: float = 60.0) -> Optional[str]:
+    async def ask(self, event, prompt, timeout: float = 60.0) -> Optional[BotEvent]:
         """提问并等待回答（发送 prompt；下一消息视为回答）。"""
         await self.reply(event, prompt)
         return await self.wait_for(
@@ -169,7 +166,7 @@ class FlowerieBot:
         reply_text = await self.ask(event, prompt, timeout=timeout)
         if reply_text is None:
             return False
-        t = str(reply_text).strip().lower()
+        t = (reply_text.text if isinstance(reply_text, BotEvent) else str(reply_text)).strip().lower()
         if t in ("是", "好", "可以", "对", "确定", "yes", "y", "ok", "1"):
             return True
         if t in ("否", "不要", "不行", "取消", "no", "n", "0"):
@@ -183,9 +180,12 @@ class FlowerieBot:
         reply_text = await self.ask(event, f"{prompt}\n{lines}", timeout=timeout)
         if reply_text is None:
             return None
-        t = str(reply_text).strip()
-        if t.isdigit():
-            idx = int(t) - 1
+        t = (reply_text.text if isinstance(reply_text, BotEvent) else str(reply_text)).strip()
+        if t.isdecimal():
+            try:
+                idx = int(t) - 1
+            except ValueError:
+                idx = -1
             if 0 <= idx < len(options):
                 return options[idx] if isinstance(options[idx], str) else options[idx].get("answer")
         for o in options:
@@ -734,6 +734,9 @@ class FlowerieBot:
     def qzone_rights(self) -> dict:
         return self._api.qzone_rights() if self._api else self._no_api()
 
+    def reminder_policy(self) -> dict:
+        return self._api.reminder_policy() if self._api else self._no_api()
+
     def automation_status(self) -> dict:
         return self._api.automation_status() if self._api else self._no_api()
 
@@ -1095,7 +1098,7 @@ class FlowerieBot:
     def kv_set(self, key: str, value) -> bool:
         import json as _json
         val = value if isinstance(value, str) else _json.dumps(value, ensure_ascii=False)
-        return bool(self._r(self._api.kv_set(str(key)[:128], val)).get("ok"))
+        return bool(self._r(self._api.kv_set(str(key), val)).get("ok"))
 
     def kv_delete(self, key: str) -> bool:
         return bool(self._r(self._api.kv_delete(str(key))).get("ok"))
@@ -1125,8 +1128,10 @@ class FlowerieBot:
     def now(self) -> dict:
         return self._r(self._api.now())
 
-    def format_time(self, timestamp: float = 0, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
-        return str(self._r(self._api.format_time(float(timestamp), str(fmt))).get("text") or "")
+    def format_time(self, timestamp: Optional[float] = None, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
+        import time
+        ts = time.time() if timestamp is None else float(timestamp)
+        return str(self._r(self._api.format_time(ts, str(fmt))).get("text") or "")
 
     def http_put(self, url: str, body=None, json=None, headers=None, timeout: float = 15) -> dict:
         return self._r(self._api.http_put({"url": url, "body": body, "json": json,

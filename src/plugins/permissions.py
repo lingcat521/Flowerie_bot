@@ -75,6 +75,7 @@ PLATFORM_ACTION_PERMISSIONS = {
     "persona_resolve": "read_group_info",
     "nickname_resolve": "read_group_info",
     "automation_status": "scheduler",
+    "reminder_policy": "scheduler",
 }
 
 # 完整权限集（manifest 校验 + 运行时检查共用）

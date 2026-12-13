@@ -1,0 +1,93 @@
+# Flowerie i18n 公共命名空间源资源（宿主默认语言 zh-CN）。
+# 键源自 L0 清单 §18.4 的 common.* 复用词建议；迁移业务文案（L3）时增量追加。
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 通用动词：保存
+msgid "save"
+msgstr "保存"
+
+#. 通用动词：删除
+msgid "delete"
+msgstr "删除"
+
+#. 通用动词：编辑
+msgid "edit"
+msgstr "编辑"
+
+#. 通用动词：查看
+msgid "view"
+msgstr "查看"
+
+#. 通用动词：刷新
+msgid "refresh"
+msgstr "刷新"
+
+#. 通用动词：取消
+msgid "cancel"
+msgstr "取消"
+
+#. 通用动词：确定
+msgid "ok"
+msgstr "确定"
+
+#. 通用动词：返回
+msgid "back"
+msgstr "返回"
+
+#. 通用动词：确认
+msgid "confirm"
+msgstr "确认"
+
+#. 通用动词：关闭
+msgid "close"
+msgstr "关闭"
+
+#. 通用动词：复制
+msgid "copy"
+msgstr "复制"
+
+#. 通用动词：搜索
+msgid "search"
+msgstr "搜索"
+
+#. 通用词：全部
+msgid "all"
+msgstr "全部"
+
+#. 通用状态：空数据提示
+msgid "empty"
+msgstr "暂无数据"
+
+#. 通用状态：未知
+msgid "unknown"
+msgstr "未知"
+
+#. 通用状态：已启用
+msgid "enabled"
+msgstr "已启用"
+
+#. 通用状态：已禁用
+msgid "disabled"
+msgstr "已禁用"
+
+#. 通用动词：重试
+msgid "retry"
+msgstr "重试"
+
+#. 问候：参数 name 为用户昵称（用户内容，渲染时按上下文转义）
+msgid "greeting"
+msgstr "你好，{name}"
+
+#. 复数：条目计数
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} 项"
+msgstr[1] "{n} 项"
+
+#. i18n 基础设施：缺译通用提示（不含内部键，不冒充已交付）
+msgid "i18n.missing_notice"
+msgstr "（文案暂缺，待翻译补充）"

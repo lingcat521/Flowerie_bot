@@ -436,3 +436,86 @@ def test_wal_journal_mode(store, tmp_path):
     assert row[0].lower() == "wal"
     # 连接可用（sqlite3.Row 工厂）
     assert isinstance(store._conn.execute("SELECT 1").fetchone(), sqlite3.Row)
+
+
+def test_dotted_backup_keys_roundtrip(store, tmp_path):
+    store.set("global", "", "memory.cleanup_enabled", True)
+    store.set_connection_param("local", "network.timeout", "30")
+    with ConfigStore(str(tmp_path / "restored.db")) as fresh:
+        result = fresh.import_toml(store.export_toml())
+        assert all(row["ok"] for row in result)
+        assert fresh.get("global", "", "memory.cleanup_enabled") is True
+        assert fresh.list_connection_params("local") == {"network.timeout": "30"}
+
+
+def test_restore_old_unquoted_key_backup(store):
+    entries = store.import_toml('[global]\nmemory.cleanup_keep = 8\n[connection_params.local]\nnetwork.timeout = "20"')
+    assert all(row["ok"] for row in entries)
+    assert store.get("global", "", "memory.cleanup_keep") == 8
+    assert store.get_connection_param("local", "network.timeout") == "20"
+
+
+@pytest.mark.parametrize("payload", ['"plain text"', '{"a.b":[null,"x"]}', "null"])
+def test_json_backup_preserves_types(store, tmp_path, payload):
+    meta = ConfigKey(key="PAYLOAD", value_type="json")
+    store.register_keys([meta])
+    store.set("global", "", "PAYLOAD", payload)
+    with ConfigStore(str(tmp_path / "json.db")) as fresh:
+        fresh.register_keys([meta])
+        result = fresh.import_toml(store.export_toml())
+        assert all(row["ok"] for row in result)
+        assert fresh.get_with_revision("global", "", "PAYLOAD") == store.get_with_revision("global", "", "PAYLOAD")
+
+
+def test_backup_control_chars_roundtrip(store):
+    store.set_connection_param("local", "label", "hello\x01there\x7f")
+    store.import_toml(store.export_toml())
+    assert store.get_connection_param("local", "label") == "hello\x01there\x7f"
+
+
+def test_invalid_config_does_not_apply_connection_params(store):
+    result = store.import_toml('[global]\nMAX_REPLY_LENGTH=99999\n[connection_params.test]\nurl="new"')
+    assert not all(entry["ok"] for entry in result)
+    assert store.get_connection_param("test", "url") is None
+
+
+def test_connection_failure_rolls_back_entire_import(store):
+    store._conn.execute("""CREATE TRIGGER interrupt_import BEFORE INSERT ON connection_params
+        WHEN NEW.key='stop' BEGIN SELECT RAISE(ABORT, 'stop import'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.import_toml('[global]\nAI_ENABLED=false\n[connection_params.test]\nurl="new"\nstop="true"')
+    assert store.get("global", "", "AI_ENABLED") is None
+    assert store.list_connection_params("test") == {}
+    assert store.audit_log() == []
+
+
+def test_batch_repeated_key_audits_previous_step(store):
+    item = {"scope_kind": "global", "scope_id": "", "key": "USER_COOLDOWN"}
+    changes = [dict(item, value=5), dict(item, value=7, expect_revision=1)]
+    assert store.batch_set(changes, dry_run=True)[1]["old"] == 5
+    store.batch_set(changes)
+    assert store.audit_log()[0]["old_value"] == 5
+
+
+def test_two_connections_cannot_both_accept_same_revision(tmp_path):
+    path = str(tmp_path / "conflict.db")
+    with ConfigStore(path) as first, ConfigStore(path) as second:
+        first.set("global", "", "USER_COOLDOWN", 4)
+        second._conn.execute("PRAGMA busy_timeout=0")
+        accepted = []
+
+        def competing_write(sql):
+            if sql.lstrip().startswith("INSERT INTO config_values"):
+                try:
+                    second.set("global", "", "USER_COOLDOWN", 9, expect_revision=1)
+                except sqlite3.OperationalError:
+                    return  # 第一个写事务尚未提交
+                accepted.append("second")
+
+        first._conn.set_trace_callback(competing_write)
+        first.set("global", "", "USER_COOLDOWN", 5, expect_revision=1)
+        first._conn.set_trace_callback(None)
+        assert accepted == []
+        with pytest.raises(ConfigConflictError):
+            second.set("global", "", "USER_COOLDOWN", 9, expect_revision=1)
+        assert [r["revision"] for r in first.audit_log()] == [2, 1]

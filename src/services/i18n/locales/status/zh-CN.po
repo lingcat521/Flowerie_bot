@@ -1,0 +1,34 @@
+# Flowerie i18n status 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 连接状态：在线
+msgid "online"
+msgstr "在线"
+
+#. 连接状态：连接中
+msgid "connecting"
+msgstr "连接中"
+
+#. 连接状态：降级
+msgid "degraded"
+msgstr "降级"
+
+#. 连接状态：离线
+msgid "offline"
+msgstr "离线"
+
+#. 连接状态：已禁用
+msgid "disabled"
+msgstr "已禁用"
+
+#. 连接状态：待认领
+msgid "unclaimed"
+msgstr "待认领"
+
+#. 连接状态：未知（兜底）
+msgid "unknown"
+msgstr "未知"

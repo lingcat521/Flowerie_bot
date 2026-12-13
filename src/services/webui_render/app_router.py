@@ -21,7 +21,9 @@ from __future__ import annotations
 import functools
 import os
 import secrets
+import shutil
 import zipfile
+from io import BytesIO
 from typing import Any, Callable
 from urllib.parse import quote
 
@@ -43,6 +45,7 @@ from src.services.webui_render.app_pages import (
     render_apps_list,
     render_upgrade_page,
 )
+from src.services.webui_render.i18n_runtime import request_subject
 from src.services.webui_render.platform_nav import build_platform_nav
 from src.services.webui_render.platform_pages import render_platform_page
 from src.services.webui_render.platform_services import (
@@ -51,6 +54,8 @@ from src.services.webui_render.platform_services import (
     get_platform_services,
     pending_event_counts,
 )
+from src.services.webui_render.workspace_style import workspace_page_kind
+from src.transport.webui_lifecycle import read_upload_form
 
 _APP_ID_PATTERN = r"[A-Za-z0-9_.\-]{1,64}"
 _MAX_EXTRACT_BYTES = 256 * 1024 * 1024  # 解包后总大小上限（256MB）
@@ -122,11 +127,13 @@ def _page(request: web.Request, body_html: str, *, page_title: str,
         pending_map=pending_event_counts(request),
         current_platform="apps",
     )
+    server = app_get(request, "webui_server")
     return web.Response(
         text=render_platform_page(
             body_html=body_html, nav=nav, msg_html=msg_html,
             page_title=page_title, page_description=page_description,
-            page_key="apps", theme=_theme(request),
+            page_key=workspace_page_kind(request.path), theme=_theme(request),
+            appearance=server._panel_appearance(subject=request_subject(server, request)),
         ),
         content_type="text/html", charset="utf-8",
     )
@@ -144,9 +151,9 @@ def _staging_dir(engine: DeploymentEngine, token: str) -> str:
     return os.path.join(engine.data_dir, "app_uploads", token)
 
 
-def _extract_zip(zip_path: str, dest: str) -> None:
+def _extract_zip(data: bytes, dest: str) -> None:
     """解包安全闸：zip-slip / 符号链接 / 文件数 / 总大小 / 目录深度全部拒绝。"""
-    with zipfile.ZipFile(zip_path) as archive:
+    with zipfile.ZipFile(BytesIO(data)) as archive:
         infos = archive.infolist()
         if len(infos) > _MAX_EXTRACT_FILES:
             raise UploadError(f"包内文件数超过上限（{_MAX_EXTRACT_FILES} 个）")
@@ -180,31 +187,24 @@ def _app_root(dest: str) -> str | None:
     return None
 
 
-def _save_upload(field: web.FileField, engine: DeploymentEngine) -> tuple[str, str]:
-    """保存上传的离线包到暂存目录并解包；返回 ``(token, app_root)``。"""
-    filename = os.path.basename(str(getattr(field, "filename", "") or ""))
+def _save_upload(filename: str, data: bytes, engine: DeploymentEngine) -> tuple[str, str]:
+    """Keep staging only for packages that can proceed to plan preview."""
     if not filename.lower().endswith(".zip"):
         raise UploadError("离线包必须是 .zip 文件")
-    data = field.file.read(UPLOAD_MAX_BYTES + 1)
     if len(data) > UPLOAD_MAX_BYTES:
         raise UploadError(f"上传文件超过大小上限（{UPLOAD_MAX_BYTES // (1024 * 1024)}MB）")
     token = secrets.token_hex(8)
     dest = _staging_dir(engine, token)
-    os.makedirs(dest, exist_ok=True)
-    zip_path = os.path.join(dest, "_package.zip")
-    with open(zip_path, "wb") as handle:
-        handle.write(data)
+    os.makedirs(dest)
     try:
-        _extract_zip(zip_path, dest)
-    finally:
-        try:
-            os.remove(zip_path)
-        except OSError:
-            pass
-    app_root = _app_root(dest)
-    if app_root is None:
-        raise UploadError("压缩包内未找到应用目录（缺少 flowerie.app.json 或唯一顶层目录）")
-    return token, app_root
+        _extract_zip(data, dest)
+        app_root = _app_root(dest)
+        if app_root is None:
+            raise UploadError("压缩包内未找到应用目录（缺少 flowerie.app.json 或唯一顶层目录）")
+        return token, app_root
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
 
 
 def _plan_from_staging(engine: DeploymentEngine, app_root: str) -> InstallPlan:
@@ -244,20 +244,25 @@ async def handle_apps_list(request: web.Request) -> web.Response:
 async def handle_app_upload(request: web.Request) -> web.Response:
     """上传离线包（multipart）：解包到暂存目录 → 生成计划 → 302 到升级页预览。"""
     engine = get_app_engine(request)
-    form = await request.post()
-    field = form.get("package")
-    target_app = str(form.get("app_id", "")).strip()
-    if not isinstance(field, web.FileField):
-        body = render_apps_list(collect_apps(engine))
-        return _page(request, body, page_title="插件应用",
-                     msg_html=_msg_html("未选择离线包文件（仅接受 .zip 上传）", False))
     try:
-        token, app_root = _save_upload(field, engine)
-    except UploadError as exc:
+        form, filename, data = await read_upload_form(request, "package", UPLOAD_MAX_BYTES)
+        target_app = str(form.get("app_id", "")).strip()
+        if data is None:
+            raise UploadError("未选择离线包文件（仅接受 .zip 上传）")
+        token, app_root = _save_upload(filename, data, engine)
+    except (UploadError, web.HTTPRequestEntityTooLarge, zipfile.BadZipFile, OSError,
+            RuntimeError, NotImplementedError) as exc:
+        if isinstance(exc, web.HTTPRequestEntityTooLarge):
+            message = f"上传文件超过大小上限（{UPLOAD_MAX_BYTES // (1024 * 1024)}MB）"
+        elif isinstance(exc, UploadError):
+            message = str(exc)
+        else:
+            message = "无法读取压缩包，请检查文件完整性、压缩格式和可用存储空间"
         body = render_apps_list(collect_apps(engine))
-        return _page(request, body, page_title="插件应用", msg_html=_msg_html(str(exc), False))
+        return _page(request, body, page_title="插件应用", msg_html=_msg_html(message, False))
     plan = _plan_from_staging(engine, app_root)
     if target_app and plan.app_id != target_app:
+        shutil.rmtree(_staging_dir(engine, token), ignore_errors=True)
         view = build_app_detail(engine, target_app)
         errors = [f"上传包的应用 ID 为 {plan.app_id}，与当前应用 {target_app} 不一致，已拒绝安装"]
         body = render_upgrade_page(target_app, view, errors=errors)

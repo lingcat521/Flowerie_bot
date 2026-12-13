@@ -320,6 +320,35 @@ def test_disabled_flag_read_from_registry(tmp_path: Path):
     assert beta.manifest is not None and beta.manifest.enabled is False
 
 
+def test_legacy_registry_without_status_preserves_state_and_permissions(tmp_path: Path):
+    """Early 2.x plugin rows predate status/protection/install_source columns."""
+    plugins = tmp_path / "plugins"
+    _write(plugins / "legacy", "manifest.json", json.dumps(_manifest("legacy")))
+    db = tmp_path / "settings.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE plugins (id TEXT PRIMARY KEY, manifest_json TEXT NOT NULL,"
+        " enabled INTEGER NOT NULL DEFAULT 0, approved_permissions TEXT NOT NULL DEFAULT '',"
+        " installed_at REAL NOT NULL, updated_at REAL NOT NULL);"
+        "CREATE TABLE plugin_kv (plugin_id TEXT NOT NULL, key TEXT NOT NULL,"
+        " value TEXT NOT NULL, PRIMARY KEY (plugin_id, key));"
+    )
+    conn.execute(
+        "INSERT INTO plugins VALUES (?,?,?,?,?,?)",
+        ("legacy", "{}", 1, "storage,web_ui", time.time(), time.time()),
+    )
+    conn.commit()
+    conn.close()
+
+    result = build_inventory(plugins, db, plugins)
+    legacy = _by_id(result)["legacy"]
+    assert legacy.state == "kept"
+    assert legacy.manifest is not None and legacy.manifest.enabled is True
+    assert legacy.approved_permissions == ["storage", "web_ui"]
+    assert legacy.registry_status == "discovered"
+    assert not any("plugins 注册表失败" in error for error in result.errors)
+
+
 # ---------- 7. webui 三分类 ----------
 
 

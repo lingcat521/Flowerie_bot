@@ -34,6 +34,7 @@ from src.repositories.settings_repository import SettingsRepository
 from src.services.config_service import ConfigService
 from src.services.web_ui import WebUIServer
 from src.services.webui_render.platform_services import PlatformServices
+from src.transport.webui_lifecycle import APP_DEPLOY_ENGINE_KEY, PLATFORM_SERVICES_KEY
 
 APP_ID = "group_journal"
 EDITOR_PERMS = ["group_command", "read_group_knowledge", "send_group"]
@@ -110,8 +111,8 @@ def apps(tmp_path):
     config_service = ConfigService(config, repo, env_path=str(tmp_path / ".env"))
     server = WebUIServer(config, config_service, data_dir=str(tmp_path / "webui"))
     app = server.build_app()
-    app["platform_services"] = services
-    app["app_deploy_engine"] = engine
+    app[PLATFORM_SERVICES_KEY] = services
+    app[APP_DEPLOY_ENGINE_KEY] = engine
     services.account_repo.upsert_platform(PlatformRecord(
         platform_id="qq", display_name="QQ", icon="🐧", kind="onebot", built_in=True))
     bundle = {"engine": engine, "app": app, "token": server._issue_token(), "tmp": tmp_path}
@@ -561,3 +562,24 @@ async def test_all_app_pages_contain_no_script(client):
     for url in urls:
         body = await (await client.get(url, headers=headers)).text()
         assert "<script" not in body, url
+
+
+async def test_large_offline_package_reaches_preview(client):
+    source = client["tmp"] / "large"
+    make_app(source)
+    (source / "layout_ts" / "assets.bin").write_bytes(bytes(1024**2))
+    response = await upload_package(client, zip_app(source))
+    assert response.status == 302
+    assert staging_token(response)
+
+
+@pytest.mark.parametrize("broken", [True, False])
+async def test_rejected_package_cleans_staging(client, broken):
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("readme.txt", "missing app")
+    payload = buffer.getvalue()
+    response = await upload_package(client, payload[:-15] if broken else payload)
+    assert response.status == 200
+    assert "压缩包" in await response.text()
+    assert not list((client["tmp"] / "apps" / "app_uploads").glob("*"))

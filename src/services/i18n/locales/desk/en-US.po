@@ -1,0 +1,280 @@
+msgid ""
+msgstr ""
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "title"
+msgstr "Business desk"
+
+msgid "eyebrow"
+msgstr "Business Desk"
+
+msgid "switch"
+msgstr "Switch account"
+
+msgid "default"
+msgstr "Default QQ"
+
+msgid "agenda"
+msgstr "Group topics"
+
+msgid "cases"
+msgstr "Case review"
+
+msgid "memory"
+msgstr "Memory"
+
+msgid "activity"
+msgstr "Activity"
+
+msgid "drafts"
+msgstr "Qzone drafts"
+
+msgid "readonly"
+msgstr "Group topics are read-only here."
+
+msgid "empty"
+msgstr "No matching records."
+
+msgid "group_only"
+msgstr "Group topics or reports only. Changes are recorded locally without sending messages."
+
+msgid "all"
+msgstr "Show all"
+
+msgid "active_only"
+msgstr "Only active"
+
+msgid "open"
+msgstr "Open tasks"
+
+msgid "unknown"
+msgstr "Unconfirmed"
+
+msgid "missed"
+msgstr "Missed reminders"
+
+msgid "failed"
+msgstr "Failed delivery"
+
+msgid "pending"
+msgstr "Pending"
+
+msgid "active"
+msgstr "Active"
+
+msgid "answered"
+msgstr "Answered"
+
+msgid "cancelled"
+msgstr "Cancelled"
+
+msgid "review"
+msgstr "Review"
+
+msgid "closed"
+msgstr "Closed"
+
+msgid "case"
+msgstr "Case"
+
+msgid "decision"
+msgstr "Decision"
+
+msgid "question"
+msgstr "Question"
+
+msgid "signal"
+msgstr "Automatic signal, verify manually"
+
+msgid "report"
+msgstr "Member report"
+
+msgid "history"
+msgstr "Recent changes"
+
+msgid "answer"
+msgstr "Record answer"
+
+msgid "revise"
+msgstr "Revise decision"
+
+msgid "withdraw"
+msgstr "Withdraw"
+
+msgid "close"
+msgstr "Close with reason"
+
+msgid "confirm"
+msgstr "Confirm action"
+
+msgid "versions"
+msgstr "Standard memory versions"
+
+msgid "privacy"
+msgstr "Only standard v4 facts written here are counted by source. Text, protected fields and links are hidden."
+
+msgid "group"
+msgstr "Group"
+
+msgid "private"
+msgstr "Private"
+
+msgid "current"
+msgstr "Current"
+
+msgid "expired"
+msgstr "Previous"
+
+msgid "latest"
+msgstr "Last written"
+
+msgid "global"
+msgstr "Memory settings · all accounts"
+
+msgid "MEMORY_ENABLED"
+msgstr "Long-term memory"
+
+msgid "AI_MEMORY_ENABLED"
+msgstr "Model access to tags"
+
+msgid "PRIVATE_CHAT_MEMORY_ENABLED"
+msgstr "Private memory and recall"
+
+msgid "on"
+msgstr "On"
+
+msgid "off"
+msgstr "Off"
+
+msgid "save"
+msgstr "Save global settings"
+
+msgid "saved"
+msgstr "Saved"
+
+msgid "sync"
+msgstr "Saved to database. File sync pending."
+
+msgid "invalid_form"
+msgstr "Invalid form. Reload the page."
+
+msgid "conflict"
+msgstr "Record, access or settings changed, or invalid input. Refresh and check."
+
+msgid "offline"
+msgstr "Business service unavailable."
+
+msgid "log_hint"
+msgstr "This account’s categories and outcomes from the last 500 runtime events. Cleared on restart."
+
+msgid "task"
+msgstr "Tasks"
+
+msgid "document"
+msgstr "Documents"
+
+msgid "send"
+msgstr "Delivery"
+
+msgid "handled"
+msgstr "Handled"
+
+msgid "denied"
+msgstr "Denied by policy"
+
+msgid "invalid"
+msgstr "Invalid input or state"
+
+msgid "error"
+msgstr "Error"
+
+msgid "accepted"
+msgstr "Accepted"
+
+msgid "draft"
+msgstr "Draft"
+
+msgid "published"
+msgstr "Published"
+
+msgid "review_on"
+msgstr "Check the text and image IDs. Publishing sends a public post."
+
+msgid "review_off"
+msgstr "Review unavailable. Check default QQ and FLOWERIE_QZONE_REVIEW."
+
+msgid "images"
+msgstr "Image IDs"
+
+msgid "publish"
+msgstr "Publish to Qzone"
+
+msgid "cancel"
+msgstr "Cancel draft"
+
+msgid "uncertain"
+msgstr "Publication unconfirmed. Check the platform before retrying."
+
+msgid "prev"
+msgstr "Previous"
+
+msgid "next"
+msgstr "Next"
+
+msgid "quote"
+msgstr "Quoted message"
+
+msgid "topic"
+msgstr "Related topic"
+
+msgid "new"
+msgstr "New topic"
+
+msgid "ambiguous"
+msgstr "Unclear reference"
+
+msgid "follow_up"
+msgstr "Follow-up"
+
+msgid "candidate"
+msgstr "Reply candidate"
+
+msgid "listen"
+msgstr "Listen only"
+
+msgid "reply"
+msgstr "Auto-reply"
+
+msgid "bot_cooldown"
+msgstr "Bot cooldown"
+
+msgid "user_cooldown"
+msgstr "User cooldown"
+
+msgid "budget"
+msgstr "Budget or rate limit"
+
+msgid "sent"
+msgstr "Sent"
+
+msgid "unsent"
+msgstr "Skipped or unconfirmed"
+
+msgid "allowed"
+msgstr "Model call allowed"
+
+msgid "business_disabled"
+msgstr "Business disabled"
+
+msgid "policy_off"
+msgstr "Auto-reply disabled"
+
+msgid "not_allowed_session"
+msgstr "Session not allowed"
+
+msgid "no_send_capability"
+msgstr "Sending unavailable"
+
+msgid "config_error"
+msgstr "Settings unavailable"

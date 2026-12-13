@@ -22,6 +22,9 @@ from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote, urlsplit
 
 from src.identity.models import AccountRecord, PlatformRecord
+from src.services.webui_render.graphics import icon as svg_icon
+from src.services.webui_render.graphics import platform_symbol
+from src.services.webui_render.i18n_runtime import request_tr
 
 # --- 路由常量（3.0.0.txt §4「建议路由使用 /panel/platforms/{platform}/accounts/{account}/…」）---
 
@@ -51,7 +54,10 @@ SECTION_OTHER = "other"
 SECTION_APPS = "apps"
 SECTION_SYSTEM = "system"
 
-# 账号工作区页面名常量表（3.0.0.txt §4 各软件页面：收件箱/群管理/连接/诊断/应用 等）
+# 账号工作区页面名常量表（3.0.0.txt §4 各软件页面：收件箱/群管理/连接/诊断/应用 等）。
+# 中文页名是宿主默认语言（zh-CN）的回落常量；可见文案键为
+# ``nav.account_page.<page>``，渲染方经 ``account_page_label`` 取译文（L3b 的
+# platform_pages 正文页消费；本模块的 URL 契约不依赖译文）。
 ACCOUNT_PAGES = {
     "inbox": "收件箱",
     "chats": "会话",
@@ -105,6 +111,32 @@ LEGACY_ROUTE_MAP = {
 
 def _esc(value) -> str:
     return _html.escape("" if value is None else str(value))
+
+
+def account_page_label(page: str) -> str:
+    """账号工作区页名（可见文案）：有请求上下文时取 ``nav.account_page.<page>`` 译文，
+    否则回落 ``ACCOUNT_PAGES`` 内的宿主默认字面量；未知页名回落页名本身。"""
+    return request_tr(f"nav.account_page.{page}", ACCOUNT_PAGES.get(page, page))
+
+
+# 软件导航里的合成入口（总览/插件应用/系统）与「面板与诊断」固定项：展示名是
+# 宿主可翻译文案（用户内容/平台品牌名除外），按 platform_id 映射到资源键。
+_SYNTHETIC_LABEL_KEYS = {
+    "overview": "nav.platform.overview",
+    "apps": "nav.platform.apps",
+    "system": "nav.platform.system",
+    "appearance": "nav.platform.item.appearance",
+    "logs": "nav.platform.item.logs",
+    "account": "nav.platform.item.account",
+}
+
+
+def _item_label(item: "PlatformNavItem") -> str:
+    """导航项展示名：合成入口走资源键；软件/账号展示名是用户内容或平台品牌名，不翻译。"""
+    key = _SYNTHETIC_LABEL_KEYS.get(item.platform_id)
+    if key is None:
+        return item.display_name
+    return request_tr(key, item.display_name)
 
 
 # --- 导航数据结构 ---
@@ -251,7 +283,7 @@ def build_platform_nav(
         accounts_by_platform.setdefault(record.platform_id, []).append(record)
 
     items: list[PlatformNavItem] = [
-        _synthetic_item("overview", "总览", "📊", OVERVIEW_URL, SECTION_OVERVIEW, current_platform)
+        _synthetic_item("overview", "总览", "overview", OVERVIEW_URL, SECTION_OVERVIEW, current_platform)
     ]
 
     known = {p.platform_id: p for p in platforms}
@@ -273,8 +305,8 @@ def build_platform_nav(
             status_map, pending_map, current_platform, current_account, SECTION_OTHER,
         ))
 
-    items.append(_synthetic_item("apps", "插件应用", "🧩", APPS_URL, SECTION_APPS, current_platform))
-    items.append(_synthetic_item("system", "系统", "⚙️", SYSTEM_URL, SECTION_SYSTEM, current_platform))
+    items.append(_synthetic_item("apps", "插件应用", "plugins", APPS_URL, SECTION_APPS, current_platform))
+    items.append(_synthetic_item("system", "系统", "config", SYSTEM_URL, SECTION_SYSTEM, current_platform))
     return items
 
 
@@ -282,6 +314,7 @@ def build_platform_nav(
 
 
 _STATUS_BADGE = {
+    # status → (CSS 类, 宿主默认回落文案)；可见文案键 status.<state>（跨页复用状态词）
     "online": ("ok", "在线"),
     "connecting": ("warn", "连接中"),
     "degraded": ("warn", "降级"),
@@ -295,7 +328,8 @@ def _status_badge(status: str) -> str:
     entry = _STATUS_BADGE.get(status)
     if entry is None:
         return ""  # offline/disabled 不出角标，减少视觉噪音
-    css, label = entry
+    css, fallback = entry
+    label = request_tr(f"status.{status}", fallback)
     return f'<span class="badge {css}">{label}</span>'
 
 
@@ -306,11 +340,8 @@ def _status_badge_excluding(status: str, excluded: str) -> str:
 def _pending_badge(count: int) -> str:
     if count <= 0:
         return ""
-    return f'<span class="badge warn" title="{_PENDING_TITLE}">{count}</span>'
-
-
-def _icon_html(icon: str) -> str:
-    return f'<span class="nav-icon" aria-hidden="true">{_esc(icon)}</span>' if icon else ""
+    title = request_tr("nav.platform.pending_title", _PENDING_TITLE)
+    return f'<span class="badge warn" title="{_esc(title)}">{count}</span>'
 
 
 def _tab_link(url: str, text: str, badge_html: str = "", *, active: bool = False, icon: str = "") -> str:
@@ -318,71 +349,93 @@ def _tab_link(url: str, text: str, badge_html: str = "", *, active: bool = False
     current = ' aria-current="page"' if active else ""
     return (
         f'<a class="{css_class}" href="{_esc(url)}"{current}>'
-        f"{_icon_html(icon)}<span>{_esc(text)}</span>{badge_html}</a>"
+        f"{svg_icon(platform_symbol('', icon)) if icon else ''}<span>{_esc(text)}</span>{badge_html}</a>"
     )
 
 
-def _render_platform(item: PlatformNavItem) -> str:
-    """一个软件渲染为可折叠 ``<details>``（手机端折叠、桌面端展开，零 JS）。"""
+def _render_platform(item: PlatformNavItem, *, mobile: bool = True) -> str:
+    """手机端使用折叠组；桌面端使用软件链接与当前账号列表。"""
     opened = " open" if item.active else ""
     online_count = sum(1 for a in item.accounts if a.status == "online")
     if online_count:
         # 有在线账号时用计数角标代替聚合「在线」角标，避免重复
-        summary_badge = f'<span class="badge ok">{online_count} 在线</span>' + _status_badge_excluding(item.status, "online")
+        count_label = request_tr("nav.platform.online_count", f"{online_count} 在线", n=online_count)
+        summary_badge = f'<span class="badge ok">{count_label}</span>' + _status_badge_excluding(item.status, "online")
     else:
         summary_badge = _status_badge(item.status)
     any_account_active = any(a.active for a in item.accounts)
+    add_account = request_tr("nav.platform.add_account", "添加账号")
+    symbol = platform_symbol(item.platform_id, item.icon)
     rows = [
         f'<details class="nav-section platform-section" name="platform-nav-group"{opened}>',
-        f"<summary>{_icon_html(item.icon)}<span>{_esc(item.display_name)}</span>"
+        f"<summary>{svg_icon(symbol)}<span>{_esc(_item_label(item))}</span>"
         f"{summary_badge}{_pending_badge(item.pending_count)}</summary>",
         "<ul>",
-        f'<li>{_tab_link(item.url, "账号与连接", "", active=item.active and not any_account_active)}</li>',
+        f'<li>{_tab_link(item.url, request_tr("nav.platform.account_and_connections", "账号与连接"), "", active=item.active and not any_account_active)}</li>',
     ]
     for account in item.accounts:
         badge = _status_badge(account.status) + _pending_badge(account.pending_count)
         rows.append(f"<li>{_tab_link(account.url, account.account_display, badge, active=account.active)}</li>")
-    rows.append(f'<li>{_tab_link(add_account_url(item.platform_id), "＋ 添加账号", "")}</li>')
+    rows.append(f'<li>{_tab_link(add_account_url(item.platform_id), add_account, "", icon="add")}</li>')
     rows.append("</ul></details>")
+    if not mobile:
+        heading = _tab_link(item.url, _item_label(item), summary_badge + _pending_badge(item.pending_count),
+                            active=item.active and not any_account_active, icon=symbol)
+        accounts = "".join(
+            f'<li>{_tab_link(a.url, a.account_display, _status_badge(a.status) + _pending_badge(a.pending_count), active=a.active)}</li>'
+            for a in item.accounts
+        ) if item.active else ""
+        account_aria = request_tr("nav.platform.account_list_aria", "{display_name}账号",
+                                  display_name=item.display_name)
+        return heading + (f'<ul class="account-nav" aria-label="{_esc(account_aria)}">{accounts}</ul>' if accounts else "")
     return "".join(rows)
 
 
 def _render_platform_group(label: str, items: Sequence[PlatformNavItem], *,
-                           empty_hint: str = "", with_add_account: bool = False) -> str:
-    """软件分组：每个软件渲染为可折叠 ``<details>``（手机端折叠，零 JS）。"""
-    links = "".join(f"<li>{_render_platform(item)}</li>" for item in items)
+                           empty_hint: str = "", with_add_account: bool = False, mobile: bool = False) -> str:
+    """软件分组：每个软件渲染为可折叠 ``<details>``（手机端折叠，零 JS）。``label`` 为已翻译的分组名。"""
+    links = "".join(f"<li>{_render_platform(item, mobile=mobile)}</li>" for item in items)
     if not links and empty_hint:
         links = f'<li><p class="hint">{_esc(empty_hint)}</p></li>'
     if with_add_account:
-        links += f'<li>{_tab_link(ADD_ACCOUNT_URL, "＋ 添加账号", "")}</li>'
+        links += f'<li>{_tab_link(ADD_ACCOUNT_URL, request_tr("nav.platform.add_account", "添加账号"), "", icon="add")}</li>'
     if not links:
         return ""  # 空分组（如没有内置软件）不输出，避免噪音
+    if mobile:
+        opened = " open" if any(item.active for item in items) else ""
+        return (f'<details class="nav-section" name="panel-nav-group"{opened}>'
+                f'<summary>{_esc(label)}</summary><ul>{links}</ul></details>')
     return f'<div class="nav-group"><p class="nav-label">{_esc(label)}</p><ul>{links}</ul></div>'
 
 
-def _render_link_group(label: str, items: Sequence[PlatformNavItem], *, with_add_account: bool = False) -> str:
-    """合成入口（总览/插件应用/系统等一级页面）渲染为普通链接。"""
+def _render_link_group(label: str, items: Sequence[PlatformNavItem], *, with_add_account: bool = False,
+                       mobile: bool = False) -> str:
+    """合成入口（总览/插件应用/系统等一级页面）渲染为普通链接。``label`` 为已翻译的分组名。"""
     links = "".join(
         "<li>"
         + _tab_link(
-            item.url, item.display_name, _pending_badge(item.pending_count),
+            item.url, _item_label(item), _pending_badge(item.pending_count),
             active=item.active, icon=item.icon,
         )
         + "</li>"
         for item in items
     )
     if with_add_account:
-        links += f'<li>{_tab_link(ADD_ACCOUNT_URL, "＋ 添加账号", "")}</li>'
+        links += f'<li>{_tab_link(ADD_ACCOUNT_URL, request_tr("nav.platform.add_account", "添加账号"), "", icon="add")}</li>'
     if not links:
         return ""
+    if mobile:
+        opened = " open" if any(item.active for item in items) else ""
+        return (f'<details class="nav-section" name="panel-nav-group"{opened}>'
+                f'<summary>{_esc(label)}</summary><ul>{links}</ul></details>')
     return f'<div class="nav-group"><p class="nav-label">{_esc(label)}</p><ul>{links}</ul></div>'
 
 
-def render_platform_nav_html(nav: Sequence[PlatformNavItem], *, theme: str = "default") -> str:
+def render_platform_nav_html(nav: Sequence[PlatformNavItem], *, theme: str = "default", mobile: bool = False, desk_active: bool = False) -> str:
     """把 ``build_platform_nav`` 的结果渲染为零 JS 的服务端 HTML 片段。
 
     输出结构：``<nav class="tabs">`` 内按「总览 / 软件 / 其他软件 / 插件与系统」分节，
-    每个软件是 ``<details class="nav-section">``（含账号链接与「添加账号」）。
+    桌面按软件分组，手机端使用 ``details`` 折叠菜单与账号子级。
     全部类名复用 panel.css（.tabs/.tab/.nav-group/.nav-label/.nav-section/.badge/.hint），
     不写新 CSS 文件；``theme`` 仅作为 ``data-theme`` 钩子供后续主题级联。
     """
@@ -390,14 +443,21 @@ def render_platform_nav_html(nav: Sequence[PlatformNavItem], *, theme: str = "de
     for item in nav:
         by_section.setdefault(item.section, []).append(item)
     parts = [
-        f'<nav class="tabs platform-nav" data-theme="{_esc(theme)}" aria-label="软件与账号导航">',
-        _render_link_group("总览", by_section.get(SECTION_OVERVIEW, []), with_add_account=True),
-        _render_platform_group("软件", by_section.get(SECTION_PLATFORM, [])),
+        f'<nav class="tabs platform-nav" data-theme="{_esc(theme)}" aria-label="{request_tr("nav.platform.aria", "软件与账号导航")}">',
+        _render_link_group(request_tr("nav.platform.section.workspace", "工作台"), by_section.get(SECTION_OVERVIEW, []), with_add_account=True, mobile=mobile),
+        _render_platform_group(request_tr("nav.platform.section.platforms", "软件与账号"), by_section.get(SECTION_PLATFORM, []), mobile=mobile),
         _render_platform_group(
-            "其他软件", by_section.get(SECTION_OTHER, []),
-            empty_hint="尚未添加其他软件", with_add_account=True,
+            request_tr("nav.platform.section.other", "其他软件"), by_section.get(SECTION_OTHER, []),
+            empty_hint=request_tr("nav.platform.section.other_empty", "尚未添加其他软件"), mobile=mobile,
         ),
-        _render_link_group("插件与系统", by_section.get(SECTION_APPS, []) + by_section.get(SECTION_SYSTEM, [])),
+        _render_link_group(request_tr("nav.platform.section.tools", "工具与扩展"), by_section.get(SECTION_APPS, []) + by_section.get(SECTION_SYSTEM, []), mobile=mobile),
+        _render_link_group(request_tr("nav.platform.section.panel_diag", "面板与诊断"), [
+            PlatformNavItem("x-studio", request_tr("xdesk.studio", "X 创作工作台"), "x", "/panel/x"),
+            PlatformNavItem("workflows", request_tr("desk.title", "业务工作台"), "diagnostics", "/panel/workflows", active=desk_active),
+            PlatformNavItem("appearance", request_tr("nav.platform.item.appearance", "外观"), "appearance", "/panel?tab=appearance"),
+            PlatformNavItem("logs", request_tr("nav.platform.item.logs", "日志"), "logs", "/panel?tab=logs"),
+            PlatformNavItem("account", request_tr("nav.platform.item.account", "用户状态"), "account", "/panel?tab=account"),
+        ], mobile=mobile),
         "</nav>",
     ]
     return "".join(parts)

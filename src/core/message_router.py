@@ -7,17 +7,20 @@ if TYPE_CHECKING:  # pragma: no cover - 仅类型注解
     from src.plugins.manager import PluginManager
 
 from src.adapters import InternalEvent, OneBotEventParser  # 消息边界（Phase 5）
+from src.business.shared_commands import protected_command
+from src.business.threads import focus, mark_answer, mark_turn
 from src.config import Settings
 from src.core import name_mention as _name_mention
 from src.core.ai_gateway import AiGateway
 from src.core.budget_manager import BudgetManager
 from src.core.command_handler import CommandHandler
+from src.core.conversation import active_candidates, allow_memory, closed_turn, follow_up
 from src.core.memory_hook import apply_memory_update, record_self_claim
 from src.core.message_assembler import MessageAssembler
 from src.core.policy_engine import PolicyEngine
 from src.core.private_chat import handle_private_event
 from src.core.reply_dispatch import ReplyDispatchMixin
-from src.core.reply_guard import is_image_only_message, is_summoned, mention_gate_allows
+from src.core.reply_guard import cooldown_reason, is_image_only_message, is_summoned, mention_gate_allows
 from src.core.reply_plan import first_text
 from src.core.sanitizer import sanitize_untrusted_text
 from src.models import GroupMessage
@@ -104,7 +107,7 @@ class MessageRouter(ReplyDispatchMixin):
         self.assembler = MessageAssembler(config, ai_client, file_parser, self.global_state,
                                           resource_fetcher=resource_fetcher)
         # 指令处理 → CommandHandler
-        self.commands = CommandHandler(config, sender, memory_manager, prompt_manager)
+        self.commands = CommandHandler(config, sender, memory_manager, prompt_manager, meme_manager=meme_manager)
         # AI 预算/限速 → BudgetManager（外部可注入共享实例，供每日总结等复用同一计数）
         self.budget = budget or BudgetManager(config, self.global_state, sender)
         # 后台任务统一管理（TaskManager：注册/跟踪/异常记录/优雅关闭）
@@ -189,7 +192,7 @@ class MessageRouter(ReplyDispatchMixin):
         # ---- Phase 5：单点解析（OneBot raw → InternalEvent）；parse 不抛（未知→kind=unknown）----
         event = self._event_parser.parse(data)
         # 插件事件投递（受控运行时；领域 kind；插件异常被隔离，不阻塞主消息流程）
-        if self.plugin_manager is not None:
+        if self.plugin_manager is not None and not protected_command(event):
             try:
                 await self.plugin_manager.dispatch_event(event.kind, self._plugin_payload(event))
             except Exception as e:  # noqa: BLE001 - 插件系统异常绝不影响主流程
@@ -279,13 +282,17 @@ class MessageRouter(ReplyDispatchMixin):
 
         # 消息去重（在指令处理之前：NapCat 重投旧消息时，指令也不会重复执行）
         state = self.policy_engine.get_group_state(group_id)
-        if msg_id in state.processed_msg_ids:
+        if msg_id is not None and msg_id in state.processed_msg_ids:
             logger.debug("Message %s already processed", msg_id)
             _M_REJECTED.inc({"reason": "duplicate"})
             return
-        state.processed_msg_ids.append(msg_id)
+        if msg_id is not None:
+            state.processed_msg_ids.append(msg_id)
         _M_PROCESSED.inc()
 
+        workflow = getattr(self, "workflows", None)
+        if workflow and await workflow.legacy(event, group_id):
+            return
         full_text, image_descriptions, is_reply_to_bot, has_reply_to_other, has_at_others = await self.assembler.assemble(
             event, user_id, group_id, raw_time,
         )
@@ -307,19 +314,14 @@ class MessageRouter(ReplyDispatchMixin):
                 and getattr(self.config, "MEMORY_ENABLED", True),
             )
             claim, toxic = analysis.preference, analysis.toxic
-        repeat_key = "\n".join((full_text, *images)) if images else full_text
-        if (not toxic and full_text and getattr(self.config, "REPEAT_ENABLED", True)
-                and self.policy_engine.check_and_record_repeat(repeat_key, group_id)):
-            await self.sender.send_group_message(group_id, full_text)
-            self.policy_engine.record_bot_reply(group_id)
-            self.policy_engine.add_context(group_id, 0, full_text, is_bot=True)
-            return
         if not use_analyzer and detect_toxic:
             toxic = await self.ai_gateway.guarded_is_toxic(group_id, user_id, full_text)
         if toxic:
+            if workflow:
+                await workflow.flagged(event)
             now = time.time()
             if now - self.global_state.last_toxic_warning.get(group_id, 0) >= self.config.TOXIC_WARNING_COOLDOWN:
-                await self.sender.send_group_message(group_id, "居然有人在引战喔（坏笑，马上发消息给群主咪）")
+                await self.sender.send_group_message(group_id, "请先暂停一下，避免引战，尽量就事论事。")
                 self.global_state.last_toxic_warning.set(group_id, now)
                 self.policy_engine.record_bot_reply(group_id)
             return
@@ -340,8 +342,12 @@ class MessageRouter(ReplyDispatchMixin):
             full_text=full_text,
         )
 
+        named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
+        directed = is_mentioned or is_reply_to_bot or has_reply_to_other or has_at_others or named
         # 更新上下文
         self.policy_engine.add_context(group_id, user_id, full_text[:200], is_bot=False, digest_text=full_text)
+
+        turn = mark_turn(state.context, event, directed)
 
         # 梗知识消息缓冲（总结数据源；缓冲记录始终有界，避免开关切换瞬间丢数据）
         if self.meme_manager is not None and full_text and full_text.strip():
@@ -352,53 +358,61 @@ class MessageRouter(ReplyDispatchMixin):
             claim = clean_text[:100]
         if claim is not None:
             await record_self_claim(self.memory_manager, claim, user_id, group_id, msg_id)
-            if self.config.ONLY_REPLY_WHEN_AT or not _name_mention.detect(
-                msg, self.config, getattr(self, "group_nicknames", None)
-            ):
+            if self.config.ONLY_REPLY_WHEN_AT or not named:
                 return
+
+        # 只跟读群里多人共同说的原文，避免把引用、文件摘要、识图描述或点名当成复读。
+        if (not self.config.ONLY_REPLY_WHEN_AT and not directed and clean_text and full_text == clean_text and not images
+                and getattr(self.config, "REPEAT_ENABLED", True)
+                and self.policy_engine.check_and_record_repeat(clean_text, group_id, user_id)):
+            if await self.sender.send_group_message(group_id, clean_text):
+                self.policy_engine.record_bot_reply(group_id)
+                self.policy_engine.add_context(group_id, 0, clean_text, is_bot=True)
+            return
 
         # ---------- 决定是否回复 ----------
         if not getattr(self.config, "VISION_REPLY_ON_IMAGE", False) and is_image_only_message(
                 getattr(msg, "full_text", ""), clean_text):
             logger.info("image_only_skip group=%s", group_id, extra={"event": "image_only_skip"})
             return
-        should_reply = self._should_reply(msg)
+        should_reply = self._should_reply(msg, named=named)
+        if workflow:
+            workflow.trace(workflow.room(group_id), turn["relation"], "candidate" if should_reply else "listen")
         if not should_reply:
             return
 
-        # 防刷/冷却检查（ANTI_SPAM_ENABLED=false 时跳过，用户/机器人冷却均豁免）
-        anti_spam = getattr(self.config, "ANTI_SPAM_ENABLED", True)
-        if anti_spam:
-            # @ / 直接回复 bot = 明确召唤：绕过节流
-            if not is_summoned(is_mentioned, is_reply_to_bot) and not self.policy_engine.can_bot_reply(group_id):
+        blocked = cooldown_reason(self.config, self.policy_engine, msg)
+        if blocked:
+            if workflow:
+                workflow.trace(workflow.room(group_id), "reply", blocked)
+            if blocked == "bot_cooldown":
                 logger.info("bot_cooldown_skip group=%s", group_id, extra={"event": "bot_cooldown_skip"})
-                return
-
-            if not (is_mentioned or is_reply_to_bot):
-                if not self.policy_engine.can_user_reply(user_id, group_id):
-                    logger.debug(f"User {user_id} in cooldown, skip reply")
-                    return
-                self.policy_engine.update_user_time(user_id, group_id)
             else:
-                self.policy_engine.update_user_time(user_id, group_id)
-        else:
-            self.policy_engine.update_user_time(user_id, group_id)
+                logger.debug(f"User {user_id} in cooldown, skip reply")
+            return
+        self.policy_engine.update_user_time(user_id, group_id)
 
         # ---------- 调用 AI（guarded_chat 仍是唯一准入/扣减点）----------
         # 不扣预算也不发提示，避免被拒的消息白构建上下文与表情包上下文（fix.txt ③）
         if not await self.ai_gateway.precheck_allowed(group_id, user_id):
+            if workflow:
+                workflow.trace(workflow.room(group_id), "reply", "budget")
             logger.info("budget_rejected group=%s user=%s", group_id, user_id, extra={"event": "budget_rejected"})
             _M_REJECTED.inc({"reason": "budget"})
             return
         context_text = self.policy_engine.get_context_text(group_id, max_messages=150)
+        context_text = focus(state.context, turn, context_text)
         user_prompt = full_text if full_text.strip() else (
             f"用户刚刚发了一张图片，图片内容：{'; '.join(image_descriptions)}" if image_descriptions else "用户刚刚@了你，但没有说话。"
         )
         if self.sticker_manager and self.sticker_manager.is_enabled():
-            sticker_ctx = self.sticker_manager.build_sticker_context(image_paths=images)
+            suggest = getattr(self.sticker_manager, "suggest_for_message", None)
+            sticker_ctx = (suggest(group_id, clean_text, images) if callable(suggest)
+                           else self.sticker_manager.build_sticker_context(image_paths=images))
             if sticker_ctx:
+                # 候选描述不能当成用户的原话去触发梗、画像和语义记忆检索。
                 sticker_ctx, _ = sanitize_untrusted_text(sticker_ctx)
-                user_prompt = f"{user_prompt}\n\n{sticker_ctx}"
+                context_text += "\n\n" + sticker_ctx
         logger.info("policy_pass group=%s user=%s", group_id, user_id, extra={"event": "policy_pass"})
         reply, memory_update, denied = await self.guarded_chat(
             group_id,
@@ -409,6 +423,8 @@ class MessageRouter(ReplyDispatchMixin):
             **({"images": tuple(images)} if images else {}),
         )
         if denied:
+            if workflow:
+                workflow.trace(workflow.room(group_id), "reply", "budget")
             # 预算/限速拦截：静默跳过（不发送"喵？"兜底）
             logger.info("budget_rejected group=%s user=%s", group_id, user_id, extra={"event": "budget_rejected"})
             _M_REJECTED.inc({"reason": "budget"})
@@ -420,18 +436,25 @@ class MessageRouter(ReplyDispatchMixin):
             self._memory_disabled(group_id))
 
         # 兜底：仍空则给个兜底回复
-        if is_mentioned and not first_text(reply):  # 兜底：不被静默吞掉
+        has_sticker = bool(getattr(reply, "stickers", None))
+        if is_mentioned and not first_text(reply) and not has_sticker:  # 兜底：不被静默吞掉
             reply = "喵？"
 
-        if reply:
-            await self._dispatch_group_reply(reply, group_id, summoned=is_mentioned or is_reply_to_bot)
+        if reply or has_sticker:
+            sent = await self._dispatch_group_reply(reply, group_id, summoned=is_mentioned or is_reply_to_bot,
+                                                    request_text=clean_text)
+            # 发送期间如果有新的发言，不把交错的对话误归到本轮。
+            if workflow:
+                workflow.trace(workflow.room(group_id), "reply", "sent" if sent else "unsent")
+            if sent and first_text(reply):
+                mark_answer(state.context, turn, has_sticker, user_id)
 
     # ---------- 统一 AI 准入层（委托 AiGateway；防上帝类） ----------
     def _get_group_breaker(self, group_id: int) -> CircuitBreaker:
         """群级熔断器（委托 AiGateway；兼容旧调用）。"""
         return self.ai_gateway._get_group_breaker(group_id)
 
-    def _should_reply(self, msg: GroupMessage) -> bool:
+    def _should_reply(self, msg: GroupMessage, *, named=None) -> bool:
         if self.config.ONLY_REPLY_WHEN_AT:
             if msg.is_mentioned or msg.is_reply_to_bot:
                 return True
@@ -440,21 +463,25 @@ class MessageRouter(ReplyDispatchMixin):
             # 直接回复花璃消息 / 喊花璃名字 = 明确点名，必回
             if msg.is_reply_to_bot:
                 return True
-            if _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None)):
+            if named is None:
+                named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
+            if named:
                 return True
             if msg.is_mentioned:
                 # @ 门：默认真实 @ 必回；桥接部署可开 MENTION_REPLY_GATE_ENABLED 限频
                 return mention_gate_allows(self.config)
-            if self.policy_engine.should_reply_by_context(msg.group_id):
+            if msg.has_at_others or msg.has_reply_to_other or closed_turn(msg.clean_text):
+                return False
+            state = getattr(self.policy_engine, "groups", {}).get(msg.group_id)
+            if (state is not None and getattr(self.config, "PROACTIVE_MESSAGE_MAX_PROBABILITY", 0.05) > 0
+                    and follow_up(state, msg.user_id, msg.full_text or msg.clean_text, time.time())):
                 return True
-            return False
+            return self.policy_engine.should_reply_by_context(msg.group_id)
 
     # ---------- 群级记忆隐私开关（P3-13） ----------
     def _memory_disabled(self, group_id: int) -> bool:
-        disabled = self.config.MEMORY_DISABLED_GROUPS
-        return bool(disabled) and group_id in disabled
+        return not allow_memory(self.config, group_id)
 
-    # ---------- 存档 ----------
     # ---------- 文件上传 ----------
     def _handle_group_upload(self, event: InternalEvent):
         file_data = event.notice_file or {}
@@ -540,30 +567,32 @@ class MessageRouter(ReplyDispatchMixin):
             if not self.global_state.ws_connected:
                 continue
 
-            allowed_groups = self.config.ALLOWED_GROUP_IDS
-
-            # ✅ 修复：如果白名单为空（None 或 []），表示允许所有群
-            if not allowed_groups:
-                # 从所有有上下文的群中随机选一个
-                active_groups = list(self.policy_engine.groups.keys())
-                if not active_groups:
-                    logger.debug("No active groups with context, skip active chat")
-                    continue
-                target_group = random.choice(active_groups)
-            else:
-                # 有白名单则从白名单中随机选
-                target_group = random.choice(allowed_groups)
-
+            if self.config.ONLY_REPLY_WHEN_AT or not getattr(self.config, "PROACTIVE_CHAT_ENABLED", True):
+                continue
+            candidates, weights = active_candidates(
+                self.policy_engine.groups, self.config.ALLOWED_GROUP_IDS, time.time())
+            if not candidates:
+                continue
+            target_group = random.choices(candidates, weights=weights, k=1)[0]
+            latest = self.policy_engine.groups[target_group].context[-1]
             if not self.policy_engine.should_active_chat(target_group):
                 continue
-            await self._do_active_chat(target_group)
+            await self._do_active_chat(target_group, latest)
 
-    async def _do_active_chat(self, group_id: int):
+    async def _do_active_chat(self, group_id: int, latest=None):
         # 主动聊天也吃并发额度，防止与突发群消息叠加打爆 API
         async with self.process_semaphore:
-            await self._do_active_chat_inner(group_id)
+            await self._do_active_chat_inner(group_id, latest)
 
-    async def _do_active_chat_inner(self, group_id: int):
+    def _active_turn_current(self, group_id, latest):
+        state = self.policy_engine.groups.get(group_id)
+        return (group_id > 0 and self._in_whitelist(group_id) and self.global_state.ws_connected
+                and not self.config.ONLY_REPLY_WHEN_AT and getattr(self.config, "PROACTIVE_CHAT_ENABLED", True)
+                and self.policy_engine.active_chat.window_open(group_id)
+                and state and state.context and state.context[-1] is latest
+                and time.time() - latest["time"] <= 1800)
+
+    async def _do_active_chat_inner(self, group_id: int, latest=None):
         context_text = self.policy_engine.get_context_text(group_id, max_messages=150)
         if not context_text:
             logger.debug(f"No context for group {group_id}, skip active")
@@ -571,6 +600,8 @@ class MessageRouter(ReplyDispatchMixin):
         # 主动聊天提示词只留通用框架；人格名/规则由人格系统注入（跟随当前 Persona）
         persona_name = self.persona_manager.resolve_persona_name(group_id) if self.persona_manager else "花璃"
         for _attempt in range(3):
+            if latest is not None and not self._active_turn_current(group_id, latest):
+                return
             prompt = (
                 f"你现在就是QQ群里的{persona_name}，正在自然地跟群友聊天。\n"
                 "没有人在叫你。\n"
@@ -594,7 +625,9 @@ class MessageRouter(ReplyDispatchMixin):
                 break
             if not reply:
                 break
-            if self.policy_engine.is_duplicate_reply(group_id, reply):
+            if latest is not None and not self._active_turn_current(group_id, latest):
+                return
+            if self.policy_engine.is_duplicate_reply(group_id, first_text(reply)):
                 await asyncio.sleep(1)
                 continue
             success = await self._send_reply(reply, group_id=group_id)
@@ -609,4 +642,6 @@ class MessageRouter(ReplyDispatchMixin):
         """AI 准入：AI_ENABLED=false 时不走 AI；其余委托 AiGateway（熔断/预算/人格/知识/重试）。"""
         if not getattr(self.config, "AI_ENABLED", True):
             return None, None, False
+        if group_id and user_id and getattr(self, "workflows", None):
+            return await self.workflows.legacy_chat(group_id, user_id, kwargs)
         return await self.ai_gateway.guarded_chat(group_id, user_id, **kwargs)

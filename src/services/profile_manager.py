@@ -4,11 +4,12 @@
 - MemoryManager 是「按用户的事实便签」：模型对话中即兴抽取，键值/便签式，短文本
 - BlossomMemory 是「按群的语义检索库」：向量召回，按消息原文建索引
 - 画像是「按群的结构化人物档案」：每天由 digest 同管线从当天对话里提炼，
-  merge 语义更新（保留仍成立的、淘汰过时的），注入本群活跃成员的画像块
+  版本化 merge（同字段新值 → 旧值标记过期、进 history，不删除数据）
 
 存储：SQLite 一张表 profiles(group_id, user_id, nickname, sections, updated_at)，
-sections 为 JSON 字符串：{personality: {"text": ..., "ts": ...}, ...}，
-每个字段带独立时间戳——merge 时按字段级 TTL 淘汰过时信息（PROFILE_SECTION_TTL_DAYS）。
+sections 为 JSON 字符串：{personality: {"text":..., "ts":..., "status":...,
+"written_at":..., "history": [旧版本...]}, ...}——每个字段独立时间戳，
+超过 PROFILE_SECTION_TTL_DAYS 没更新的字段标记 expired（保留历史）。
 
 安全（与 MemoryManager 同一套代码层闸门，P1 边界）：
 - 提取来源是模型输出（不可信数据）：落库前每个字段过 _sanitize_section 清洗
@@ -93,6 +94,56 @@ def _sanitize_section(text: str, limit: int = _SECTION_MAX_CHARS) -> Optional[st
     return t
 
 
+def _normalize_entry(value) -> Optional[Dict]:
+    """把单个 section 归一为版本化结构 {text, ts, status, written_at, history}。
+
+    兼容三种历史格式：旧版纯字符串、{text,ts} 字典、已带 status/written_at 的 3.1 结构。
+    text 为空的条目返回 None。
+    """
+    if isinstance(value, dict):
+        text = str(value.get("text") or "").strip()
+        if not text:
+            return None
+        ts = value.get("ts")
+        if not isinstance(ts, (int, float)):
+            ts = None
+        written_at = value.get("written_at")
+        if not isinstance(written_at, (int, float)):
+            written_at = ts
+        history = [h for h in (value.get("history") or [])
+                   if isinstance(h, dict) and str(h.get("text") or "").strip()]
+        return {"text": text, "ts": ts,
+                "status": str(value.get("status") or "current"), "written_at": written_at,
+                "history": history}
+    if isinstance(value, str) and value.strip():
+        # 兼容旧版（纯字符串 sections，无时间戳）→ ts=None 表示永不过期
+        return {"text": value.strip(), "ts": None, "status": "current",
+                "written_at": None, "history": []}
+    return None
+
+
+def _entry_text(value) -> str:
+    entry = _normalize_entry(value)
+    return entry["text"] if entry else ""
+
+
+def _entry_status(value) -> str:
+    entry = _normalize_entry(value)
+    return entry["status"] if entry else "current"
+
+
+def _mark_entry_expired(secs: Dict, label: str) -> None:
+    """把一个 current section 标记过期： 内容挪进 history，数据不删除。"""
+    entry = _normalize_entry(secs.get(label))
+    if entry is None or entry["status"] == "expired":
+        return
+    history = list(entry["history"])
+    history.insert(0, {"text": entry["text"], "ts": entry["ts"],
+                       "written_at": entry["written_at"], "status": "expired"})
+    secs[label] = {"text": entry["text"], "ts": entry["ts"], "status": "expired",
+                   "written_at": entry["written_at"], "history": history}
+
+
 class ProfileStore:
     """群友画像持久化（SQLite，每群每用户一行）。"""
 
@@ -128,14 +179,9 @@ class ProfileStore:
             return {}
         out = {}
         for label, value in data.items():
-            if isinstance(value, dict):
-                text = str(value.get("text") or "").strip()
-                ts = value.get("ts")
-                if text and isinstance(ts, (int, float)):
-                    out[str(label)] = {"text": text, "ts": float(ts)}
-            elif isinstance(value, str) and value.strip():
-                # 兼容旧版（纯字符串 sections，无时间戳）→ ts=None 表示永不过期
-                out[str(label)] = {"text": value.strip(), "ts": None}
+            entry = _normalize_entry(value)
+            if entry is not None:
+                out[str(label)] = entry
         return out
 
     def load(self, group_id: int, user_id: int) -> Optional[Dict]:
@@ -213,36 +259,45 @@ class ProfileStore:
 
 def merge_sections(old: Optional[Dict], new: Dict,
                    ttl_days: int = 0, now: Optional[float] = None) -> Dict:
-    """画像 merge：新字段覆盖旧字段，空值不动；超过 ttl_days 没更新的字段淘汰。
+    """画像版本化 merge（3.1）：同 section 新值 → 旧内容标记过期而非丢弃。
 
-    - old/new 的 sections 结构：{label: {"text": ..., "ts": ...}}（ts=None 永不过期）
+    - 结构：{label: {"text": ..., "ts": ..., "status": "current"|"expired",
+      "written_at": ..., "history": [旧版本...]}}（history 新的在前）
+    - new 里同 label 的不同值：旧 current 折叠进 history 标 expired，新值写 current；
+      完全相同的值不产生版本，也不改写原写入时间
+    - 旧 ttl_days 参数保留兼容，但不再自动使当前事实过期
     - new 里的字段一律按「当前时间」刷新（今天又被提及 = 仍然成立）
-    - ttl_days<=0 时关闭淘汰（与旧版行为一致）；否则老字段到期直接丢弃——
-      「他上个月说喜欢玩 X，但一个月没再提也没更新」就不再当作画像
     """
     merged: Dict[str, Dict] = {}
     cur = now if now is not None else time.time()
     for label, value in (old or {}).items():
-        if not isinstance(value, dict):
+        entry = _normalize_entry(value)
+        if entry is None:
             continue
-        text = str(value.get("text") or "").strip()
-        if not text:
-            continue
-        ts = value.get("ts")
-        if ttl_days > 0 and isinstance(ts, (int, float)) and (cur - float(ts)) > ttl_days * 86400:
-            continue  # 过时淘汰
-        merged[label] = {"text": text, "ts": ts}
+        merged[label] = entry
     for label, value in (new or {}).items():
         text = str(value or "").strip()
         if not text:
             continue
-        merged[label] = {"text": text[:_SECTION_MAX_CHARS], "ts": cur}
+        text = text[:_SECTION_MAX_CHARS]
+        prev = merged.get(label)
+        if prev is not None and prev["status"] == "current" and prev["text"] == text:
+            continue
+        history: List[Dict] = []
+        if prev is not None:
+            history = list(prev["history"])
+            # 旧版本（无论何种状态）折叠进历史，新值成为 current
+            history.insert(0, {"text": prev["text"], "ts": prev["ts"],
+                               "written_at": prev["written_at"], "status": "expired"})
+        merged[label] = {"text": text, "ts": cur, "status": "current",
+                         "written_at": cur, "history": history}
     return merged
 
 
 def build_profile_block(rows: List[Tuple[int, Dict]]) -> str:
     """把画像列表渲染成注入用的文本块（空列表返回空串）。
 
+    只输出 status=current 的 section（历史版本不注入 LLM，经画像历史追溯）。
     渲染为「用户123（小花）— 性格: ...; 喜好: ...」的单行格式，
     与群聊记录同处不可信数据区。
     """
@@ -255,11 +310,9 @@ def build_profile_block(rows: List[Tuple[int, Dict]]) -> str:
         head = "用户" + str(uid) + ("（" + nick + "）" if nick else "")
         parts = []
         for label in SECTION_ORDER:
-            value = secs.get(label)
-            if isinstance(value, dict):
-                v = str(value.get("text") or "").strip()
-            else:
-                v = str(value or "").strip()
+            if _entry_status(secs.get(label)) != "current":
+                continue
+            v = _entry_text(secs.get(label))
             if v:
                 parts.append(SECTION_LABELS.get(label, label) + ": " + v)
         if parts:
@@ -321,7 +374,7 @@ class MemberProfileService:
         prompt = day_text + "\n\n" + PROFILE_INSTRUCTION
         try:
             reply, _ = await self.ai.chat_once(
-                prompt, context="（画像任务，无历史上下文）", custom_prompt="profile",
+                prompt, context="（画像任务，无历史上下文）", custom_prompt="profile", purpose="profile",
                 max_tokens=int(getattr(self.config, "PROFILE_MAX_TOKENS", 2048) or 2048))
             if self.budget is not None:
                 self.budget.spend(group_id)  # 计入共享预算（不通知）
@@ -395,14 +448,23 @@ class MemberProfileService:
         """注入用：本群最近活跃成员画像块（空=不注入）。
 
         user_id 给出时做**跨记忆协调**：当前发言人的画像字段若与其长期记忆
-        矛盾（例如记忆里「戒奶茶了」而画像是「喜好: 奶茶」），该字段会被剔除——
-        记忆库是即时的、画像是每日批量提炼的，两者冲突时以记忆为准。
+        矛盾（例如记忆里「戒奶茶了」而画像是「喜好: 奶茶」），该字段被标记为
+        expired（旧版是直接剔除）——记忆库是即时的、画像是每日批量提炼的，
+        两者冲突时以记忆为准，旧画像值进历史保留、不删除。
         """
         rows = self.store.group_profiles(group_id, limit=self.max_members)
+        # 群里最近活跃的人再多，本轮发言者也不应被挤出有限的画像窗口。
+        if user_id and self.max_members > 0:
+            speaker = next((row for uid, row in rows if uid == user_id), None)
+            if speaker is None:
+                speaker = self.store.load(group_id, user_id)
+            if speaker:
+                others = [(uid, row) for uid, row in rows if uid != user_id]
+                rows = [(user_id, speaker), *others[:self.max_members - 1]]
         if user_id is None or self.memory_manager is None:
             return build_profile_block(rows)
         try:
-            notes = self.memory_manager.get_user_notes(user_id, group_id)
+            notes = self.memory_manager.get_current_notes(user_id, group_id)
         except Exception:  # noqa: BLE001 - 记忆读取失败不阻塞画像注入
             return build_profile_block(rows)
         if not notes:
@@ -410,52 +472,50 @@ class MemberProfileService:
         filtered = []
         for uid, profile in rows:
             if uid == user_id:
-                profile = self._drop_contradicted(uid, profile, notes)
+                profile = self._expire_contradicted(group_id, uid, profile, notes)
             filtered.append((uid, profile))
         return build_profile_block(filtered)
 
-    @staticmethod
-    def _drop_contradicted(uid: int, profile: Dict, notes: List[str]) -> Dict:
-        """剔除与该用户长期记忆矛盾的字段（复用 MemoryManager 的矛盾判定）。"""
+    def _expire_contradicted(self, group_id: int, uid: int, profile: Dict, notes: List[str]) -> Dict:
+        """把与当前发言人 current 记忆矛盾的画像字段标记过期（旧版为剔除）。"""
         from src.services.memory_manager import MemoryManager
         secs = profile.get("sections") or {}
-        kept = {}
-        for label, value in secs.items():
-            text = str((value or {}).get("text") or "") if isinstance(value, dict) else str(value or "")
-            drop = False
-            if text:
-                for note in notes:
-                    if MemoryManager._is_contradiction(text, note):
-                        drop = True
-                        logger.info("profile_field_dropped user=%s label=%s vs note=%s",
-                                    uid, label, note[:30],
-                                    extra={"event": "profile_field_dropped", "user": uid,
-                                           "label": label})
-                        break
-            if not drop:
-                kept[label] = value
-        return {"nickname": profile.get("nickname"), "sections": kept}
+        changed = False
+        for label in list(secs.keys()):
+            text = _entry_text(secs.get(label))
+            if not text or _entry_status(secs.get(label)) != "current":
+                continue
+            if any(MemoryManager._is_contradiction(text, note) for note in notes if note):
+                _mark_entry_expired(secs, label)
+                changed = True
+                logger.info("profile_field_expired user=%s label=%s vs note=%s",
+                            uid, label, text[:30],
+                            extra={"event": "profile_field_expired", "user": uid,
+                                   "label": label})
+        if changed:
+            self.store.upsert(group_id, uid, str(profile.get("nickname") or ""), secs)
+        return {"nickname": profile.get("nickname"), "sections": secs}
 
     # ---------- 管理（Web UI / 命令） ----------
     def enabled(self) -> bool:
         return bool(getattr(self.config, "PROFILE_ENABLED", False))
 
     def list_group_profiles(self, group_id: int, *, limit: int = 500, offset: int = 0) -> List[Dict]:
-        """群里全部画像（Web UI 展示用；带字段级时间戳）。"""
+        """群里全部画像（Web UI 展示用；只列 current 字段，带状态与写入时间）。"""
         rows = self.store.group_profiles(group_id, limit=limit, offset=offset)
         out = []
         for uid, profile in rows:
             secs = profile.get("sections") or {}
             sections = []
             for label in SECTION_ORDER:
-                value = secs.get(label)
-                text = str((value or {}).get("text") or "") if isinstance(value, dict) else ""
-                ts = (value or {}).get("ts") if isinstance(value, dict) else None
-                if text:
-                    sections.append({
-                        "label": label, "name": SECTION_LABELS.get(label, label),
-                        "text": text, "ts": ts,
-                    })
+                entry = _normalize_entry(secs.get(label))
+                if entry is None or entry["status"] != "current":
+                    continue
+                sections.append({
+                    "label": label, "name": SECTION_LABELS.get(label, label),
+                    "text": entry["text"], "ts": entry["ts"],
+                    "status": entry["status"], "written_at": entry["written_at"],
+                })
             if not sections:
                 continue
             out.append({
@@ -490,15 +550,16 @@ class MemberProfileService:
         return self.store.clear_group(group_id)
 
     def describe(self, group_id: int, user_id: int) -> str:
-        """/profile 命令的人类可读输出（空画像返回空串）。"""
+        """/profile 命令的人类可读输出（空画像返回空串；只输出当前字段）。"""
         profile = self.profile_of(group_id, user_id)
         if not profile:
             return ""
         secs = profile.get("sections") or {}
         parts = []
         for label in SECTION_ORDER:
-            value = secs.get(label)
-            text = str((value or {}).get("text") or "") if isinstance(value, dict) else ""
+            if _entry_status(secs.get(label)) != "current":
+                continue
+            text = _entry_text(secs.get(label))
             if text:
                 parts.append(SECTION_LABELS.get(label, label) + "：" + text)
         if not parts:

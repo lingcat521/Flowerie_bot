@@ -19,6 +19,8 @@ async def no_store_html(request, handler):
     if getattr(resp, "content_type", "") == "text/html":
         resp.headers["Cache-Control"] = "no-store, must-revalidate"
         resp.headers["Pragma"] = "no-cache"
+    if isinstance(resp, web.HTTPException):
+        raise resp
     return resp
 
 

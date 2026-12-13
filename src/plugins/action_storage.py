@@ -31,7 +31,7 @@ class StorageActionsMixin:
         if action_type == "kv_set":
             value = payload.get("value")
             serialized = _json_dumps(value) if not isinstance(value, str) else value
-            if len(serialized) > 64 * 1024:
+            if len(serialized.encode("utf-8")) > 64 * 1024:
                 return {"ok": False, "error": "kv 值过大（>64KB）"}
             self.repository.set_plugin_kv(plugin_id, key, serialized)
             return {"ok": True, "key": key}
@@ -48,7 +48,7 @@ class StorageActionsMixin:
 
     async def _act_file_write(self, plugin_id: str, action_type: str, payload: Dict[str, Any]) -> dict:
         rel = str(payload.get("path") or "").strip()
-        data = str(payload.get("data") or "")[:256 * 1024]
+        data = str(payload.get("data") or "")
         return self._file_write(plugin_id, rel, data)
 
 

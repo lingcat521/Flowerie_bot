@@ -84,3 +84,11 @@ class TestBudgetPeek(unittest.TestCase):
         mgr.global_state.group_ai_budget_count[10] = 999
         self.assertEqual(mgr.peek(10, 1), (True, ""))
 
+
+
+def test_group_rejection_preserves_other_group_budget():
+    mgr = _mgr(_cfg(DAILY_AI_CALL_BUDGET=2, GROUP_DAILY_AI_CALL_BUDGET=1))
+    assert mgr.check(10, 1) == (True, "")
+    assert mgr.check(10, 2) == (False, "group")
+    assert mgr.check(20, 2) == (True, "")
+    assert mgr.global_state.ai_budget_count == 2

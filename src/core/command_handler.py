@@ -2,8 +2,11 @@
 
 from contextvars import ContextVar
 from typing import Optional
+from unicodedata import normalize
 
+from src.business.privacy import sensitive
 from src.config import Settings
+from src.core.conversation import allow_memory
 from src.services.memory_manager import MemoryManager
 from src.services.prompt_manager import PromptManager
 from src.services.sender import Sender
@@ -23,10 +26,11 @@ class CommandHandler:
     """
 
     def __init__(self, config: Settings, sender: Sender, memory_manager: MemoryManager,
-                 prompt_manager: PromptManager = None, profile_service=None, admin_service=None):
+                 prompt_manager: PromptManager = None, profile_service=None, admin_service=None, meme_manager=None):
         self.config = config
         self.sender = sender
         self.memory_manager = memory_manager
+        self.meme_manager = meme_manager
         self.prompt_manager = prompt_manager
         # 群友画像服务（/profile 命令的数据源；main 按开关在构造后注入）
         self.profile_service = profile_service
@@ -64,7 +68,10 @@ class CommandHandler:
             await self._cmd_help(group_id, is_admin)
             return True
         if cmd == "/memory":
-            await self._cmd_memory(user_id, group_id)
+            await self._cmd_memory(user_id, group_id, arg)
+            return True
+        if cmd in ("/梗", "/meme") and self.meme_manager is not None and group_id > 0:
+            await self._cmd_meme(group_id, arg)
             return True
         if cmd == "/forget":
             await self._cmd_forget(user_id, group_id, arg)
@@ -250,7 +257,7 @@ class CommandHandler:
         lines = [
             f"{nick}指令菜单：",
             "/help 显示本菜单",
-            "/memory 看看我记住了你什么",
+            "/memory [关键词] 查看自己的当前记忆",
             "/forget 关键词 删掉包含该词的记忆",
             "/forget_me 清空我对你的全部记忆",
             "/profile 看看我对你的群友画像",
@@ -258,18 +265,43 @@ class CommandHandler:
             "/mute QQ号 [时长] 禁言（如 /mute 123456 10m）",
             "/unmute QQ号 解除禁言",
         ]
+        if self.meme_manager is not None and group_id > 0:
+            lines.append("/梗 词语或原句 查询本群用法")
         if is_admin:
             lines.append("/memory_clear 清空本群所有记忆（管理员）")
             lines.append("/memory_dump 导出本群记忆（管理员）")
         lines.append(f"另外 @{self.config.BOT_NICKNAME} 或在群里聊天就有机会被{self.config.BOT_NICKNAME}接话～")
         await self._reply(group_id, "\n".join(lines))
 
-    async def _cmd_memory(self, user_id: int, group_id: int) -> None:
-        notes = self.memory_manager.get_user_notes(user_id, group_id)
+    async def _cmd_meme(self, group_id, arg):
+        if not arg:
+            await self._reply(group_id, "用法：/梗 词语或原句，例如 /梗 电子宠物")
+            return
+        rows = self.meme_manager.retrieve_matches(group_id, arg[:300], max_items=3)
+        lines = []
+        for row in rows:
+            qualifier = "（待确认）" if row.get("confidence") == "low" else ""
+            lines.append(f"{row['term']}{qualifier}：{row['meaning'][:120]}")
+        await self._reply(group_id, "\n".join(lines) or "本群还没有这条释义。")
+
+    async def _cmd_memory(self, user_id: int, group_id: int, arg: str = "") -> None:
+        if not allow_memory(self.config, group_id):
+            await self._reply(group_id, "当前会话已关闭长期记忆。")
+            return
+        read = getattr(self.memory_manager, "get_current_notes", None) or self.memory_manager.get_user_notes
+        notes = read(user_id, group_id)
+        if group_id > 0:
+            notes = [note for note in notes if not sensitive(note)]
+        if arg:
+            keyword = normalize("NFKC", arg).casefold()
+            notes = [n for n in notes if keyword in normalize("NFKC", n).casefold()]
+            if not notes:
+                await self._reply(group_id, "没有找到匹配的当前记忆。")
+                return
         if not notes:
             await self._reply(group_id, "关于你的记忆：目前一条都没有哦")
         else:
-            snippet = "；".join(notes[-10:])[:200]
+            snippet = "；".join(reversed(notes[-10:]))[:200]
             await self._reply(group_id, f"关于你的记忆：{snippet}")
 
     async def _cmd_forget(self, user_id: int, group_id: int, arg: str) -> None:
@@ -277,6 +309,8 @@ class CommandHandler:
             await self._reply(group_id, "用法：/forget 关键词（删除包含该词的记忆）")
             return
         removed = await self.memory_manager.remove_notes_containing(user_id, group_id, arg)
+        if getattr(self, "forget_shared", None):
+            removed += await self.forget_shared(group_id, user_id, arg)
         if removed:
             await self._reply(group_id, f"已删除 {removed} 条包含「{arg[:20]}」的记忆")
         else:
@@ -284,13 +318,15 @@ class CommandHandler:
 
     async def _cmd_forget_me(self, user_id: int, group_id: int) -> None:
         removed = await self.memory_manager.clear_user_memory(user_id, group_id)
+        if getattr(self, "forget_shared", None):
+            removed += await self.forget_shared(group_id, user_id)
         if removed:
             await self._reply(group_id, f"已清空关于你的 {removed} 条记忆")
         else:
             await self._reply(group_id, "你还没有被我记住什么")
 
     async def _cmd_memory_clear(self, group_id: int) -> None:
-        group_cleared = 0
+        group_cleared = await self.forget_shared(group_id) if getattr(self, "forget_shared", None) else 0
         for uid, gid in self.memory_manager.iter_user_groups():
             if gid == group_id:
                 group_cleared += await self.memory_manager.clear_user_memory(uid, group_id)
@@ -302,8 +338,8 @@ class CommandHandler:
             await self._reply(group_id, "群友画像功能没有开启哦（PROFILE_ENABLED）")
             return
         desc = self.profile_service.describe(group_id, user_id)
-        if not desc:
-            await self._reply(group_id, "我还没有记住你的画像，多在群里聊聊吧～")
+        if not desc or (group_id > 0 and sensitive(desc)):
+            await self._reply(group_id, "目前没有可展示的画像。")
             return
         await self._reply(group_id, desc[:300])
 
@@ -311,7 +347,7 @@ class CommandHandler:
         lines = []
         for uid, gid in self.memory_manager.iter_user_groups():
             if gid == group_id:
-                notes = self.memory_manager.get_user_notes(uid, group_id)
+                notes = [n for n in self.memory_manager.get_user_notes(uid, group_id) if not sensitive(n)]
                 if notes:
                     lines.append(f"用户{uid}: " + "；".join(notes[-5:])[:100])
         dump = "\n".join(lines) if lines else "本群暂无记忆"

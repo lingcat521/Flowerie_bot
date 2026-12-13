@@ -36,7 +36,7 @@ class ActiveChatManager:
             self.cooldown = CooldownManager(self.config, self.groups, self.global_state)
         return self.cooldown.can_bot_reply(group_id)
 
-    def should_active_chat(self, group_id: int) -> bool:
+    def window_open(self, group_id: int) -> bool:
         now = time.time()
         if now - self.global_state.last_active_chat_time < self.config.ACTIVE_CHAT_COOLDOWN:
             return False
@@ -45,13 +45,14 @@ class ActiveChatManager:
         if not self.can_bot_reply(group_id):
             return False
         hour = time.localtime(now).tm_hour
-        if self.config.NIGHT_SILENCE_START <= hour < self.config.NIGHT_SILENCE_END:
+        start, end = self.config.NIGHT_SILENCE_START, self.config.NIGHT_SILENCE_END
+        if (start <= hour < end) or (start > end and (hour >= start or hour < end)):
             return False
-        # 主动聊天循环触发概率（原硬编码 0.10，现走配置，默认值不变）
-        prob = float(getattr(self.config, "ACTIVE_CHAT_PROBABILITY", 0.10) or 0.10)
-        if random.random() < prob:
-            return True
-        return False
+        return float(getattr(self.config, "ACTIVE_CHAT_PROBABILITY", 0.10)) > 0
+
+    def should_active_chat(self, group_id: int) -> bool:
+        # 只抽一次，生成结束时仅复核是否仍允许发言。
+        return self.window_open(group_id) and random.random() < float(getattr(self.config, "ACTIVE_CHAT_PROBABILITY", 0.10))
 
     def record_active_chat(self) -> None:
         now = time.time()
@@ -63,6 +64,6 @@ class ActiveChatManager:
             self.global_state.consecutive_active_count = 1
         if self.global_state.consecutive_active_count >= 2:
             # 连续主动发言后的冷却（原硬编码 1800 秒，现走配置，默认值不变）
-            cooldown = int(getattr(self.config, "ACTIVE_CHAT_CONSECUTIVE_COOLDOWN_SECONDS", 1800) or 1800)
+            cooldown = int(getattr(self.config, "ACTIVE_CHAT_CONSECUTIVE_COOLDOWN_SECONDS", 1800))
             self.global_state.active_cooldown_until = now + cooldown
             logger.info("Entered %ds active cooldown after 2 consecutive active chats", cooldown)

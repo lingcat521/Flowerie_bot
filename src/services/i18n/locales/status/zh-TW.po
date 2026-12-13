@@ -1,0 +1,35 @@
+# Flowerie i18n status 命名空间资源 — zh-TW (P0)
+# 机器草译待校（L5 翻译交付卡验收前为草稿质量）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 连接状态：在线
+msgid "online"
+msgstr "上線"
+
+#. 连接状态：连接中
+msgid "connecting"
+msgstr "連線中"
+
+#. 连接状态：降级
+msgid "degraded"
+msgstr "降級"
+
+#. 连接状态：离线
+msgid "offline"
+msgstr "離線"
+
+#. 连接状态：已禁用
+msgid "disabled"
+msgstr "已停用"
+
+#. 连接状态：待认领
+msgid "unclaimed"
+msgstr "待認領"
+
+#. 连接状态：未知（兜底）
+msgid "unknown"
+msgstr "未知"

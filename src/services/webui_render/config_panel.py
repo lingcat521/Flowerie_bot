@@ -8,6 +8,8 @@ from src.services.webui_render.category_constants import (  # 单源
 from src.services.webui_render.category_constants import (
     CATEGORY_ORDER as _DEFAULT_ORDER,
 )
+from src.services.webui_render.graphics import icon
+from src.services.webui_render.i18n_runtime import request_tr
 from src.services.webui_render.util import _esc
 from src.utils.message_analysis_config import ANALYSIS_API_KEYS
 
@@ -21,7 +23,7 @@ _BLOSSOM_MODEL_KEYS = {
 
 
 def _blossom_model_status_badge(cfgs, c: dict) -> str:
-    """模型/API 配置行的链状态：未启用 / ⚠️ 缺模型或地址 / 已配置。"""
+    """模型/API 配置行的链状态：未启用 / 缺模型或地址 / 已配置。"""
     key = c["key"]
     if key not in _BLOSSOM_MODEL_KEYS:
         return ""
@@ -80,11 +82,19 @@ def render_config_sections(configs, active_cat: str = "all", mcp_edit=None, mcp_
         if cat == "BlossomMemory" and not blossom_on:
             rows_html.append('<div class="hint">总开关为 OFF：开启并保存后，这里会显示模型、密钥与参数配置。</div>')
 
+        editor = ""
+        if mcp_raw is not None:
+            defaults = {c["key"]: c.get("current") for c in by_cat[cat]}
+            editor = render_mcp_editor(
+                mcp_raw, edit_index=mcp_edit, mcp_test_status=mcp_test_status,
+                mcp_tool_counts=mcp_tool_counts, default_tools=defaults.get("MCP_ALLOWED_TOOLS") or "",
+                default_timeout=defaults.get("MCP_TIMEOUT") or 15,
+            )
         body = (
             f'<form method="post" action="{action}">{"".join(rows_html)}'
             '<div class="group-actions"><button type="submit" class="btn">保存本组</button></div>'
             '</form>'
-            + (render_mcp_editor(mcp_raw, edit_index=mcp_edit, mcp_test_status=mcp_test_status, mcp_tool_counts=mcp_tool_counts) if mcp_raw is not None else "")
+            + editor
         )
         # 折叠（<details>/<summary> 原生，零 JS）+ 开关状态徽标。
         # 全部默认展开（open）——配置开箱即见；用户可手动收起单个分组（details 原生）。
@@ -177,7 +187,8 @@ def _mcp_auth_label(spec) -> str:
     return "%s（已配置）" % kind
 
 
-def render_mcp_editor(raw: str, default_timeout: int = 15, edit_index=None, mcp_test_status=None, mcp_tool_counts=None) -> str:
+def render_mcp_editor(raw: str, default_timeout: int = 15, edit_index=None, mcp_test_status=None,
+                      mcp_tool_counts=None, default_tools: str = "") -> str:
     """把 MCP_SERVERS 的 JSON 渲染成卡片式列表（每个 server 一张卡，零 JS）。
 
     默认显示摘要卡 + 按钮（启用/停用、测试、编辑、删除）；点"编辑"（?cat=MCP&edit=i）
@@ -195,6 +206,10 @@ def render_mcp_editor(raw: str, default_timeout: int = 15, edit_index=None, mcp_
             servers = []
     blocks = []
     for i, s in enumerate(servers):
+        if s.get("allowed_tools") is None:
+            s["allowed_tools"] = s.get("tools") if s.get("tools") is not None else default_tools
+        if s.get("timeout") is None:
+            s["timeout"] = default_timeout
         if edit_index is not None and i == edit_index:
             blocks.append(_mcp_server_form(i, s, "编辑", default_timeout))
         else:
@@ -205,7 +220,7 @@ def render_mcp_editor(raw: str, default_timeout: int = 15, edit_index=None, mcp_
 def _mcp_server_card(i, s, test_status=None, tool_count=None) -> str:
     """服务器摘要卡 + 操作按钮（启用/停用、测试、编辑、删除）。"""
     name = _esc(s.get("name", ""))
-    url = _esc(s.get("url", ""))
+    url = str(s.get("url") or "")
     # 工具数量：优先运行时已同步数；无则用配置白名单数；留空=放行所有
     tools_allow = str(s.get("allowed_tools", "") or "").strip()
     if tool_count is not None:
@@ -218,25 +233,27 @@ def _mcp_server_card(i, s, test_status=None, tool_count=None) -> str:
     enabled = bool(s.get("enabled", True))
     status = '<span class="badge">已启用</span>' if enabled else '<span class="badge warn">已停用</span>'
     toggle = "停用" if enabled else "启用"
+    target = (f'<input type="hidden" name="mcp_index" value="{i}">'
+              f'<input type="hidden" name="mcp_original_name" value="{name}">')
     return (
         '<div class="mcp-card">'
-        f'<div class="mcp-card-head"><b>{_esc(name)}</b>{status}</div>'
+        f'<div class="mcp-card-head"><b>{name}</b>{status}</div>'
         f'<div class="mcp-card-meta">{_esc(transport)} · {_esc(tools_label)} · 认证：{_esc(_mcp_auth_label(s.get("auth")))}</div>'
         f'<div class="mcp-card-url">{_esc(url)}</div>'
         + (_mcp_test_status_html(test_status) if test_status else "")
         + '<div class="actions-row">'
         # 每个操作是独立、紧凑的按钮（toggle 与 test 不再塞进同一个 form），窄屏也横向不竖排
         + '<form method="post" action="/panel/mcp/edit" class="inline-form">'
-        + f'<input type="hidden" name="mcp_index" value="{i}">'
+        + target
         + f'<button type="submit" name="mcp_action" value="toggle" class="btn small">{toggle}</button>'
         + '</form>'
         + '<form method="post" action="/panel/mcp/edit" class="inline-form">'
-        + f'<input type="hidden" name="mcp_index" value="{i}">'
+        + target
         + '<button type="submit" name="mcp_action" value="test" class="btn small">测试</button>'
         + '</form>'
         + f'<a class="btn small" href="/panel?cat=MCP&edit={i}">编辑</a>'
         + '<form method="post" action="/panel/mcp/edit" class="inline-form">'
-        + f'<input type="hidden" name="mcp_index" value="{i}">'
+        + target
         + '<button type="submit" name="mcp_action" value="delete" class="btn small danger">删除</button>'
         + '</form>'
         + '</div></div>'
@@ -245,7 +262,8 @@ def _mcp_server_card(i, s, test_status=None, tool_count=None) -> str:
 def _mcp_test_status_html(test_status) -> str:
     ok, msg = test_status
     cls = "ok" if ok else "err"
-    mark = "✔" if ok else "✖"
+    label = request_tr("shell.message.ok", "成功") if ok else request_tr("shell.message.err", "错误")
+    mark = icon("ok" if ok else "error", "inline-icon", label=label)
     return f'<div class="mcp-card-test {cls}">{mark} {_esc(msg)}</div>'
 
 def _mcp_server_form(index, s, title, default_timeout: int = 15) -> str:
@@ -287,13 +305,14 @@ def _mcp_server_form(index, s, title, default_timeout: int = 15) -> str:
     )
     hint = ('<span class="hint">名称唯一；地址支持 http(s)/SSE；工具白名单逗号分隔（留空=放行所有工具）；超时秒。'
             '认证：先选方式再填对应字段；密钥框留空 = 保持原值，勾选「清除密钥」才会删除</span>')
+    original = f'<input type="hidden" name="mcp_original_name" value="{name}">' if index is not None else ""
     delete_btn = ('<button type="submit" name="mcp_action" value="delete" class="btn danger">删除</button>'
                   if index is not None else "")
     submit_label = "保存" if index is not None else "添加服务器"
     return (
         f'<fieldset class="group"><legend>{_esc(title)} MCP 服务器</legend>'
         '<form method="post" action="/panel/mcp/edit">'
-        f'<input type="hidden" name="mcp_index" value="{idx}">'
+        f'<input type="hidden" name="mcp_index" value="{idx}">{original}'
         f'<div class="row"><label class="row-info" for="{prefix}-mcp_name"><span class="row-title">名称</span><span class="row-key">name</span></label>'
         f'<div class="row-control"><input type="text" name="mcp_name" id="{prefix}-mcp_name" value="{name}" placeholder="如 github" required></div></div>'
         f'<div class="row"><label class="row-info" for="{prefix}-mcp_url"><span class="row-title">地址</span><span class="row-key">url</span></label>'

@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -57,6 +59,14 @@ def _newer_id(candidate: str, current: str) -> bool:
     return candidate > current
 
 
+@dataclass(frozen=True)
+class _MentionCursor:
+    user_id: str
+    since_id: str | None
+    token: str
+    newest: str | None
+
+
 class XWorkflow:
     """提及收件 + 拟稿/人工发布编排器（组合 wave 1 原子能力 + 身份仓库）。
 
@@ -79,6 +89,8 @@ class XWorkflow:
         self._binding = binding
         self._rate = rate_limiter
         self._max_pages = max_pages
+        self._cursors: dict[str, _MentionCursor] = {}
+        self._poll_locks: dict[str, asyncio.Lock] = {}
 
     # --------------------------------------------------------------- 收件
 
@@ -95,6 +107,10 @@ class XWorkflow:
         返回**新提及**列表（已去重，X 返回顺序：最新在前）。
         """
         aid = account_id_of(account)
+        async with self._poll_locks.setdefault(aid, asyncio.Lock()):
+            return await self._poll_mentions(aid, self._max_pages if max_pages is None else max_pages)
+
+    async def _poll_mentions(self, aid: str, max_pages: int) -> list[dict[str, Any]]:
         if not self._oauth.is_authorized(aid):
             logger.info("账号 %s 授权已失效，跳过提及轮询", aid)
             return []
@@ -107,11 +123,18 @@ class XWorkflow:
         user_id = str(binding.self_identity["user_id"])
 
         since_id = await self._mentions.get_watermark(aid)
+        cursor = self._cursors.get(aid)
+        if cursor and (cursor.user_id != user_id or cursor.since_id != since_id):
+            self._cursors.pop(aid)
+            cursor = None
         try:
-            tweets = await self._mentions.fetch_mentions(
-                aid, user_id, since_id=since_id, max_pages=max_pages or self._max_pages)
+            tweets, token = await self._mentions.fetch_batch(
+                aid, user_id, since_id=since_id, max_pages=max_pages, token=cursor.token if cursor else None)
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code if exc.response is not None else 0
+            if cursor and status == 400:
+                # 游标失效；保留已提交水位，下轮从首页重新去重。
+                self._cursors.pop(aid, None)
             if status == 401:
                 self._oauth.mark_invalid(aid)
                 if self._binding is not None:
@@ -124,11 +147,17 @@ class XWorkflow:
             return []
 
         new_tweets = await self._mentions.ingest(aid, tweets)
-        # 分页全部拉完 + 去重落库后才推进水位；取本批最新 id 与现水位比较取大，绝不回退
-        if tweets:
-            newest = str(tweets[0].get("id") or "")
-            if newest and (since_id is None or _newer_id(newest, since_id)):
+        newest = cursor.newest if cursor else since_id
+        for tweet in tweets:
+            candidate = str(tweet.get("id") or "")
+            if candidate and (newest is None or _newer_id(candidate, newest)):
+                newest = candidate
+        if token:
+            self._cursors[aid] = _MentionCursor(user_id, since_id, token, newest)
+        else:
+            if newest and newest != since_id:
                 await self._mentions.set_watermark(aid, newest)
+            self._cursors.pop(aid, None)
         logger.info("账号 %s 本轮新提及 %d 条（since_id=%s → %s）",
                     aid, len(new_tweets), since_id,
                     await self._mentions.get_watermark(aid))
@@ -145,7 +174,8 @@ class XWorkflow:
         二者必给其一，指定被回复的推文。不打任何 API、不做任何合规判定——
         X 的「自助客户回复限定」与自动化规则在**人工发布**环节由人确认。
         """
-        reply_to = in_reply_to or (str(mention.get("id")) if mention else None)
+        target = in_reply_to or (mention.get("id") if mention else None)
+        reply_to = str(target).strip() if type(target) in (int, str) else ""
         if not reply_to:
             raise ValueError("回复草稿必须指定 in_reply_to（或传入 mention 推文）")
         return await self._posts.draft(account, text, in_reply_to=reply_to)

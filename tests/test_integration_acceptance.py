@@ -47,8 +47,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-import pytest
-
 from src.config_store.credentials import CredentialService, FileVaultBackend
 from src.config_store.resolution import resolve
 from src.config_store.store import ConfigStore
@@ -373,6 +371,7 @@ async def test_http_webhook_full_chain_in_process(tmp_path):
     main.py 子进程验收（account_online + probe_ok + HTTP 请求抵达网关）。
     """
     stores = _Stores(tmp_path / "webhook")
+    gateway = None
     try:
         gateway = _CountingGateway(
             protocol="onebot12", impl_name="reference-bridge",
@@ -435,6 +434,8 @@ async def test_http_webhook_full_chain_in_process(tmp_path):
         finally:
             await assembler.stop_all()
     finally:
+        if gateway is not None:
+            await gateway.stop()
         stores.close()
 
 
@@ -448,6 +449,7 @@ async def test_multi_account_shared_session_isolation(tmp_path):
     回复内容带账号标记（``reply@<account_id>``），使「各回各账号」可逐端点断言。
     """
     stores = _Stores(tmp_path / "shared")
+    gateway_a = gateway_b = None
     try:
         gateway_a = ReferenceGateway(
             protocol="onebot12", impl_name="reference-bridge",
@@ -535,6 +537,9 @@ async def test_multi_account_shared_session_isolation(tmp_path):
         finally:
             await assembler.stop_all()
     finally:
+        for gateway in (gateway_a, gateway_b):
+            if gateway is not None:
+                await gateway.stop()
         stores.close()
 
 
@@ -756,16 +761,10 @@ def test_upgrade_backup_snapshot_readable_and_param_restore(tmp_path):
         stores.close()
 
 
-@pytest.mark.xfail(strict=False, reason=(
-    "真实集成缺陷（已上报 lead，不改被测代码）：ConfigStore.import_toml 把 "
-    "connection_params 条目混进了 batch_set（`connection_items` 的列表推导只 pop 了 "
-    "_connection 标记，没有把它们从 items 中剔除），batch_set 的 all-or-nothing 语义使 "
-    "配置值整体不落盘，而返回的配置条目仍报 ok=True。缺陷修复后本用例自动转 xpass。"))
 def test_upgrade_backup_config_values_restore(tmp_path):
     """[FIXTURE] 条件 5 本机部分（备份可恢复的核心断言）：导回升级后快照，被删除的
-    全局配置值恢复到升级后状态。当前因 ``ConfigStore.import_toml`` 的
-    connection_params/batch_set 混入缺陷而失败（见 xfail reason 的完整复现说明），
-    本用例作为该行为的守护断言保留。"""
+    全局配置值恢复到升级后状态。此路径曾因 connection_params 混入 batch_set 而失败；
+    修复后作为普通回归执行，防止缺陷再次出现时被非严格 xfail 静默放过。"""
     legacy = _seed_legacy_sample(tmp_path / "legacy")
     stores = _Stores(tmp_path / "fresh")
     try:

@@ -1,8 +1,16 @@
 """Decorative, script-free SVG used by the built-in panel."""
+import html as _html
 from math import cos, radians, sin
 
 
-def _svg(view_box, body, css_class):
+def _svg(view_box, body, css_class, label=""):
+    """装饰 SVG：缺省 ``aria-hidden``（纯装饰，相邻文本即无障碍名称）；
+    传 ``label`` 时改为 ``role="img" aria-label``，用于承载语义的图标
+    （如成功/错误符号——§5.3-3 可访问文本），不改变视觉。"""
+    if label:
+        return (f'<svg class="{css_class}" viewBox="{view_box}" role="img" '
+                f'aria-label="{_html.escape(label)}" focusable="false" '
+                f'xmlns="http://www.w3.org/2000/svg">{body}</svg>')
     return (f'<svg class="{css_class}" viewBox="{view_box}" aria-hidden="true" focusable="false" '
             f'xmlns="http://www.w3.org/2000/svg">{body}</svg>')
 
@@ -38,13 +46,14 @@ _ICONS = {
     "logout": 'M9 3H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h5m0-7h8m-3-3 3 3-3 3',
     "lock": 'M5 9V6a5 5 0 0 1 10 0v3M4 9h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Zm6 4v2',
     "ok": 'M3 10l5 5 9-10',
+    "external": 'M11 3h6v6m0-6L8 12M8 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4',
     "error": 'M10 5v6m0 4h.1M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
 }
 
 
-def icon(name, css_class="nav-icon"):
+def icon(name, css_class="nav-icon", label=""):
     return _svg("0 0 20 20", f'<path fill="none" stroke="currentColor" stroke-width="1.5" '
-                f'stroke-linecap="round" stroke-linejoin="round" d="{_ICONS[name]}"/>', css_class)
+                f'stroke-linecap="round" stroke-linejoin="round" d="{_ICONS[name]}"/>', css_class, label)
 
 
 def _path(d, css_class=""):
@@ -98,6 +107,76 @@ _HEADING_ART = {
     "account": _circle(80, 40, 30) + _circle(80, 30, 9, "art-accent")
     + _path("M60 58Q80 34 100 58", "art-accent") + _path("M25 40h16M119 40h16"),
 }
+
+
+# Workspace illustrations follow the same line weight and semantic theme colors as 2.x.
+_ICONS.update({
+    "add": "M10 3v14M3 10h14",
+    "warning": "M8.6 3.6a1.6 1.6 0 0 1 2.8 0l6.7 11.6a1.6 1.6 0 0 1-1.4 2.4H3.3a1.6 1.6 0 0 1-1.4-2.4ZM10 8v3.5m0 2.7v.1",
+    "plug": "M7 2v5m6-5v5M4 7h12v2a6 6 0 0 1-12 0Zm6 8v3",
+    "qq": "M4.8 9C4.8 4.7 6.9 2 10 2s5.2 2.7 5.2 7c1.7 2 2.5 4.1 2 5.1-.4.6-1.2.1-2.2-.9-.3 1-.8 1.7-1.4 2.2 2.9 2.2-.2 3.3-3.6 2-3.4 1.3-6.5.2-3.6-2-.6-.5-1.1-1.2-1.4-2.2-1 1-1.8 1.5-2.2.9-.5-1 .3-3.1 2-5.1ZM5 9q5 2 10 0M8.4 6.3v.5m3.2-.5v.5",
+    "wechat": "M6.6 13.1 3 15l1-3.1A5 5 0 0 1 2 8c0-3 2.8-5.4 6.3-5.4 3.2 0 5.8 2 6.2 4.5M6 7h.1M10 7h.1M18 12.4c0 1.2-.5 2.2-1.5 3l.6 2.3-2.6-1.3a6 6 0 0 1-1.7.2c-2.9 0-5.2-1.9-5.2-4.2s2.3-4.2 5.2-4.2 5.2 1.9 5.2 4.2ZM11.2 12h.1m3 0h.1",
+    "instagram": "M7 2h6q5 0 5 5v6q0 5-5 5H7q-5 0-5-5V7q0-5 5-5Zm6.6 8a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0ZM14.5 5.5h.1",
+    "feishu": "M2 4.5q4.2 5 10.8 2.5L18 5l-3.6 7.3Q12 17.5 6.7 16L2 14.6l5.3-2.5Q3 10 2 4.5Zm5.3 7.6 7.5-3.7",
+    "telegram": "M2 8.5 18 2l-4.8 16-4.4-6.7L2 8.5Zm6.8 2.8L18 2M8.8 11.3 7 16l3.4-2.3",
+    "x": "M2.5 2.5h4.8l10.2 15h-4.8ZM16.5 2.5l-5.8 6.6m-1.4 1.8-5.8 6.6",
+    "gamepad": "M7 5h6q3 0 4 4l1 5q.4 3-2.4 2l-3-3H7.4l-3 3Q1.6 17 2 14l1-5q1-4 4-4ZM5 9.5h3m-1.5-1.5v3m5.5-1h.1m2-2h.1",
+    "overview": "".join(
+        f"M{x} {y}h3q1.5 0 1.5 1.5v3q0 1.5-1.5 1.5h-3q-1.5 0-1.5-1.5v-3q0-1.5 1.5-1.5Z"
+        for x in (3.5, 13.5) for y in (2, 12)
+    ),
+    "platform": "M2 3h16v11H2Zm5 15h6m-3-4v4M5 7h10M5 10h6",
+    "connections": "M7 6H5a4 4 0 0 0 0 8h3m4-8h3a4 4 0 0 1 0 8h-2M6 10h8",
+    "diagnostics": "M2 10h4l2-6 4 12 2-6h4",
+    "upgrade": "M10 14V2m-4 4 4-4 4 4M3 12v6h14v-6",
+    "scope": "M7 3h6v5H7Zm-5 9h6v5H2Zm10 0h6v5h-6ZM10 8v2H5v2m5-2h5v2",
+    "uninstall": "M3 5h14M7 5V2h6v3M5 5l1 13h8l1-13M8 8v7m4-7v7",
+})
+
+
+_LEGACY_SYMBOLS = {
+    "🐧": "qq", "💬": "wechat", "📷": "instagram", "🐦": "feishu", "𝕏": "x",
+    "✈": "telegram", "🎮": "gamepad", "🎬": "qzone", "📊": "overview", "🔌": "plug",
+    "🧩": "plugins", "⚙": "config", "📈": "diagnostics", "🏠": "account",
+}
+
+
+def platform_symbol(platform_id, legacy_icon=""):
+    """Map stored platform metadata to trusted local paths, never to raw HTML."""
+    if platform_id in {"qq", "wechat", "instagram", "feishu", "x", "telegram"}:
+        return platform_id
+    if platform_id == "discord":
+        return "gamepad"
+    key = str(legacy_icon).rstrip("\ufe0f")
+    return key if key in _ICONS else _LEGACY_SYMBOLS.get(key, "plug")
+
+
+_HEADING_ART.update({
+    "qq": _rect(25, 12, 76, 39, 10, "art-raised") + _path("M39 25h36M39 36h21")
+          + _rect(71, 33, 64, 34, 9, "art-selected art-accent") + _path("M84 50h38", "art-accent"),
+    "wechat": _path("M36 44v-6a39 30 0 0 1 78 0v6") + _rect(27, 34, 17, 25, 6, "art-raised")
+              + _rect(106, 34, 17, 25, 6, "art-raised") + _path("M114 59q0 10-22 10H74M58 35h34M58 45h22", "art-accent"),
+    "instagram": _rect(34, 7, 86, 65, 15, "art-raised") + _circle(77, 38, 20, "art-accent")
+                 + _circle(105, 21, 3, "art-selected art-accent") + _path("M69 39l6 6 11-13", "art-accent"),
+    "feishu": _rect(44, 8, 72, 64, 5, "art-raised") + _path("M73 26h28M73 41h28M73 56h20")
+              + _path("M54 25l4 4 7-8M54 40l4 4 7-8M54 55l4 4 7-8", "art-accent"),
+    "x": _rect(28, 9, 104, 62, 12, "art-raised") + _path("M58 20H70L101 60H89ZM100 20L84 37M76 44L60 60", "art-accent"),
+    "overview": "".join(_rect(x, y, 42, 24, 4, "art-selected art-accent" if x == 30 else "art-raised")
+                          for x in (30, 84) for y in (10, 44)),
+    "platform": _rect(26, 10, 108, 50, 6, "art-raised") + _path("M80 60v10M58 70h44")
+                + _rect(40, 22, 30, 24, 4, "art-selected art-accent") + _path("M82 28h38M82 38h26"),
+    "connections": _rect(16, 24, 42, 32, 8, "art-raised") + _rect(102, 24, 42, 32, 8, "art-selected art-accent")
+                   + _path("M58 40h44M70 33l10 7-10 7", "art-accent"),
+    "diagnostics": _rect(12, 10, 136, 60, 6, "art-raised")
+                   + _path("M24 42h25l10-20 20 38 13-22h44", "art-accent"),
+    "upgrade": _rect(32, 38, 96, 32, 6, "art-raised")
+               + _path("M80 52V10M64 26l16-16 16 16", "art-accent"),
+    "scope": _rect(62, 8, 36, 22, 4, "art-selected art-accent")
+             + _rect(22, 50, 44, 22, 4, "art-raised") + _rect(94, 50, 44, 22, 4, "art-raised")
+             + _path("M80 30v10H44v10m36-10h36v10", "art-accent"),
+    "uninstall": _rect(52, 22, 56, 48, 4, "art-raised")
+                 + _path("M44 22h72M66 22V10h28v12M70 34v24m20-24v24", "art-accent"),
+})
 
 
 def heading_art(tab):

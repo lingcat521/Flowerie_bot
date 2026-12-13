@@ -100,7 +100,7 @@ class McpPanelMixin:
     def _form_flag(form, name: str) -> bool:
         """表单复选框：真 aiohttp 用 getall，测试桩用 get。"""
         if hasattr(form, "getall"):
-            return "1" in form.getall(name)
+            return name in form and "1" in form.getall(name)
         return bool(form.get(name, ""))
 
     def _form_auth(self, form, index, servers):
@@ -123,29 +123,35 @@ class McpPanelMixin:
         form = await request.post()
         action = str(form.get("mcp_action", "") or "save").strip()
         servers = self._read_mcp_servers()
-        try:
-            index = int(form.get("mcp_index", ""))
-        except (TypeError, ValueError):
-            index = None
+        raw_index = str(form.get("mcp_index", "")).strip()
+        index = None
+        if raw_index or action in ("delete", "toggle", "test", "edit"):
+            try:
+                index = int(raw_index)
+            except ValueError:
+                index = -1
+            original = form.get("mcp_original_name")
+            if not 0 <= index < len(servers) or (
+                original is not None and servers[index].get("name") != original
+            ):
+                return web.HTTPFound("/panel?cat=MCP&msg=" + quote("服务器列表已变化，请刷新后重试") + "&err=1")
         if action == "delete":
-            if index is not None and 0 <= index < len(servers):
-                servers.pop(index)
+            servers.pop(index)
             ok, msg = self._save_mcp_servers(servers)
             return web.HTTPFound(f"/panel?cat=MCP&msg={quote(msg)}&err={'1' if not ok else ''}")
         if action == "toggle":
-            if index is not None and 0 <= index < len(servers):
-                servers[index]["enabled"] = not bool(servers[index].get("enabled", True))
+            target = servers[index]
+            target["enabled"] = not bool(target.get("enabled", True))
             ok, msg = self._save_mcp_servers(servers)
-            state = "已启用" if servers[index].get("enabled") else "已停用"
-            return web.HTTPFound(f"/panel?cat=MCP&msg={quote(servers[index]['name'] + ' ' + state)}&err={'1' if not ok else ''}")
+            if ok:
+                state = "已启用" if target["enabled"] else "已停用"
+                msg = f"{target.get('name', '')} {state}"
+            return web.HTTPFound(f"/panel?cat=MCP&msg={quote(msg)}&err={'1' if not ok else ''}")
         if action == "test":
-            if index is not None and 0 <= index < len(servers):
-                tgt = servers[index]
-                ok, msg = await self._mcp_ping(str(tgt.get("url", "")), int(tgt.get("timeout", 15) or 15))
-                # 保存测试结果，卡片上直接显示（连接成功/失败）
-                self._set_pref(f"mcp_test_{tgt.get('name', index)}", ("ok" if ok else "err") + "|" + msg)
-                return web.HTTPFound(f"/panel?cat=MCP&msg={quote(msg)}&err={'1' if not ok else ''}")
-            return web.HTTPFound("/panel?cat=MCP&msg=" + quote("未找到该服务器") + "&err=1")
+            tgt = servers[index]
+            ok, msg = await self._mcp_ping(str(tgt.get("url", "")), int(tgt.get("timeout", 15) or 15))
+            self._set_pref(f"mcp_test_{tgt.get('name', index)}", ("ok" if ok else "err") + "|" + msg)
+            return web.HTTPFound(f"/panel?cat=MCP&msg={quote(msg)}&err={'1' if not ok else ''}")
         # 添加 / 保存
         name = str(form.get("mcp_name", "") or "").strip()
         url = str(form.get("mcp_url", "") or "").strip()
@@ -156,21 +162,31 @@ class McpPanelMixin:
                 timeout = 15
         except (TypeError, ValueError):
             timeout = 15
-        enabled = bool(form.get("mcp_enabled", "")) if not hasattr(form, "getall") else "1" in form.getall("mcp_enabled")
+        enabled = self._form_flag(form, "mcp_enabled")
         err = self._mcp_server_error(name, url, tools)
         if err:
             return web.HTTPFound(f"/panel?cat=MCP&msg={quote(err)}&err=1")
+        if action not in ("save", "edit", "add") or (action == "add" and index is not None):
+            return web.HTTPFound("/panel?cat=MCP&msg=" + quote("无效操作") + "&err=1")
+        if any(i != index and item.get("name") == name for i, item in enumerate(servers)):
+            return web.HTTPFound(f"/panel?cat=MCP&msg={quote('名称已存在：' + name)}&err=1")
         auth_spec, auth_err = self._form_auth(form, index, servers)
         if auth_err:
             return web.HTTPFound(f"/panel?cat=MCP&msg={quote(auth_err)}&err=1")
         new_srv = {"name": name, "url": url, "allowed_tools": tools, "timeout": timeout,
                    "enabled": enabled, "auth": auth_spec}
-        if action in ("save", "edit") and index is not None and 0 <= index < len(servers):
+        if index is not None:
+            old = servers[index]
+            # Keep inherited defaults dynamic when editing unrelated fields.
+            if old.get("allowed_tools") is None and old.get("tools") is None:
+                default_tools = self.config_service.get_value("MCP_ALLOWED_TOOLS") or ""
+                if tools == ",".join(t.strip() for t in default_tools.split(",") if t.strip()):
+                    del new_srv["allowed_tools"]
+            if old.get("timeout") is None and timeout == int(self.config_service.get_value("MCP_TIMEOUT") or 15):
+                del new_srv["timeout"]
             servers[index] = new_srv
             local_msg = f"MCP 服务器「{name}」已更新（重启后生效）"
         else:
-            if any(s.get("name") == name for s in servers):
-                return web.HTTPFound(f"/panel?cat=MCP&msg={quote('名称已存在：' + name)}&err=1")
             servers.append(new_srv)
             local_msg = f"已添加 MCP 服务器「{name}」（重启后生效）"
         ok, msg = self._save_mcp_servers(servers)

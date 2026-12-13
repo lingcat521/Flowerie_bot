@@ -1,0 +1,58 @@
+# Flowerie i18n ui namespace — zh-TW（繁體，P0）
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#. 外觀設定：介面語言標籤
+msgid "appearance.language.label"
+msgstr "介面語言"
+
+#. 外觀設定：套用語言按鈕
+msgid "appearance.language.apply"
+msgstr "套用語言設定"
+
+#. 外觀設定：切換完成提示；參數 locale 為目標語言標籤（機器標識）
+msgid "appearance.language.applied"
+msgstr "語言已切換為 {locale}"
+
+#. 外觀設定：語言與地區抽屜標題
+msgid "appearance.language.section"
+msgstr "語言與地區"
+
+#. 外觀設定：自動選項
+msgid "appearance.language.auto"
+msgstr "自動"
+
+#. 外觀設定：自動選項說明
+msgid "appearance.language.auto_hint"
+msgstr "跟隨瀏覽器請求協商；登入後可手動選擇並隨目前使用者記住。"
+
+#. 外觀設定：顯示時區標籤
+msgid "appearance.language.timezone"
+msgstr "顯示時區"
+
+#. 外觀設定：目前生效語言；{locale} 為語言名（標籤）
+msgid "appearance.language.current_locale"
+msgstr "目前生效語言：{locale}"
+
+#. 外觀設定：目前生效時區；{timezone} 為 IANA 時區名稱
+msgid "appearance.language.current_timezone"
+msgstr "目前生效時區：{timezone}"
+
+#. 外觀設定：本地時間範例；{time} 為依語言格式化的時間
+msgid "appearance.language.current_time"
+msgstr "本地時間範例：{time}"
+
+#. 外觀設定：抽屜註記（僅介面語言）
+msgid "appearance.language.hint"
+msgstr "僅改變介面顯示語言，不影響機器人回覆語言與他人看到的歷史原文。"
+
+#. 外觀設定：語言驗證失敗
+msgid "appearance.language.error_language"
+msgstr "語言無效（可選：自動或受支援的語言）"
+
+#. 外觀設定：時區驗證失敗
+msgid "appearance.language.error_timezone"
+msgstr "時區無效（可選：自動或 IANA 時區名稱）"

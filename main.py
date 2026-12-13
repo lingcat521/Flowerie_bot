@@ -206,8 +206,11 @@ async def main():
             memory_repo = PostgresMemoryRepository(config.DATABASE_URL)
         else:
             memory_repo = None
-        memory_manager = MemoryManager(config.MEMORY_PATH, config.MEMORY_TTL_DAYS, config.AUDIT_LOG_PATH, config.MODEL_MEMORY_TTL_DAYS, memory_enabled=config.MEMORY_ENABLED,
-                                       repository=memory_repo, audit_max_mb=config.AUDIT_LOG_MAX_MB)
+        from src.services.memory_cleanup import memory_cleanup_settings
+
+        memory_manager = MemoryManager(config.MEMORY_PATH, config.MEMORY_TTL_DAYS, config.AUDIT_LOG_PATH, config.MODEL_MEMORY_TTL_DAYS, memory_enabled=lambda: config.MEMORY_ENABLED,
+                                       repository=memory_repo, audit_max_mb=config.AUDIT_LOG_MAX_MB,
+                                       cleanup_settings=lambda: memory_cleanup_settings(config_store))
         owned.push_async_callback(_close_owned, memory_manager.close)
 
         # ---- 花语记忆（BlossomMemory）：默认 OFF——不初始化任何模型资源（embedding/reranker/向量库）
@@ -397,9 +400,15 @@ async def main():
             # 除默认 QQ 账号（仍走下面的 2.x 单账号主链路，兼容保底）外的账号，
             # 经 AccountRuntimeAssembler 装配：每账号独立连接 + 解析器 + 作用域；
             # 事件经 on_event_out 分流到 AccountRouter，回执沿原账号出站。
-            # reverse_ws 账号在装配侧主动跳过（走存量 ws_server 兼容路径）。
+            # reverse_ws 账号默认走存量 ws_server 兼容路径；注入 B5a 生产装配后
+            # 非 QQ 默认账号改走 MultiAccountWSServer（见下方 ws_multi 接线）。
             from src.core.account_scope import AccountRouter, AccountScope
-            from src.runtime.account_assembly import STATUS_ASSEMBLED, AccountRuntimeAssembler, router_event_handler
+            from src.runtime.account_assembly import (
+                STATUS_ASSEMBLED,
+                AccountRuntime,
+                AccountRuntimeAssembler,
+                router_event_handler,
+            )
             from src.transport.universal_connections import UniversalConnectionManager
 
             _conn_manager = UniversalConnectionManager()
@@ -415,29 +424,182 @@ async def main():
                 回复决策本身仍由 router 的召唤判定保证正确。
                 """
                 try:
-                    _reply, _mem = await ai_client.chat_once(
-                        user_message=user_message, context=context_text, is_mentioned=True)
+                    _reply, _mem = await workflows.account_chat(scope, user_message, context_text, ai_client)
                 except Exception:  # noqa: BLE001 - 单账号 AI 失败不拖停其他账号
                     logger.exception("scoped_ai_call_failed account=%s", scope.account_id)
                     return None
                 return _reply
 
+            # ---- W1 自动答复策略闸门（计划书 §三 W1；b0d §2.4-1 组合根包装口径）----
+            # 策略判定建立在 B4 的 business_config API 上（business.enabled /
+            # auto_reply_policy / auto_reply_targets 生效值）；闸门包在
+            # _scoped_ai_call 外层——AccountRouter 内部的召唤判定/冷却/预算/
+            # 上下文全部保留，被接管的只有「是否真实发起 AI 调用」。会话键经
+            # 事件层包装（wrap_event_callback_with_session）沿 ContextVar 传入，
+            # 不改 AICall 三参数契约、不改 B2 分发器（闸门在 router 之内的
+            # AI 调用层，不是事件层）。未允许 → 返回 None，router 回执自然走
+            # empty_reply（预算退款、无出站）；配置读取失败降级为不答复。
+            from src.services.reply_policy import (
+                runtime_can_send,
+                wrap_ai_call_with_reply_policy,
+                wrap_event_callback_with_session,
+            )
+
+            _w1_runtimes: dict[str, AccountRuntime] = {}  # 装配产物按账号登记（can_send 查询口）
+
+            def _w1_can_send(account_id: str) -> bool:
+                """发送能力：从该账号装配产物取（连接状态 + sender 可用性）。"""
+                _rt = _w1_runtimes.get(account_id)
+                return _rt is not None and runtime_can_send(_rt)
+
+            _w1_ai_call = wrap_ai_call_with_reply_policy(
+                _scoped_ai_call, config_store, can_send_of=_w1_can_send, legacy_when_disabled=True,
+                on_decision=lambda key, decision: workflows.trace_policy(key, decision))
+            _w1_fallback = wrap_event_callback_with_session(
+                router_event_handler(_account_router, _w1_ai_call), _account_router)
+
+
+            # ---- B2 业务事件接入（计划书 §三 B2）----
+            # 收件存储 business.db 与三库（settings / config_store）同目录规则
+            # （模仿 main.py:167-175 的三库注册），生命周期随 owned 栈统一关闭。
+            # 业务分发器包在原 on_event_out（router_event_handler）外层：
+            # 收件先落库 → 业务开关 → 已处理则不再走路由（无双答），
+            # 关闭/未处理/业务异常一律降级交还原路由（不漏答，异常局限本账号）。
+            # 插件总线投递（§二.5）也在此补齐：3.0 账号事件经 dispatch_event
+            # 进插件订阅（模仿 message_router.py:192-196 的 try/except 隔离）。
+            from src.repositories.business_repository import BusinessRepository
+            from src.runtime.business_event_ingress import BUSINESS_TOGGLE_KEY, BusinessEventDispatcher
+
+            _business_db = os.path.join(
+                os.path.dirname(os.path.abspath(str(getattr(config, "SETTINGS_DB_PATH", "./data/settings.db")))),
+                "business.db")
+            _business_repository = BusinessRepository(_business_db)
+            owned.push_async_callback(_close_owned, _business_repository.close)
+
+            # B3-UI 组合根（计划书 §三 卡 B3 UI 半边 / handoff-b3 §6-1）：
+            # 发件出站复用同一收件存储；WebUI 会话页经 webui_server 属性回落读取
+            # （platform_services.get_business_services）。
+            from src.runtime.business_outbox import BusinessOutbox
+
+            _business_outbox = BusinessOutbox(_business_repository)
+
+            from src.business.store import Store
+            from src.runtime.workflows import Workflows
+
+            _pg = _storage_backend(config) == "postgres"
+            _work_store = Store(config.DATABASE_URL if _pg else os.path.join(
+                os.path.dirname(_business_db), "workflows.db"), postgres=_pg)
+            owned.push_async_callback(_close_owned, _work_store.close)
+            from src.runtime.x_studio import XStudio
+            x_studio = XStudio(_work_store, account_repo, credential_service, ai_client)
+            owned.push_async_callback(_close_owned, x_studio.close)
+            if web_ui is not None:
+                web_ui.x_studio = x_studio
+            workflows = Workflows(_work_store, message_router, config_store, _business_outbox,
+                                  _w1_runtimes, admin_service, plugin_manager)
+            workflows.business_repo = _business_repository
+            _account_router.private_allowed = workflows.private_allowed
+            message_router.workflows = workflows
+            message_router.commands.forget_shared = workflows.forget
+            message_router.assembler.on_document = workflows.stage
+
+            def _business_toggle(account_id: str) -> bool:
+                """业务总开关：account scope 覆盖 > global 兜底；未写入视为关闭。
+
+                B4 交付 schema 登记前 BUSINESS_TOGGLE_KEY 未登记，读不到值 →
+                视为关闭（显式开启才生效）；本组合根只留读取口，不定义键。
+                """
+                for _scope_kind, _scope_id in (("account", account_id), ("global", None)):
+                    try:
+                        _value = config_store.get(_scope_kind, _scope_id, BUSINESS_TOGGLE_KEY)
+                    except Exception:  # noqa: BLE001 - 配置读取失败不漏答
+                        logger.warning("business_toggle_read_failed account=%s", account_id)
+                        return False
+                    if _value is not None:
+                        return str(_value).strip().lower() in ("1", "true", "yes", "on")
+                return False
+
+            _business_dispatcher = BusinessEventDispatcher(
+                repo=_business_repository,
+                router=_account_router,
+                toggle=_business_toggle,
+                business_handler=workflows.multi,
+                fallback=_w1_fallback,
+                plugin_manager=plugin_manager)
+
+            # ---- B5a 反向 WS 多账号生产装配（计划书 §三 B5；b0d §5.3 八项先决条件）----
+            # MultiAccountWSServer 接入生产生命周期：独立端口
+            # FLOWERIE_WS_MULTI_PORT（默认 0 自动分配），与存量 WS_PORT 错开；
+            # 存量 ws_server 保持默认 QQ 账号单一所有者（下面四选一逻辑不变），
+            # 本服务只服 reverse_ws 装配账号（默认 QQ 的 reverse_ws 记录仍走
+            # 存量兼容路径，避免同账号双入口重复消费，b0d §5.3-1）。
+            from src.runtime.account_assembly import STATUS_ASSEMBLED_REVERSE_WS
+            from src.runtime.ws_multi_production import WSMultiProductionService
+
+            _ws_multi_port_env = str(os.environ.get("FLOWERIE_WS_MULTI_PORT", "") or "").strip()
+            _ws_multi_port = int(_ws_multi_port_env
+                                 or int(getattr(config, "FLOWERIE_WS_MULTI_PORT", 0) or 0))
+            if _ws_multi_port and _ws_multi_port == int(getattr(config, "WS_PORT", 0) or 0):
+                logger.warning(
+                    "FLOWERIE_WS_MULTI_PORT(%s) 与存量 WS_PORT 相同：多账号服务与存量入口"
+                    "无法共用端口，请改用其他端口（0=自动分配）",
+                    _ws_multi_port, extra={"event": "config_warning"})
+            _ws_multi_production = WSMultiProductionService(
+                account_repo=account_repo,
+                config_store=config_store,
+                credential_service=credential_service,
+                on_event_out=_business_dispatcher.dispatch,
+                host=str(getattr(config, "WS_HOST", "127.0.0.1") or "127.0.0.1"),
+                port=_ws_multi_port,
+                default_qq_bot_id=str(getattr(config, "BOT_QQ", "") or "").strip() or None,
+            )
+
             _assembler = AccountRuntimeAssembler(
                 account_repo, config_store, credential_service, _conn_manager,
                 router=_account_router,
-                on_event_out=router_event_handler(_account_router, _scoped_ai_call))
+                on_event_out=_business_dispatcher.dispatch,
+                reverse_ws_production=_ws_multi_production,
+            )
             try:
                 _runtimes = await _assembler.assemble_all()
             except Exception:  # noqa: BLE001 - 装配失败不拖垮 2.x 主链路
                 logger.exception("account_assembly_failed（3.0 多账号链路已禁用）")
                 _runtimes = []
             for _rt in _runtimes:
+                _w1_runtimes[_rt.account_id] = _rt  # W1 can_send 查询口（先登记后 start_all）
                 if _rt.status == STATUS_ASSEMBLED:
                     logger.info("account_assembled account=%s platform=%s",
                                 _rt.account_id, _rt.platform_id)
                 elif _rt.status == "failed":
                     logger.warning("account_assemble_failed account=%s error=%s",
                                    _rt.account_id, _rt.error)
+
+            # B3-UI 组合根接线：把收件存储 / 发件出站 / 装配运行时交给 WebUI
+            # （会话页列表 + 文本回复出站；runtime_resolver 返回 None 时页面
+            # 如实提示「未装配出站运行时」，不假装可发送）
+            if web_ui is not None:
+                web_ui.workflows = workflows
+                web_ui._business_repository = _business_repository
+                web_ui._business_outbox = _business_outbox
+                web_ui._business_runtime_resolver = _assembler.get
+
+            # B5a：有 reverse_ws 装配账号才启动多账号服务（独立端口，与存量
+            # ws_server 共存；shutdown 挂 ingress 栈，与 ws_server.shutdown
+            # 同栈同纪律，连接先于路由停止）。
+            _ws_multi_assembled = [rt for rt in _runtimes if rt.status == STATUS_ASSEMBLED_REVERSE_WS]
+            if _ws_multi_assembled:
+                try:
+                    _ws_multi_port_actual = await _ws_multi_production.start()
+                    ingress.push_async_callback(_close_owned, _ws_multi_production.shutdown)
+                    logger.info(
+                        "ws_multi_listening port=%s accounts=%s",
+                        _ws_multi_port_actual, [rt.account_id for rt in _ws_multi_assembled],
+                        extra={"event": "ws_multi_listening", "port": _ws_multi_port_actual})
+                except Exception:  # noqa: BLE001 - 多账号服务失败不拖垮主链路
+                    logger.exception("ws_multi_start_failed（反向 WS 多账号服务禁用）")
+            if web_ui is not None:
+                # WebUI 账号面板 / 向导的只读查询函数（面板展示属 UI 半边，b0d §5.3-7/8）
+                web_ui._ws_multi_status = _ws_multi_production.status
 
             # 默认 QQ 账号（BOT_QQ）是否已由 3.0 装配连接接管？若接管则不启动
             # 存量 ws_server/Milky（同账号双入口会重复回复），事件改由 3.0 连接入站。
@@ -455,6 +617,7 @@ async def main():
                 return False
 
             _overlap_qq = _qq_taken_over_by_3x(str(getattr(config, "BOT_QQ", "") or ""))
+            workflows.legacy_active = not _overlap_qq
             if _overlap_qq:
                 logger.warning("QQ 默认账号（BOT_QQ=%s）已由 3.0 账号连接接管，"
                                "存量 NapCat/Milky 入口不启动（避免双入口重复回复）",
@@ -543,6 +706,7 @@ async def main():
                     context_manager=policy_engine.context, tz_name=tz_name,
                     profile_service=profile_service, budget=budget_manager)
                 try:
+                    daily_digest.on_checkpoint = workflows.digest
                     rows = digest_store.load_all()
                     if rows:
                         policy_engine.context.restore_digest_checkpoints(
@@ -569,6 +733,9 @@ async def main():
             ingress.callback(logger.info, "shutdown_started", extra={"event": "shutdown_started"})
             workers.push_async_callback(_close_owned, message_router.stop)
             await message_router.start()
+            message_router.task_manager.register("business_reminders", workflows.loop())
+            message_router.task_manager.register("project_notices", workflows.notice_loop())
+            message_router.task_manager.register("x_studio", x_studio.supervise())
             # 3.0 多账号连接启动（design.md §9 第 5 条）：workers 栈注册停止回调，
             # 先于 message_router 停止（连接先断，避免新事件涌入已停的路由）；
             # 只有装配成功的账号才启动，失败/跳过账号不连（隔离不变式）。

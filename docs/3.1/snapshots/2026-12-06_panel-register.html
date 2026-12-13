@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>注册 · 花璃</title>
+<link rel="stylesheet" href="/panel/static/panel.css?v=de51a190-3">
+</head>
+<body class="theme-dark auth-page">
+<main class="auth-shell">
+<div class="auth-brand" aria-hidden="true">
+<svg class="auth-art" viewBox="0 0 360 360" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><rect x="100" y="50" width="180" height="220" rx="16" class="art-raised"/><rect x="60" y="90" width="180" height="220" rx="16" class="art-raised art-accent"/><circle cx="150" cy="155" r="20" class="art-accent"/><path class="art-accent" d="M110 216Q150 161 190 216"/><path class="" d="M106 245h88M122 266h56"/></svg>
+<p class="auth-brand-name">花璃 <span>FLOWERIE</span></p>
+<p class="auth-tagline">让每一次连接，都井然有序。</p>
+</div>
+<section class="auth-card">
+<svg class="brand-flower" viewBox="0 0 32 32" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><g fill="var(--accent)"><ellipse cx="16" cy="9" rx="4" ry="7" transform="rotate(0 16 16)"/><ellipse cx="16" cy="9" rx="4" ry="7" transform="rotate(90 16 16)"/><ellipse cx="16" cy="9" rx="4" ry="7" transform="rotate(180 16 16)"/><ellipse cx="16" cy="9" rx="4" ry="7" transform="rotate(270 16 16)"/></g><circle cx="16" cy="16" r="2" fill="var(--brand-core,var(--ui-bg))"/></svg><h1>创建管理员账号</h1><p class="sub">注册仅在首次初始化时开放。创建账号后，公开注册将关闭。</p>
+
+<form method="post" action="/panel/register">
+<div class="auth-field"><label for="register-username">新用户名（3~32 字符）</label><input id="register-username" name="username" type="text" required autocomplete="username"></div>
+<div class="auth-field"><label for="register-password">新密码（至少 6 位）</label><input id="register-password" name="password" type="password" required autocomplete="new-password"></div>
+<button type="submit" class="btn">注册首个管理员</button>
+</form>
+<p class="foot"><a href="/panel">返回登录</a></p>
+</section>
+</main>
+</body>
+</html>

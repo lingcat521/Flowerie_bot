@@ -28,6 +28,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
 
 from src.core import name_mention
+from src.core.conversation import similar_reply
 from src.core.repeat_detector import RepeatDetector
 from src.core.reply_plan import first_text
 from src.core.sanitizer import sanitize_untrusted_text
@@ -129,7 +130,7 @@ class ScopedBudget:
     def check(self, session_key: SessionKey, user_id: int, user_interval: bool = True) -> tuple:
         """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user' / 'global' / 'group'。
 
-        语义与 BudgetManager.check 逐一一致（含「先扣减再判定超限」的口径），
+        语义与 BudgetManager.check 逐一一致（通过全部闸门后扣减），
         差别仅是键从 int 群号换成 SessionKey.composite()、全局层换成账号总额。
         """
         key = session_key.composite()
@@ -140,16 +141,16 @@ class ScopedBudget:
             if time.time() - last < _cfg(self.config, "USER_AI_CALL_MIN_INTERVAL",
                                          DEFAULT_USER_AI_CALL_MIN_INTERVAL):
                 return False, "user"
-        self.ai_budget_count += 1
         daily = _cfg(self.config, "DAILY_AI_CALL_BUDGET", DEFAULT_DAILY_AI_CALL_BUDGET)
-        if daily > 0 and self.ai_budget_count > daily:
+        if daily > 0 and self.ai_budget_count + 1 > daily:
             return False, "global"
         gcount = self.session_ai_budget_count.get(key, 0) + 1
-        self.session_ai_budget_count[key] = gcount
         group_daily = _cfg(self.config, "GROUP_DAILY_AI_CALL_BUDGET",
                            DEFAULT_GROUP_DAILY_AI_CALL_BUDGET)
         if group_daily > 0 and gcount > group_daily:
             return False, "group"
+        self.ai_budget_count += 1
+        self.session_ai_budget_count[key] = gcount
         if user_interval:
             self._prev_user_call[(key, user_id)] = self.user_ai_last_call.get((key, user_id), 0.0)
             self.user_ai_last_call.set((key, user_id), time.time())
@@ -209,7 +210,7 @@ class ScopedPolicyState:
     - 机器人冷却：账号级 BOT_COOLDOWN（原全局 bot_last_reply_global 的账号隔离版）
       + 会话级连续回复惩罚（MAX_CONSECUTIVE_REPLIES / BOT_CONSECUTIVE_REPLY_COOLDOWN）；
     - 预算：见 ``ScopedBudget``；
-    - 最近回复去重：对齐 ``ContextManager.is_duplicate_reply`` 的字符覆盖判定；
+    - 最近回复去重：复用单账号语序与语气判定；
     - 复读检测：**组合** ``RepeatDetector`` 实例按 session key 分桶（不重写判定逻辑）。
     """
 
@@ -242,11 +243,12 @@ class ScopedPolicyState:
                     digest_text: Optional[str] = None) -> None:
         """消息进工作 deque（容量=self.context_size，同 GroupState 既有语义）。"""
         state = self.get_session_state(session_key)
+        state.last_activity = time.time()
         state.context.append({
             "user_id": user_id,
             "message": message,
             "is_bot": is_bot,
-            "time": time.time(),
+            "time": state.last_activity,
         })
 
     def get_context_text(self, session_key: SessionKey,
@@ -254,7 +256,7 @@ class ScopedPolicyState:
         """组装上下文文本：与 ContextManager.get_context_text 逐句对齐
         （摘要 checkpoint 头部 + 历史消息按不可信数据清洗 + ``[idx] 用户/机器人: 文本``）。"""
         state = self.get_session_state(session_key)
-        msgs = list(state.context)[-max_messages:]
+        msgs = list(state.context)[-max_messages:] if max_messages > 0 else []
         lines: List[str] = []
         head = ""
         cp = getattr(state, "digest_checkpoint", None)
@@ -347,21 +349,7 @@ class ScopedPolicyState:
     # ---------- 最近回复去重（对齐 ContextManager） ----------
     def is_duplicate_reply(self, session_key: SessionKey, reply: str) -> bool:
         state = self.get_session_state(session_key)
-        recent = state.recent_bot_replies
-        if not recent:
-            return False
-        if reply in recent:
-            return True
-        words = set(reply)
-        for old in recent:
-            old_words = set(old)
-            if not old_words:
-                continue
-            overlap = len(words & old_words) / len(old_words)
-            # 字符集覆盖 ≥90% **且** 长度比值 ≥0.5（防"你好"→"你好呀"这类短句误杀）
-            if overlap >= 0.9 and min(len(reply), len(old)) / max(1, max(len(reply), len(old))) >= 0.5:
-                return True
-        return False
+        return similar_reply(reply, state.recent_bot_replies)
 
     def add_recent_reply(self, session_key: SessionKey, reply: str) -> None:
         state = self.get_session_state(session_key)
@@ -555,7 +543,10 @@ class AccountRouter:
         # 上下文写入（工作上下文存截断文本，摘要口径对齐 ContextManager）
         policy.add_context(session_key, user_id, text[:200], is_bot=False, digest_text=text)
 
-        if not (summoned or name_hit):
+        private_allowed = getattr(self, "private_allowed", None)
+        personal = (session_key.conversation_type == "private" and event.scene not in ("stranger", "temp")
+                    and callable(private_allowed) and private_allowed(session_key))
+        if not (summoned or name_hit or personal):
             logger.debug("not_summoned account=%s session=%s", scope.account_id, composite)
             return self._receipt(scope, composite, "not_summoned")
 

@@ -1,6 +1,7 @@
 """SDK v1.4 能力测试：请求处理/调度/KV/工具/HTTP 扩展/AI/记忆/cool_down/args/等待消息。"""
 import asyncio
 import os
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -138,7 +139,8 @@ async def test_tool_actions(tmp_path):
     assert r["ok"] and r["timestamp"] > 0
     r = await mgr._handle_action("sdk_plugin", "format_time",
                                  {"timestamp": 0, "format": "%Y"})
-    assert r["text"] == "1970"
+    # epoch 在 UTC 以西的本地时区仍是 1969 年。
+    assert r["text"] == datetime.fromtimestamp(0).strftime("%Y")
     await mgr.shutdown()
 
 
@@ -158,7 +160,10 @@ async def test_http_ext(tmp_path, monkeypatch):
     # 非 http url 拒绝
     r = await mgr._handle_action("sdk_plugin", "http_put", {"url": "file:///etc/passwd"})
     assert r["ok"] is False
-    # 下载 save_to 越界拒绝（须先过 SSRF——用合法 url，SSRF 校验拦 localhost 前先拦 url）
+    # 本地路径错误应在 DNS 查询前返回，超长路径不可截断覆盖别的文件。
+    r = await mgr._handle_action("sdk_plugin", "http_download",
+                                 {"url": "http://example.com/f", "save_to": "a" * 121})
+    assert r["ok"] is False and "save_to" in str(r.get("error"))
     r = await mgr._handle_action("sdk_plugin", "http_download",
                                  {"url": "http://example.com/f", "save_to": "../x.bin"})
     assert r["ok"] is False and "save_to" in str(r.get("error"))
@@ -221,3 +226,49 @@ async def test_sdk_plugin_end_to_end_capabilities(tmp_path):
     lst = (await mgr._handle_action("sdk_plugin", "schedule_list", {}))["schedules"]
     assert any(s["name"] == "tick" and s["kind"] == "interval" for s in lst)
     await mgr.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action,limit,char", [
+    ("file_write", 256 * 1024, "x"), ("file_write", 256 * 1024, "花"),
+    ("kv_set", 64 * 1024, "花"),
+])
+async def test_sdk_limits_keep_last_readable_value(tmp_path, action, limit, char):
+    mgr, repo, _ = await _mgr(tmp_path)
+    try:
+        text = char * (limit // len(char.encode()))
+        text += "x" * (limit - len(text.encode()))
+
+        async def save(value):
+            payload = ({"path": "notes.txt", "data": value} if action == "file_write"
+                       else {"key": "notes", "value": value})
+            return await mgr._run_action("sdk_plugin", action, payload)
+
+        assert (await save(text))["ok"]
+        assert not (await save("!" + text))["ok"]
+        if action == "file_write":
+            assert mgr._file_read("sdk_plugin", "notes.txt")["content"] == text
+        else:
+            assert repo.get_plugin_kv("sdk_plugin", "notes") == text
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_sdk_zero_upper_bound(tmp_path, monkeypatch):
+    mgr, _, _ = await _mgr(tmp_path)
+    try:
+        monkeypatch.setattr("random.randint", lambda low, high: high)
+        assert (await mgr._run_action("sdk_plugin", "random_int", {"low": -2, "high": 0}))["value"] == 0
+        assert not (await mgr._run_action("sdk_plugin", "random_int", {"low": 1, "high": 0}))["ok"]
+    finally:
+        await mgr.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_sdk_format_invalid_timestamp(tmp_path):
+    mgr, _, _ = await _mgr(tmp_path)
+    try:
+        assert not (await mgr._run_action("sdk_plugin", "format_time", {"timestamp": "bad"}))["ok"]
+    finally:
+        await mgr.shutdown()

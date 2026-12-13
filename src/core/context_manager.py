@@ -6,6 +6,7 @@ from typing import Dict, Optional
 
 from src.config import Settings
 from src.core.context_backup import ContextBackupStore
+from src.core.conversation import participation_factor, similar_reply, terms
 from src.core.sanitizer import sanitize_untrusted_text
 from src.models import GlobalState, GroupState
 from src.utils.logging_setup import get_logger
@@ -40,11 +41,12 @@ class ContextManager:
         """message 进工作 deque；digest_text 默认=message——
         摘要数据源（digest_feed）拿 digest_text，工作上下文仍存截断的 message。"""
         state = self.get_group_state(group_id)
+        state.last_activity = time.time()
         state.context.append({
             "user_id": user_id,
             "message": message,
             "is_bot": is_bot,
-            "time": time.time()
+            "time": state.last_activity
         })
         if self.digest_feed is not None:
             try:
@@ -54,7 +56,7 @@ class ContextManager:
 
     def get_context_text(self, group_id: int, max_messages: int = 150) -> str:
         state = self.get_group_state(group_id)
-        msgs = list(state.context)[-max_messages:]
+        msgs = list(state.context)[-max_messages:] if max_messages > 0 else []
         lines = []
         head = ""
         cp = getattr(state, "digest_checkpoint", None)
@@ -69,7 +71,40 @@ class ContextManager:
             # 代码层防注入：历史消息按不可信数据处理，清洗后再进上下文
             msg_text, _ = sanitize_untrusted_text(str(m.get("message", "")))
             lines.append(f"[{idx}] {who}: {msg_text}")
-        return head + "\n".join(lines)
+        text = head + "\n".join(lines)
+        limit = max(500, int(getattr(self.config, "MAX_AI_INPUT_CHARS", 8000)))
+        if len(text) <= limit or not lines:
+            return text
+        # 热闹群里保住最近的对话，同时为被刷走的同话题原话和摘要留空间。
+        query = terms(str(msgs[-1].get("message", "")))
+        author = msgs[-1].get("user_id")
+        prefix = head[:limit // 6].rstrip() if head else ""
+        space = limit - len(prefix) - bool(prefix)
+        selected = set()
+
+        def include(index):
+            nonlocal space
+            cost = len(lines[index]) + bool(selected)
+            if index not in selected and cost <= space:
+                selected.add(index)
+                space -= cost
+
+        for i in range(len(lines) - 1, -1, -1):
+            if space - len(lines[i]) <= limit // 3 and selected:
+                break
+            include(i)
+        if query:
+            scored = []
+            for i, msg in enumerate(msgs):
+                if i not in selected:
+                    overlap = len(query & terms(str(msg.get("message", ""))))
+                    if overlap:
+                        scored.append((overlap, msg.get("user_id") == author, i))
+            for _, _, i in sorted(scored, reverse=True):
+                include(i)
+        for i in range(len(lines) - 1, -1, -1):
+            include(i)
+        return "\n".join(([prefix] if prefix else []) + [lines[i] for i in sorted(selected)])
 
 
 
@@ -122,6 +157,7 @@ class ContextManager:
         if last_msg and not last_msg.get("is_bot", False) and len(str(last_msg.get("message", ""))) < 2:
             prob = self._prob(
                 getattr(cfg, "PROACTIVE_MESSAGE_SHORT_MESSAGE_PROBABILITY", 0.02), 0.02)
+        prob *= participation_factor(recent_msgs)
         bot_count = sum(1 for m in recent_msgs[-3:] if m.get("is_bot", False))
         if bot_count >= 2:
             prob *= self._prob(getattr(cfg, "PROACTIVE_MESSAGE_BOT_MULTIPLIER", 0.3), 0.3)
@@ -136,21 +172,7 @@ class ContextManager:
     # ---------- 重复回复检测 ----------
     def is_duplicate_reply(self, group_id: int, reply: str) -> bool:
         state = self.get_group_state(group_id)
-        recent = state.recent_bot_replies
-        if not recent:
-            return False
-        if reply in recent:
-            return True
-        words = set(reply)
-        for old in recent:
-            old_words = set(old)
-            if not old_words:
-                continue
-            overlap = len(words & old_words) / len(old_words)
-            # 字符集覆盖 ≥90% **且** 长度比值 ≥0.5（防"你好"→"你好呀"这类短句误杀）
-            if overlap >= 0.9 and min(len(reply), len(old)) / max(1, max(len(reply), len(old))) >= 0.5:
-                return True
-        return False
+        return similar_reply(reply, state.recent_bot_replies)
 
     def add_recent_reply(self, group_id: int, reply: str) -> None:
         state = self.get_group_state(group_id)
@@ -201,10 +223,23 @@ class ContextManager:
         try:
             snapshot = {gid: (_tail(st.context, 50), _tail(st.processed_msg_ids, 200))
                         for gid, st in self.groups.items()}
-            async with self._backup_save_lock():
-                written = await asyncio.to_thread(self._backup.save, snapshot)
-            if written:
-                logger.debug(f"上下文备份已保存: {len(self.groups)} 个群")
+            lock = self._backup_save_lock()
+            await lock.acquire()
+            try:
+                worker = asyncio.get_running_loop().run_in_executor(None, self._write_backup, snapshot)
+            except BaseException:
+                lock.release()
+                raise
+            # Cancelling a caller cannot stop a SQLite write in the executor.
+            # Keep the slot until the real write ends, including during shutdown.
+            worker.add_done_callback(lambda _: lock.release())
+            await asyncio.shield(worker)
         except Exception as e:
             logger.error(f"保存上下文备份失败: {e}")
 
+    def _write_backup(self, snapshot) -> None:
+        try:
+            if self._backup.save(snapshot):
+                logger.debug(f"上下文备份已保存: {len(snapshot)} 个群")
+        except Exception as e:
+            logger.error(f"保存上下文备份失败: {e}")

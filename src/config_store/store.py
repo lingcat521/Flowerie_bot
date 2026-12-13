@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
 import tomllib
+from contextlib import contextmanager
 from typing import Any, Iterable, Sequence
 
 from .schema import (
@@ -61,16 +63,11 @@ def _is_secret_key(key: str) -> bool:
 
 
 def _toml_string(text: str) -> str:
-    escaped = (
-        text.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\b", "\\b")
-        .replace("\t", "\\t")
-        .replace("\n", "\\n")
-        .replace("\f", "\\f")
-        .replace("\r", "\\r")
-    )
-    return '"' + escaped + '"'
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else _toml_string(key)
 
 
 def _toml_value(value: Any) -> str:
@@ -86,7 +83,7 @@ def _toml_value(value: Any) -> str:
     if isinstance(value, (list, tuple)):
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
-        body = ", ".join(f"{k} = {_toml_value(v)}" for k, v in value.items())
+        body = ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items())
         return "{" + body + "}"
     if value is None:
         return '""'
@@ -107,6 +104,17 @@ class ConfigStore:
         self._pragma()
         if auto_register:
             self.register_keys(ALL_REGISTERED_KEYS)
+
+    @contextmanager
+    def _transaction(self, *, write: bool):
+        """同一次导入共用事务；修改前先取得 SQLite 写锁，再读取版本。"""
+        with self._lock:
+            if self._conn.in_transaction:
+                yield
+                return
+            with self._conn:
+                self._conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield
 
     def _pragma(self) -> None:
         with self._lock:
@@ -242,12 +250,7 @@ class ConfigStore:
             raise ValueError("global 作用域的 scope_id 必须为空字符串")
         return scope_kind, sid
 
-    def _current_revision(self, scope_kind: str, scope_id: str, key: str,
-                          *, overlay: dict | None = None) -> int:
-        if overlay is not None:
-            hit = overlay.get((scope_kind, scope_id, key))
-            if hit is not None:
-                return hit
+    def _current_revision(self, scope_kind: str, scope_id: str, key: str) -> int:
         with self._lock:
             row = self._conn.execute(
                 "SELECT revision FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
@@ -305,7 +308,7 @@ class ConfigStore:
         if meta.source == SOURCE_ENV_MANAGED:
             raise EnvManagedError(f"{key} 由启动环境管理（env_managed），面板只读，写入被拒绝")
         encoded = _encode(normalize_value(meta, value))
-        with self._lock, self._conn:
+        with self._transaction(write=True):
             current = self._current_revision(kind, sid, key)
             if expect_revision is not None and expect_revision != current:
                 raise ConfigConflictError(
@@ -339,7 +342,7 @@ class ConfigStore:
         meta = self._require_key(key)
         if meta.source == SOURCE_ENV_MANAGED:
             raise EnvManagedError(f"{key} 由启动环境管理（env_managed），面板只读，删除被拒绝")
-        with self._lock, self._conn:
+        with self._transaction(write=True):
             current = self._current_revision(kind, sid, key)
             if expect_revision is not None and expect_revision != current:
                 raise ConfigConflictError(
@@ -371,8 +374,8 @@ class ConfigStore:
         {"scope_kind", "scope_id", "key", "old", "new", "revision", "ok", "error", "skipped"}
         """
         entries: list[dict] = []
-        overlay: dict[tuple[str, str, str], int] = {}
-        with self._lock:
+        previous: dict[tuple[str, str, str], tuple[Any, int]] = {}
+        with self._transaction(write=not dry_run):
             for item in items:
                 kind_raw = item.get("scope_kind")
                 sid_raw = item.get("scope_id")
@@ -404,40 +407,42 @@ class ConfigStore:
                 except ValueError as exc:
                     entry["error"] = str(exc)
                     continue
-                current = self._current_revision(kind, sid, key, overlay=overlay)
+                target = kind, sid, key
+                prior = previous.get(target)
+                if prior is None:
+                    prior = self.get_with_revision(kind, sid, key)
+                old, current = prior or (None, 0)
                 if expect is not None and expect != current:
                     entry["error"] = (
                         f"{key} 已被他人修改：期望 revision {expect}，当前 {current}（请刷新后重试）")
                     continue
-                if current:
-                    entry["old"] = self.get(kind, sid, key)
+                entry["old"] = old
                 entry["new"] = normalized
                 entry["revision"] = current + 1
                 entry["ok"] = True
-                overlay[(kind, sid, key)] = current + 1
+                previous[target] = normalized, current + 1
             if dry_run or any(not e["ok"] for e in entries):
                 return entries
-            with self._conn:
-                now = time.time()
-                for entry in entries:
-                    kind, sid, key = entry["scope_kind"], entry["scope_id"], entry["key"]
-                    encoded = _encode(entry["new"])
-                    self._conn.execute(
-                        "INSERT INTO config_values (scope_kind, scope_id, key, value, revision,"
-                        " updated_at, updated_by) VALUES (?,?,?,?,?,?,?)"
-                        " ON CONFLICT(scope_kind, scope_id, key) DO UPDATE SET value=excluded.value,"
-                        " revision=excluded.revision, updated_at=excluded.updated_at,"
-                        " updated_by=excluded.updated_by",
-                        (kind, sid, key, encoded, entry["revision"], now,
-                         entry["actor"]),
-                    )
-                    self._conn.execute(
-                        "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
-                        " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
-                        (kind, sid, key,
-                         _encode(entry["old"]) if entry["old"] is not None else None,
-                         encoded, entry["revision"], entry["actor"], now),
-                    )
+            now = time.time()
+            for entry in entries:
+                kind, sid, key = entry["scope_kind"], entry["scope_id"], entry["key"]
+                encoded = _encode(entry["new"])
+                self._conn.execute(
+                    "INSERT INTO config_values (scope_kind, scope_id, key, value, revision,"
+                    " updated_at, updated_by) VALUES (?,?,?,?,?,?,?)"
+                    " ON CONFLICT(scope_kind, scope_id, key) DO UPDATE SET value=excluded.value,"
+                    " revision=excluded.revision, updated_at=excluded.updated_at,"
+                    " updated_by=excluded.updated_by",
+                    (kind, sid, key, encoded, entry["revision"], now,
+                     entry["actor"]),
+                )
+                self._conn.execute(
+                    "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
+                    " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
+                    (kind, sid, key,
+                     _encode(entry["old"]) if entry["old"] is not None else None,
+                     encoded, entry["revision"], entry["actor"], now),
+                )
             return entries
 
     def audit_log(self, key: str | None = None, limit: int = 100) -> list[dict]:
@@ -468,7 +473,7 @@ class ConfigStore:
                              *, expect_revision: int | None = None) -> int:
         if not isinstance(value, str):
             raise TypeError("连接参数的值必须是字符串（url/token 引用等）")
-        with self._lock, self._conn:
+        with self._transaction(write=True):
             row = self._conn.execute(
                 "SELECT revision FROM connection_params WHERE connection_id=? AND key=?",
                 (connection_id, key),
@@ -553,30 +558,35 @@ class ConfigStore:
                 value = _decode(row["value"])
                 if redact and _is_secret_key(row["key"]):
                     value = REDACTED
-                lines.append(f"{row['key']} = {_toml_value(value)}")
+                else:
+                    meta = self.get_key_meta(row["key"])
+                    if meta and meta.value_type == "json":
+                        value = _encode(value)
+                lines.append(f"{_toml_key(row['key'])} = {_toml_value(value)}")
             lines.append("")
 
-        _dump_scope("global", SCOPE_GLOBAL, "")
-        for kind, prefix in (("platform", "platform."), ("account", "account."),
-                             ("conversation", "conversation.")):
+        with self._transaction(write=False):
+            _dump_scope("global", SCOPE_GLOBAL, "")
+            for kind, prefix in (("platform", "platform."), ("account", "account."),
+                                 ("conversation", "conversation.")):
+                with self._lock:
+                    sids = sorted({r["scope_id"] for r in self._conn.execute(
+                        "SELECT scope_id FROM config_values WHERE scope_kind=?", (kind,))})
+                for sid in sids:
+                    _dump_scope(prefix + _toml_string(sid), kind, sid)
             with self._lock:
-                sids = sorted({r["scope_id"] for r in self._conn.execute(
-                    "SELECT scope_id FROM config_values WHERE scope_kind=?", (kind,))})
-            for sid in sids:
-                _dump_scope(prefix + _toml_string(sid), kind, sid)
-        with self._lock:
-            conn_ids = sorted({r["connection_id"] for r in self._conn.execute(
-                "SELECT connection_id FROM connection_params")})
-        for conn_id in conn_ids:
-            params = self.list_connection_params(conn_id)
-            if not params:
-                continue
-            lines.append(f"[connection_params.{_toml_string(conn_id)}]")
-            for key, value in params.items():
-                if redact and _is_secret_key(key):
-                    value = REDACTED
-                lines.append(f"{key} = {_toml_value(value)}")
-            lines.append("")
+                conn_ids = sorted({r["connection_id"] for r in self._conn.execute(
+                    "SELECT connection_id FROM connection_params")})
+            for conn_id in conn_ids:
+                params = self.list_connection_params(conn_id)
+                if not params:
+                    continue
+                lines.append(f"[connection_params.{_toml_string(conn_id)}]")
+                for key, value in params.items():
+                    if redact and _is_secret_key(key):
+                        value = REDACTED
+                    lines.append(f"{_toml_key(key)} = {_toml_value(value)}")
+                lines.append("")
         return "\n".join(lines).rstrip("\n") + "\n"
 
     def import_toml(self, text: str, dry_run: bool = False,
@@ -592,8 +602,17 @@ class ConfigStore:
             raise ValueError(f"导入文本不是合法 TOML: {exc}") from None
         items: list[dict] = []
 
+        def fields(body: dict, *, connection: bool, prefix: str = ""):
+            # 早期备份把点分键写为裸键，tomllib 会将它们展开成嵌套表。
+            for part, value in body.items():
+                key = prefix + part
+                if isinstance(value, dict) and value and (connection or self.get_key_meta(key) is None):
+                    yield from fields(value, connection=connection, prefix=key + ".")
+                else:
+                    yield key, value
+
         def _config_items(kind: str, sid: str, body: dict) -> None:
-            for key, value in body.items():
+            for key, value in fields(body, connection=False):
                 if isinstance(value, str) and value == REDACTED:
                     continue  # 脱敏值不回填（凭据由 vault 单独管理）
                 items.append({
@@ -615,7 +634,7 @@ class ConfigStore:
                 for conn_id, sub in body.items():
                     if not isinstance(sub, dict):
                         raise ValueError(f"connection_params 下的 {conn_id!r} 必须是键值表")
-                    for key, value in sub.items():
+                    for key, value in fields(sub, connection=True):
                         if isinstance(value, str) and value == REDACTED:
                             continue
                         if isinstance(value, bool):
@@ -639,19 +658,21 @@ class ConfigStore:
                 connection_items.append(item)
             else:
                 config_items.append(item)
-        preview = self.batch_set(config_items, dry_run=dry_run, default_actor=default_actor)
-        for item in connection_items:
-            entry: dict[str, Any] = {
-                "scope_kind": "connection_params", "scope_id": item["scope_id"],
-                "key": item["key"], "old": None, "new": item["value"],
-                "revision": None, "ok": True, "error": None, "skipped": False,
-            }
-            current = self.get_connection_param(item["scope_id"], item["key"])
-            entry["old"] = current
-            if not dry_run:
-                entry["revision"] = self.set_connection_param(
-                    item["scope_id"], item["key"], item["value"])
-            preview.append(entry)
+        with self._transaction(write=not dry_run):
+            preview = self.batch_set(config_items, dry_run=dry_run, default_actor=default_actor)
+            apply_connections = not dry_run and all(entry["ok"] for entry in preview)
+            for item in connection_items:
+                entry: dict[str, Any] = {
+                    "scope_kind": "connection_params", "scope_id": item["scope_id"],
+                    "key": item["key"], "old": None, "new": item["value"],
+                    "revision": None, "ok": True, "error": None, "skipped": False,
+                }
+                current = self.get_connection_param(item["scope_id"], item["key"])
+                entry["old"] = current
+                if apply_connections:
+                    entry["revision"] = self.set_connection_param(
+                        item["scope_id"], item["key"], item["value"])
+                preview.append(entry)
         return preview
 
     # ---------- 生命周期 ----------

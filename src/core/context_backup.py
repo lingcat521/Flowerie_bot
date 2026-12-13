@@ -62,10 +62,16 @@ class ContextBackupStore:
         """)
         conn.commit()
 
+    @staticmethod
+    def _has_backup(conn: sqlite3.Connection) -> bool:
+        return bool(conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM group_context) OR EXISTS(SELECT 1 FROM processed_ids)"
+        ).fetchone()[0])
+
     def migrate_from_json(self, legacy_path: str) -> None:
         """把旧 context_backup.json 导入 SQLite（兼容纯数组与 {"messages":..., "processed_ids":...} 两种格式）。"""
         try:
-            with open(legacy_path, "r", encoding="utf-8") as f:
+            with open(legacy_path, "r", encoding="utf-8-sig") as f:
                 backup = json.load(f)
         except Exception as e:
             logger.error(f"上下文备份迁移失败：读取旧 JSON 出错: {e}")
@@ -76,8 +82,12 @@ class ContextBackupStore:
         conn = sqlite3.connect(db_path)
         try:
             self._init_db(conn)
+            conn.execute("BEGIN IMMEDIATE")
+            if self._has_backup(conn):
+                return
             restored = 0
             restored_ids = 0
+            skipped = 0
             for group_id_str, value in backup.items():
                 if isinstance(value, dict):
                     messages = value.get("messages", [])
@@ -89,30 +99,49 @@ class ContextBackupStore:
                     continue
                 try:
                     group_id = int(group_id_str)
+                    if not -(1 << 63) <= group_id < (1 << 63):
+                        raise ValueError("group_id outside SQLite range")
                 except (TypeError, ValueError):
+                    skipped += 1
                     continue
+                if not isinstance(messages, list):
+                    skipped += 1
+                    messages = []
+                if not isinstance(processed_ids, list):
+                    skipped += 1
+                    processed_ids = []
                 for seq, msg in enumerate(messages[-50:]):
                     if isinstance(msg, dict) and "message" in msg:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO group_context (group_id, seq, user_id, message, is_bot, time)"
-                            " VALUES (?,?,?,?,?,?)",
-                            (group_id, seq,
-                             msg.get("user_id", 0),
-                             str(msg.get("message", "")),
-                             1 if msg.get("is_bot", False) else 0,
-                             msg.get("time", 0.0)),
-                        )
+                        try:
+                            conn.execute(
+                                "INSERT OR REPLACE INTO group_context (group_id, seq, user_id, message, is_bot, time)"
+                                " VALUES (?,?,?,?,?,?)",
+                                (group_id, seq,
+                                 msg.get("user_id", 0),
+                                 str(msg.get("message", "")),
+                                 1 if msg.get("is_bot", False) else 0,
+                                 msg.get("time", 0.0)),
+                            )
+                        except (sqlite3.ProgrammingError, OverflowError):
+                            # One legacy field cannot be bound as a SQLite value.
+                            skipped += 1
+                            continue
                         restored += 1
                 for mid in processed_ids[-200:]:
                     try:
                         conn.execute("INSERT OR IGNORE INTO processed_ids (group_id, message_id) VALUES (?,?)",
                                      (group_id, int(mid)))
                         restored_ids += 1
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, OverflowError):
+                        skipped += 1
                         continue
+            if skipped:
+                logger.warning("旧上下文备份中有 %d 项无法迁移", skipped)
+                if not (restored or restored_ids):
+                    return
             conn.commit()
             try:
-                os.replace(legacy_path, legacy_path + ".migrated")
+                os.replace(legacy_path, os.fspath(legacy_path) + ".migrated")
                 logger.info(f"旧上下文备份 JSON 已备份为: {legacy_path}.migrated")
             except OSError as e:
                 logger.warning(f"旧上下文备份 JSON 备份改名失败（可手动删除）: {e}")
@@ -138,16 +167,17 @@ class ContextBackupStore:
         conn = self._open(db_path)
         try:
             self._init_db(conn)
-            cnt = conn.execute("SELECT COUNT(*) FROM group_context").fetchone()[0]
+            has_backup = self._has_backup(conn)
         finally:
             conn.close()
         # 旧 JSON 迁移：db 为空且旧 json 存在时导入一次
         legacy = self.config.CONTEXT_BACKUP_PATH
-        if cnt == 0 and legacy and str(legacy).lower().endswith(".json") and os.path.exists(legacy):
+        if not has_backup and legacy and str(legacy).lower().endswith(".json") and os.path.exists(legacy):
             self.migrate_from_json(legacy)
 
         conn = self._open(db_path, row_factory=True)
         try:
+            conn.execute("BEGIN")
             rows = [(r["group_id"], r["user_id"], r["message"], r["is_bot"], r["time"])
                     for r in conn.execute("SELECT group_id, user_id, message, is_bot, time"
                                           " FROM group_context ORDER BY group_id, seq")]

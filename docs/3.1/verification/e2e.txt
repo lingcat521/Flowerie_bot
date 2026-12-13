@@ -1,0 +1,17 @@
+....ssss.sssssssss.ssss                                                  [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/e2e/test_plugin_chain_engine.py:117: BLOCKED BY ENVIRONMENT: E2E-2 Browser -> TypeScript WebUI -> TypeScript 插件 -> Java 插件 -> 回 Browser 不可跑 —— BLOCKED BY ENVIRONMENT：本机缺 javac（CI 有）
+SKIPPED [1] tests/e2e/test_plugin_chain_engine.py:117: BLOCKED BY ENVIRONMENT: E2E-3 Browser -> Go WebUI -> Go 插件 -> Rust 插件 -> 回 Browser 不可跑 —— BLOCKED BY ENVIRONMENT：本机缺 rustc（CI 有）
+SKIPPED [4] tests/e2e/conftest.py:111: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:54: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:67: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:79: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:87: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:97: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:117: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:132: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:156: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_browser.py:195: BLOCKED BY ENVIRONMENT: 浏览器不可用 —— Chromium 未下载：先跑 playwright install --with-deps chromium（期望路径 /home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome）
+SKIPPED [1] tests/e2e/test_plugin_webui_chains.py:43: BLOCKED BY ENVIRONMENT: E2E-2 Browser -> TypeScript WebUI -> TypeScript 插件 -> Java 插件 -> 回 Browser 不可跑 —— java：BLOCKED BY ENVIRONMENT：本机缺 javac（CI 有）
+SKIPPED [1] tests/e2e/test_plugin_webui_chains.py:43: BLOCKED BY ENVIRONMENT: E2E-3 Browser -> Go WebUI -> Go 插件 -> Rust 插件 -> 回 Browser 不可跑 —— rust：BLOCKED BY ENVIRONMENT：本机缺 rustc（CI 有）
+6 passed, 17 skipped in 45.81s

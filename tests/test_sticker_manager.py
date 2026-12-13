@@ -1,4 +1,5 @@
 """Sticker + Vision 索引测试（第四轮）：扫描 / hash 去重 / 缓存复用 / 失败重试 / 选择 / 冷却。"""
+import hashlib
 import os
 import tempfile
 import time
@@ -218,3 +219,142 @@ def test_expiring_map_cooldown_ttl():
     assert m.get(1) is not None
     clock.now = 1061
     assert m.get(1) is None  # 过期自动失效
+
+
+async def test_budget_advances_past_cached_files(env):
+    _, _, cfg, repo, vision, mgr = env
+    cfg.STICKER_INDEX_LIMIT = 1
+    assert [await mgr.scan_and_index() for _ in range(4)] == [1, 1, 1, 0]
+    assert len(vision.calls) == repo.count() == 3
+
+
+async def test_renamed_image_keeps_description_without_new_vision(env):
+    _, directory, _, repo, vision, mgr = env
+    await mgr.scan_and_index()
+    old = os.path.join(directory, "000.png")
+    new = os.path.join(directory, "renamed.png")
+    description = repo.get_by_path(old)["description"]
+    os.rename(old, new)
+    assert await mgr.scan_and_index() == 0
+    assert repo.get_by_path(new)["description"] == description
+    assert repo.get_by_path(old) is None and len(vision.calls) == 3
+
+
+async def test_identical_files_share_analysis_and_keep_both_names(env):
+    import asyncio
+    from pathlib import Path
+
+    _, directory, _, repo, vision, mgr = env
+    (Path(directory) / "001.png").write_bytes(_png_bytes(0))
+    describe = vision.describe_image_file
+
+    async def slow(path):
+        await asyncio.sleep(0.01)
+        return await describe(path)
+
+    vision.describe_image_file = slow
+    await asyncio.gather(mgr.scan_and_index(), mgr.scan_and_index())
+    assert len(vision.calls) == 2
+    assert {r["filename"] for r in repo.list_ok()} == {"000.png", "001.png", "002.png"}
+
+
+@pytest.mark.parametrize("failure", [True, False])
+async def test_replaced_image_hides_old_description(env, failure):
+    from pathlib import Path
+
+    _, directory, _, repo, vision, mgr = env
+    await mgr.scan_and_index()
+    path = Path(directory) / "000.png"
+    path.write_bytes(_png_bytes(44))
+    vision.fail = failure
+    await mgr.scan_and_index()
+    rows = [r for r in repo.list_ok() if r["filename"] == path.name]
+    assert len(rows) == (0 if failure else 1)
+    assert repo.get_by_path(str(path))["file_hash"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+async def test_removed_failed_files_are_cleaned(env):
+    _, directory, _, repo, vision, mgr = env
+    vision.fail = True
+    await mgr.scan_and_index()
+    path = os.path.join(directory, "000.png")
+    os.remove(path)
+    await mgr.scan_and_index()
+    assert repo.get_by_path(path) is None
+    assert repo.count() == 2
+
+
+async def test_analysis_exception_honors_retry_window(env):
+    from unittest.mock import AsyncMock
+
+    _, _, _, repo, vision, mgr = env
+    vision.describe_image_file = AsyncMock(side_effect=RuntimeError("offline"))
+    await mgr.scan_and_index()
+    await mgr.scan_and_index()
+    assert vision.describe_image_file.await_count == 3 and len(repo.list_failed(0)) == 3
+
+
+def test_extract_sticker_accepts_directory_with_trailing_separator(env):
+    _, directory, config, _, _, mgr = env
+    config.STICKER_DIR = directory + os.sep
+    assert mgr.extract_sticker("[STICKER:000.png]") == os.path.join(directory, "000.png")
+
+
+@pytest.mark.parametrize("source", ["relative", "uri"])
+async def test_image_sender_builds_local_file_uri(env, monkeypatch, source):
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    from src.services.sender import Sender
+
+    tmp, directory, config, _, _, _ = env
+    monkeypatch.chdir(tmp.name)
+    path = Path(directory) / "000.png"
+    sender = Sender(config)
+    sender._post = AsyncMock(return_value={"ok": True})
+    assert await sender.send_group_message_with_image(1, "hi", "stickers/000.png" if source == "relative" else path.as_uri())
+    assert sender._post.await_args.args[1]["message"][-1]["data"]["file"] == path.as_uri()
+
+
+async def test_existing_index_with_replaced_file_migrates_without_vision(tmp_path):
+    import sqlite3
+
+    directory = tmp_path / "stickers"
+    directory.mkdir()
+    path = directory / "old.png"
+    path.write_bytes(_png_bytes(9))
+    db = tmp_path / "index.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TABLE sticker_index (
+            file_hash TEXT PRIMARY KEY, filename TEXT, file_path TEXT, description TEXT, mime_type TEXT,
+            width INTEGER, height INTEGER, status TEXT, error TEXT, created_at REAL, updated_at REAL)""")
+        for seed, ts, label in [(8, 1, "旧图"), (9, 2, "新图")]:
+            conn.execute("INSERT INTO sticker_index VALUES(?,?,?,?,?,?,?,?,?,?,?)", (
+                hashlib.sha256(_png_bytes(seed)).hexdigest(), path.name, str(path), label, "image/png",
+                32, 48, "ok", "", ts, ts))
+    vision = FakeVisionAI()
+    config = make_config(STICKER_DIR=str(directory), STICKER_ENABLED=True, STICKER_COOLDOWN=60)
+    for _ in range(2):
+        repo = StickerRepository(str(db))
+        mgr = StickerManager(config, repo, vision)
+        try:
+            row, = repo.list_ok()
+            assert (row["description"], row["width"], row["height"], row["updated_at"]) == ("新图", 32, 48, 2)
+            assert await mgr.scan_and_index() == 0
+            assert vision.calls == []
+        finally:
+            mgr.close()
+
+
+async def test_changing_sticker_directory_replaces_visible_catalog(env):
+    from pathlib import Path
+
+    tmp, _, config, repo, vision, mgr = env
+    await mgr.scan_and_index()
+    new_root = Path(tmp.name) / "new"
+    new_root.mkdir()
+    (new_root / "new-name.png").write_bytes(_png_bytes(0))
+    config.STICKER_DIR = str(new_root)
+    await mgr.scan_and_index()
+    assert [r["filename"] for r in repo.list_ok()] == ["new-name.png"]
+    assert len(vision.calls) == 3

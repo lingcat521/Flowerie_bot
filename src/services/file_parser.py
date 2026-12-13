@@ -71,10 +71,13 @@ class FileParser:
         self._parse_slots = asyncio.Semaphore(2)
         self._client: Optional[httpx.AsyncClient] = None  # 复用的 HTTP 客户端（懒创建）
 
-    def _get_client(self, timeout: float = 30) -> httpx.AsyncClient:
+    def _get_client(self) -> httpx.AsyncClient:
         """复用一个 AsyncClient，避免每次请求都新建连接（省连接开销）"""
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=timeout)
+            # Call sites have different latency budgets.  Keep the shared pool,
+            # but set timeout per request so whichever path runs first cannot
+            # silently determine every later request's timeout.
+            self._client = httpx.AsyncClient()
         return self._client
 
     async def close(self) -> None:
@@ -159,9 +162,9 @@ class FileParser:
         协议无关：Milky 的临时资源链接、以及未来的图片/文件直链都复用这里。
         """
         try:
-            client = self._get_client(timeout=30)
+            client = self._get_client()
             body = bytearray()
-            async with client.stream("GET", url) as resp:
+            async with client.stream("GET", url, timeout=30) as resp:
                 if resp.status_code != 200:
                     logger.error(f"Fetch url failed: HTTP {resp.status_code}")
                     return b"", False
@@ -317,7 +320,7 @@ class FileParser:
         if not b64:
             return "", False
         try:
-            content_bytes = base64.b64decode(b64)
+            content_bytes = base64.b64decode(b64, validate=True)
         except Exception as e:
             logger.error(f"base64 decode error: {e}")
             return "", False
@@ -366,10 +369,11 @@ class FileParser:
                 return None
             state["fetches"] += 1
             try:
-                client = self._get_client(timeout=10)
+                client = self._get_client()
                 resp = await client.get(
                     f"{self.config.HTTP_API_BASE}/get_forward_msg",
-                    params={"message_id": forward_id}
+                    params={"message_id": forward_id},
+                    timeout=10,
                 )
                 if resp.status_code == 200:
                     result = resp.json()

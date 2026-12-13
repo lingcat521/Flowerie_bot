@@ -750,7 +750,7 @@ async def test_gateway_tool_context_is_isolated_between_concurrent_chats(tmp_pat
 
     cfg = SimpleNamespace(AI_MEMORY_ENABLED=True, AI_MAX_RETRIES=0)
     memory = Mock()
-    memory.get_user_notes.side_effect = lambda uid, gid: [f"{gid}:{uid}"]
+    memory.get_current_notes.side_effect = lambda uid, gid: [f"{gid}:{uid}"]
     reg, *_ = _registry(tmp_path, cfg=cfg)
     reg.memory = memory
     both_started = asyncio.Event()
@@ -772,3 +772,52 @@ async def test_gateway_tool_context_is_isolated_between_concurrent_chats(tmp_pat
         gw.guarded_chat(200, 7, user_message="200:7", context=""),
         gw.guarded_chat(201, 8, user_message="201:8", context=""),
     ), timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_recall_current_facts_after_preference_changes(tmp_path):
+    from src.services.memory_manager import MemoryManager
+
+    manager = MemoryManager(str(tmp_path / "memory.db"))
+    try:
+        await manager.append_memory_text(7, 200, "喜欢咖啡")
+        await manager.append_memory_text(7, 200, "讨厌咖啡")
+        reg, *_ = _registry(tmp_path, memory=manager)
+        reg.bind_context(200, 7)
+        assert json.loads(await reg.call_tool("memory_recall", {}))["notes"] == ["讨厌咖啡"]
+        assert manager.get_user_notes(7, 200) == ["喜欢咖啡", "讨厌咖啡"]
+    finally:
+        manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("switch", ["MEMORY_ENABLED", "AI_MEMORY_ENABLED"])
+async def test_recall_rechecks_switches_on_call(tmp_path, switch):
+    reg, *_ = _registry(tmp_path)
+    reg.bind_context(200, 7)
+    assert "memory_recall" in reg.tool_names()
+    setattr(reg.config, switch, False)
+    assert "memory_recall" not in reg.tool_names()
+    assert json.loads(await reg.call_tool("memory_recall", {}))["ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_sticker_search_and_send_return_result(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    reg, *_ = _registry(tmp_path)
+    reg.config.AI_STICKER_ENABLED = True
+    reg.stickers = Mock()
+    reg.stickers.repository.list_ok.return_value = [{"filename": "smile.png", "description": "开心"}]
+    reg.stickers.extract_sticker.return_value = str(tmp_path / "smile.png")
+    reg.sender = SimpleNamespace(send_group_message_with_image=AsyncMock(return_value=True))
+    reg.bind_context(200, 7)
+    result = json.loads(await reg.call_tool("sticker_search", {"keyword": "开心"}))
+    assert result == {"ok": True, "stickers": [{"filename": "smile.png", "description": "开心"}]}
+    response = json.loads(await reg.call_tool("sticker_send", {"filename": "smile.png"}))
+    assert response == {"ok": True, "filename": "smile.png"}
+    reg.sender.send_group_message_with_image.assert_awaited_once()
+    reg.stickers.can_send.return_value = False
+    assert json.loads(await reg.call_tool("sticker_send", {"filename": "smile.png"}))["ok"] is False
+    reg.sender.send_group_message_with_image.assert_awaited_once()
