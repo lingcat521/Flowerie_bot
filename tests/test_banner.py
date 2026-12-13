@@ -121,7 +121,7 @@ def test_app_version_reads_pyproject():
     它守住的是「横幅显示的版本 == pyproject.toml 声明的版本」这一不变式。
     """
     version = app_version()
-    assert version == "4.0.0"
+    assert version == "4.1.0"
 
 
 
