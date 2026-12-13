@@ -1,0 +1,263 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+
+#. group.run_config
+msgid "group.run_config"
+msgstr "실행 설정"
+
+#. group.chat_memory
+msgid "group.chat_memory"
+msgstr "대화와 기억"
+
+#. group.qq_community
+msgid "group.qq_community"
+msgstr "QQ와 커뮤니티"
+
+#. group.tools_ext
+msgid "group.tools_ext"
+msgstr "도구와 확장"
+
+#. group.panel_diag
+msgid "group.panel_diag"
+msgstr "패널과 진단"
+
+#. tab.config
+msgid "tab.config"
+msgstr "설정"
+
+#. tab.persona
+msgid "tab.persona"
+msgstr "인격"
+
+#. tab.knowledge
+msgid "tab.knowledge"
+msgstr "그룹 지식"
+
+#. tab.profiles
+msgid "tab.profiles"
+msgstr "멤버 프로필"
+
+#. tab.private
+msgid "tab.private"
+msgstr "개인 채팅"
+
+#. tab.admin
+msgid "tab.admin"
+msgstr "그룹 관리"
+
+#. tab.nicknames
+msgid "tab.nicknames"
+msgstr "그룹 닉네임"
+
+#. tab.qzone
+msgid "tab.qzone"
+msgstr "QQ 공간"
+
+#. tab.files
+msgid "tab.files"
+msgstr "파일 분석"
+
+#. tab.search
+msgid "tab.search"
+msgstr "웹 검색"
+
+#. tab.automation
+msgid "tab.automation"
+msgstr "자동화"
+
+#. tab.plugins
+msgid "tab.plugins"
+msgstr "플러그인"
+
+#. tab.appearance
+msgid "tab.appearance"
+msgstr "모양"
+
+#. tab.logs
+msgid "tab.logs"
+msgstr "로그"
+
+#. tab.account
+msgid "tab.account"
+msgstr "사용자 상태"
+
+#. overview_link
+msgid "overview_link"
+msgstr "개요와 계정"
+
+#. aria
+msgid "aria"
+msgstr "관리 내비게이션"
+
+#. logout
+msgid "logout"
+msgstr "로그아웃"
+
+#. platform.overview
+msgid "platform.overview"
+msgstr "개요"
+
+#. platform.apps
+msgid "platform.apps"
+msgstr "플러그인 앱"
+
+#. platform.system
+msgid "platform.system"
+msgstr "시스템"
+
+#. platform.section.workspace
+msgid "platform.section.workspace"
+msgstr "작업대"
+
+#. platform.section.platforms
+msgid "platform.section.platforms"
+msgstr "소프트웨어와 계정"
+
+#. platform.section.other
+msgid "platform.section.other"
+msgstr "기타 소프트웨어"
+
+#. platform.section.other_empty
+msgid "platform.section.other_empty"
+msgstr "아직 추가된 소프트웨어가 없습니다"
+
+#. platform.section.tools
+msgid "platform.section.tools"
+msgstr "도구와 확장"
+
+#. platform.section.panel_diag
+msgid "platform.section.panel_diag"
+msgstr "패널과 진단"
+
+#. platform.item.appearance
+msgid "platform.item.appearance"
+msgstr "모양"
+
+#. platform.item.logs
+msgid "platform.item.logs"
+msgstr "로그"
+
+#. platform.item.account
+msgid "platform.item.account"
+msgstr "사용자 상태"
+
+#. platform.add_account
+msgid "platform.add_account"
+msgstr "계정 추가"
+
+#. platform.account_and_connections
+msgid "platform.account_and_connections"
+msgstr "계정과 연결"
+
+#. platform.pending_title
+msgid "platform.pending_title"
+msgstr "대기 중인 이벤트/문제"
+
+#. platform.aria
+msgid "platform.aria"
+msgstr "소프트웨어 및 계정 내비게이션"
+
+#. platform.account_list_aria
+msgid "platform.account_list_aria"
+msgstr "{display_name} 계정"
+
+#. platform.online_count
+msgid "platform.online_count"
+msgstr "{n}개 온라인"
+
+#. account_page.inbox
+msgid "account_page.inbox"
+msgstr "수신함"
+
+#. account_page.chats
+msgid "account_page.chats"
+msgstr "대화"
+
+#. account_page.private
+msgid "account_page.private"
+msgstr "개인 채팅"
+
+#. account_page.admin
+msgid "account_page.admin"
+msgstr "그룹 관리"
+
+#. account_page.qzone
+msgid "account_page.qzone"
+msgstr "QQ 공간"
+
+#. account_page.nicknames
+msgid "account_page.nicknames"
+msgstr "그룹 닉네임"
+
+#. account_page.persona
+msgid "account_page.persona"
+msgstr "인격"
+
+#. account_page.knowledge
+msgid "account_page.knowledge"
+msgstr "지식"
+
+#. account_page.profiles
+msgid "account_page.profiles"
+msgstr "멤버 프로필"
+
+#. account_page.rules
+msgid "account_page.rules"
+msgstr "응답 규칙"
+
+#. account_page.connection
+msgid "account_page.connection"
+msgstr "연결"
+
+#. account_page.connections
+msgid "account_page.connections"
+msgstr "연결"
+
+#. account_page.diagnosis
+msgid "account_page.diagnosis"
+msgstr "진단"
+
+#. account_page.diagnostics
+msgid "account_page.diagnostics"
+msgstr "진단"
+
+#. account_page.apps
+msgid "account_page.apps"
+msgstr "앱"
+
+#. account_page.mentions
+msgid "account_page.mentions"
+msgstr "멘션"
+
+#. account_page.drafts
+msgid "account_page.drafts"
+msgstr "초안과 발송됨"
+
+#. account_page.dm
+msgid "account_page.dm"
+msgstr "다이렉트 메시지"
+
+#. account_page.usage
+msgid "account_page.usage"
+msgstr "API 사용량"
+
+#. account_page.overview
+msgid "account_page.overview"
+msgstr "개요"
+
+#. account_page.config
+msgid "account_page.config"
+msgstr "설정"
+
+#. account_page.insight
+msgid "account_page.insight"
+msgstr "인사이트"
+
+#. account_page.media
+msgid "account_page.media"
+msgstr "미디어"

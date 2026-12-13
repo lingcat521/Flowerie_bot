@@ -227,7 +227,7 @@ async def test_account_chats_reports_missing_business_services(client):
         f"/panel/platforms/qq/accounts/{account.account_id}/chats", headers=auth(client))
     body = await response.text()
     assert "[TODO]" not in body
-    assert "业务收件流尚未装配" in body
+    assert "还没接上消息数据" in body
 
 
 async def test_account_status_aggregates_from_connection_records(client):
@@ -444,7 +444,7 @@ async def test_config_save_writes_to_account_scope(client):
     assert store.get(SCOPE_ACCOUNT, account.account_id, "BOT_COOLDOWN") == 3
     # 回显页面带来源标注
     body = await (await client.get(response.headers["Location"], headers=auth(client))).text()
-    assert "已保存到账号作用域" in body
+    assert "只对这个账号生效" in body
 
 
 async def test_config_save_bool_checkbox(client):

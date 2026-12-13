@@ -332,7 +332,17 @@ class SharedMemory:
             logger.warning("memory_index_unavailable error=%s", type(exc).__name__)
             facts = []
         cap = min(3, max(0, int(getattr(self.config, "MCP_MAX_TOOL_CALLS", 5))))
-        view = View(facts or [], query, room.session.conversation_type != "private" or not trusted, refresh, cap)
+        def _touch(rows):
+            """把"模型真的展开过"记为一次访问；与 owner 作用域同键。"""
+            from src.business.memory_decay import touch
+
+            for row in rows:
+                ref = getattr(row, "ref", "")
+                if ref:
+                    touch(self.store, owner.key, ref)
+
+        view = View(facts or [], query, room.session.conversation_type != "private" or not trusted,
+                    refresh, cap, on_open=_touch)
         token = current_view.set(view)
         try:
             response = await generate()

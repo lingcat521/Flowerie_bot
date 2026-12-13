@@ -1,0 +1,263 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+
+#. group.run_config
+msgid "group.run_config"
+msgstr "การตั้งค่าการทำงาน"
+
+#. group.chat_memory
+msgid "group.chat_memory"
+msgstr "แชตและความจำ"
+
+#. group.qq_community
+msgid "group.qq_community"
+msgstr "QQ และชุมชน"
+
+#. group.tools_ext
+msgid "group.tools_ext"
+msgstr "เครื่องมือ"
+
+#. group.panel_diag
+msgid "group.panel_diag"
+msgstr "แผงและการวินิจฉัย"
+
+#. tab.config
+msgid "tab.config"
+msgstr "การตั้งค่า"
+
+#. tab.persona
+msgid "tab.persona"
+msgstr "บุคลิก"
+
+#. tab.knowledge
+msgid "tab.knowledge"
+msgstr "ความรู้กลุ่ม"
+
+#. tab.profiles
+msgid "tab.profiles"
+msgstr "โปรไฟล์"
+
+#. tab.private
+msgid "tab.private"
+msgstr "แชตส่วนตัว"
+
+#. tab.admin
+msgid "tab.admin"
+msgstr "การจัดการ"
+
+#. tab.nicknames
+msgid "tab.nicknames"
+msgstr "ชื่อเล่น"
+
+#. tab.qzone
+msgid "tab.qzone"
+msgstr "Qzone"
+
+#. tab.files
+msgid "tab.files"
+msgstr "ไฟล์"
+
+#. tab.search
+msgid "tab.search"
+msgstr "ค้นหาเว็บ"
+
+#. tab.automation
+msgid "tab.automation"
+msgstr "ระบบอัตโนมัติ"
+
+#. tab.plugins
+msgid "tab.plugins"
+msgstr "ปลั๊กอิน"
+
+#. tab.appearance
+msgid "tab.appearance"
+msgstr "รูปลักษณ์"
+
+#. tab.logs
+msgid "tab.logs"
+msgstr "บันทึก"
+
+#. tab.account
+msgid "tab.account"
+msgstr "สถานะ"
+
+#. overview_link
+msgid "overview_link"
+msgstr "ภาพรวมและบัญชี"
+
+#. aria
+msgid "aria"
+msgstr "การนำทาง"
+
+#. logout
+msgid "logout"
+msgstr "ออกจากระบบ"
+
+#. platform.overview
+msgid "platform.overview"
+msgstr "ภาพรวม"
+
+#. platform.apps
+msgid "platform.apps"
+msgstr "แอป"
+
+#. platform.system
+msgid "platform.system"
+msgstr "ระบบ"
+
+#. platform.section.workspace
+msgid "platform.section.workspace"
+msgstr "พื้นที่ทำงาน"
+
+#. platform.section.platforms
+msgid "platform.section.platforms"
+msgstr "ซอฟต์แวร์และบัญชี"
+
+#. platform.section.other
+msgid "platform.section.other"
+msgstr "ซอฟต์แวร์อื่น"
+
+#. platform.section.other_empty
+msgid "platform.section.other_empty"
+msgstr "ยังไม่มีซอฟต์แวร์อื่น"
+
+#. platform.section.tools
+msgid "platform.section.tools"
+msgstr "เครื่องมือ"
+
+#. platform.section.panel_diag
+msgid "platform.section.panel_diag"
+msgstr "แผงและการวินิจฉัย"
+
+#. platform.item.appearance
+msgid "platform.item.appearance"
+msgstr "รูปลักษณ์"
+
+#. platform.item.logs
+msgid "platform.item.logs"
+msgstr "บันทึก"
+
+#. platform.item.account
+msgid "platform.item.account"
+msgstr "สถานะ"
+
+#. platform.add_account
+msgid "platform.add_account"
+msgstr "เพิ่มบัญชี"
+
+#. platform.account_and_connections
+msgid "platform.account_and_connections"
+msgstr "บัญชีและการเชื่อมต่อ"
+
+#. platform.pending_title
+msgid "platform.pending_title"
+msgstr "เหตุการณ์และปัญหาที่ค้างอยู่"
+
+#. platform.aria
+msgid "platform.aria"
+msgstr "การนำทางซอฟต์แวร์และบัญชี"
+
+#. platform.account_list_aria
+msgid "platform.account_list_aria"
+msgstr "บัญชี {display_name}"
+
+#. platform.online_count
+msgid "platform.online_count"
+msgstr "{n} ออนไลน์"
+
+#. account_page.inbox
+msgid "account_page.inbox"
+msgstr "กล่องขาเข้า"
+
+#. account_page.chats
+msgid "account_page.chats"
+msgstr "การสนทนา"
+
+#. account_page.private
+msgid "account_page.private"
+msgstr "แชตส่วนตัว"
+
+#. account_page.admin
+msgid "account_page.admin"
+msgstr "การจัดการ"
+
+#. account_page.qzone
+msgid "account_page.qzone"
+msgstr "Qzone"
+
+#. account_page.nicknames
+msgid "account_page.nicknames"
+msgstr "ชื่อเล่น"
+
+#. account_page.persona
+msgid "account_page.persona"
+msgstr "บุคลิก"
+
+#. account_page.knowledge
+msgid "account_page.knowledge"
+msgstr "ความรู้"
+
+#. account_page.profiles
+msgid "account_page.profiles"
+msgstr "โปรไฟล์"
+
+#. account_page.rules
+msgid "account_page.rules"
+msgstr "กฎการตอบ"
+
+#. account_page.connection
+msgid "account_page.connection"
+msgstr "การเชื่อมต่อ"
+
+#. account_page.connections
+msgid "account_page.connections"
+msgstr "การเชื่อมต่อ"
+
+#. account_page.diagnosis
+msgid "account_page.diagnosis"
+msgstr "การวินิจฉัย"
+
+#. account_page.diagnostics
+msgid "account_page.diagnostics"
+msgstr "การวินิจฉัย"
+
+#. account_page.apps
+msgid "account_page.apps"
+msgstr "แอป"
+
+#. account_page.mentions
+msgid "account_page.mentions"
+msgstr "การกล่าวถึง"
+
+#. account_page.drafts
+msgid "account_page.drafts"
+msgstr "ฉบับร่างและที่ส่งแล้ว"
+
+#. account_page.dm
+msgid "account_page.dm"
+msgstr "ข้อความตรง"
+
+#. account_page.usage
+msgid "account_page.usage"
+msgstr "การใช้งาน API"
+
+#. account_page.overview
+msgid "account_page.overview"
+msgstr "ภาพรวม"
+
+#. account_page.config
+msgid "account_page.config"
+msgstr "การตั้งค่า"
+
+#. account_page.insight
+msgid "account_page.insight"
+msgstr "ข้อมูลเชิงลึก"
+
+#. account_page.media
+msgid "account_page.media"
+msgstr "สื่อ"

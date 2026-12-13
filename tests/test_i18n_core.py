@@ -473,19 +473,42 @@ class TestCheckResources:
         assert errors == [], [str(e) for e in errors]
 
     def test_shipped_p1_p3_placeholders_reported_as_empty(self):
-        """P1-P3 占位（空译文）必须被构建检查报错——不得冒充已交付。"""
-        errors = check_resources(languages=["ru-RU", "de-DE", "ar", "hi-IN", "pl-PL"])
+        """占位（空译文）必须被构建检查报错——不得冒充已交付。
+
+        4.1 起 nav/common 已为 12 语言交付；仍未交付的 8 个语言（hi-IN 等）
+        与仍然空着的 inbox 命名空间继续如实报错。"""
+        errors = check_resources(languages=["hi-IN", "pl-PL", "tr-TR"])
         codes = {e.code for e in errors}
         assert codes == {"empty-msgstr"}
-        # 每个占位语言 69 键全空
-        assert len([e for e in errors if e.language == "ru-RU"]) == 69
+        # 完全未交付的语言：common 21 + inbox 48 = 69 键全空
+        assert len([e for e in errors if e.language == "hi-IN"]) == 69
+
+    def test_partially_delivered_locales_do_not_report_nav_or_common(self):
+        """已交付的 nav/common 不得再报空——否则等于把已做的工作标成缺。"""
+        delivered = ["es-ES", "ru-RU", "ko-KR", "pt-BR",
+                     "fr-FR", "de-DE", "ar", "th-TH"]
+        errors = check_resources(languages=delivered)
+        bad = [e for e in errors if e.namespace in ("nav", "common")]
+        assert bad == [], [str(e) for e in bad]
+        # inbox 仍未交付，继续报错（不掩盖）
+        assert {e.namespace for e in errors} == {"inbox"}
 
     def test_shipped_gate_state_snapshot(self):
-        """门禁现状：P0 干净，P1-P3 共 16 语言 × 21 键空译文（L5 交付后归零）。"""
+        """门禁现状（v4.1）：P0 干净；12 语言的 nav/common 已交付；
+        其余 8 语言整包未交付；inbox 全部 16 个非 P0 语言未交付。
+
+        936 = 8 语言 × (common 21 + inbox 48) + 8 语言 × inbox 48
+        """
         errors = check_resources()
         assert all(e.code == "empty-msgstr" for e in errors)
-        assert len(errors) == 16 * 69
-        assert summarize(errors).startswith("i18n resources: 1104 error(s)")
+        assert len(errors) == 936
+        assert summarize(errors).startswith("i18n resources: 936 error(s)")
+        # P0 四语言任何命名空间都不得报错
+        assert not [e for e in errors if e.language in ("zh-CN", "en-US", "ja-JP", "zh-TW")]
+        # 已交付的 nav/common 对 12 语言全干净
+        assert not [e for e in errors if e.namespace in ("nav", "common")
+                    and e.language in ("es-ES", "ru-RU", "ko-KR", "pt-BR",
+                                       "fr-FR", "de-DE", "ar", "th-TH")]
 
 
 def test_iterable_locales_survive_multiple_candidates():

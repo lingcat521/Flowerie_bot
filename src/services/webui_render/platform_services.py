@@ -246,6 +246,8 @@ class BusinessServices:
     repository: Any = None
     outbox: Any = None
     runtime_resolver: Callable[[str], Optional[Any]] = field(default=lambda _aid: None, repr=False)
+    #: 业务事实/决策/表情统计所在的工作库（洞察页读它；未注入为 None）。
+    store: Any = None
 
 
 def get_business_services(request: Any) -> Optional[BusinessServices]:
@@ -260,13 +262,15 @@ def get_business_services(request: Any) -> Optional[BusinessServices]:
     server = app_get(request, "webui_server")
     repository = getattr(server, "_business_repository", None)
     outbox = getattr(server, "_business_outbox", None)
-    if repository is None and outbox is None:
+    store = getattr(server, "_business_store", None)
+    if repository is None and outbox is None and store is None:
         return None
     resolver = getattr(server, "_business_runtime_resolver", None)
     return BusinessServices(
         repository=repository,
         outbox=outbox,
         runtime_resolver=resolver if callable(resolver) else (lambda _aid: None),
+        store=store,
     )
 
 

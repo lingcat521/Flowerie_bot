@@ -1,6 +1,6 @@
 [project]
 name = "flowerie-bot"
-version = "4.0.0"
+version = "4.1.0"
 description = "花璃 · 多平台会话、记忆与跨语言插件工作台"
 requires-python = ">=3.14"
 readme = "README.md"

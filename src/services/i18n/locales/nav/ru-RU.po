@@ -1,0 +1,263 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+
+#. group.run_config
+msgid "group.run_config"
+msgstr "Настройки"
+
+#. group.chat_memory
+msgid "group.chat_memory"
+msgstr "Чат и память"
+
+#. group.qq_community
+msgid "group.qq_community"
+msgstr "QQ и сообщество"
+
+#. group.tools_ext
+msgid "group.tools_ext"
+msgstr "Инструменты"
+
+#. group.panel_diag
+msgid "group.panel_diag"
+msgstr "Панель и диагностика"
+
+#. tab.config
+msgid "tab.config"
+msgstr "Настройки"
+
+#. tab.persona
+msgid "tab.persona"
+msgstr "Личность"
+
+#. tab.knowledge
+msgid "tab.knowledge"
+msgstr "Знания группы"
+
+#. tab.profiles
+msgid "tab.profiles"
+msgstr "Профили"
+
+#. tab.private
+msgid "tab.private"
+msgstr "Личные сообщения"
+
+#. tab.admin
+msgid "tab.admin"
+msgstr "Управление"
+
+#. tab.nicknames
+msgid "tab.nicknames"
+msgstr "Никнеймы"
+
+#. tab.qzone
+msgid "tab.qzone"
+msgstr "Qzone"
+
+#. tab.files
+msgid "tab.files"
+msgstr "Файлы"
+
+#. tab.search
+msgid "tab.search"
+msgstr "Веб-поиск"
+
+#. tab.automation
+msgid "tab.automation"
+msgstr "Автоматизация"
+
+#. tab.plugins
+msgid "tab.plugins"
+msgstr "Плагины"
+
+#. tab.appearance
+msgid "tab.appearance"
+msgstr "Оформление"
+
+#. tab.logs
+msgid "tab.logs"
+msgstr "Журналы"
+
+#. tab.account
+msgid "tab.account"
+msgstr "Состояние"
+
+#. overview_link
+msgid "overview_link"
+msgstr "Обзор и аккаунты"
+
+#. aria
+msgid "aria"
+msgstr "Навигация"
+
+#. logout
+msgid "logout"
+msgstr "Выйти"
+
+#. platform.overview
+msgid "platform.overview"
+msgstr "Обзор"
+
+#. platform.apps
+msgid "platform.apps"
+msgstr "Приложения"
+
+#. platform.system
+msgid "platform.system"
+msgstr "Система"
+
+#. platform.section.workspace
+msgid "platform.section.workspace"
+msgstr "Рабочее пространство"
+
+#. platform.section.platforms
+msgid "platform.section.platforms"
+msgstr "ПО и аккаунты"
+
+#. platform.section.other
+msgid "platform.section.other"
+msgstr "Другое ПО"
+
+#. platform.section.other_empty
+msgid "platform.section.other_empty"
+msgstr "Другое ПО не добавлено"
+
+#. platform.section.tools
+msgid "platform.section.tools"
+msgstr "Инструменты"
+
+#. platform.section.panel_diag
+msgid "platform.section.panel_diag"
+msgstr "Панель и диагностика"
+
+#. platform.item.appearance
+msgid "platform.item.appearance"
+msgstr "Оформление"
+
+#. platform.item.logs
+msgid "platform.item.logs"
+msgstr "Журналы"
+
+#. platform.item.account
+msgid "platform.item.account"
+msgstr "Состояние"
+
+#. platform.add_account
+msgid "platform.add_account"
+msgstr "Добавить аккаунт"
+
+#. platform.account_and_connections
+msgid "platform.account_and_connections"
+msgstr "Аккаунт и подключения"
+
+#. platform.pending_title
+msgid "platform.pending_title"
+msgstr "Ожидающие события и проблемы"
+
+#. platform.aria
+msgid "platform.aria"
+msgstr "Навигация по ПО и аккаунтам"
+
+#. platform.account_list_aria
+msgid "platform.account_list_aria"
+msgstr "Аккаунт {display_name}"
+
+#. platform.online_count
+msgid "platform.online_count"
+msgstr "{n} онлайн"
+
+#. account_page.inbox
+msgid "account_page.inbox"
+msgstr "Входящие"
+
+#. account_page.chats
+msgid "account_page.chats"
+msgstr "Диалоги"
+
+#. account_page.private
+msgid "account_page.private"
+msgstr "Личные сообщения"
+
+#. account_page.admin
+msgid "account_page.admin"
+msgstr "Управление"
+
+#. account_page.qzone
+msgid "account_page.qzone"
+msgstr "Qzone"
+
+#. account_page.nicknames
+msgid "account_page.nicknames"
+msgstr "Никнеймы"
+
+#. account_page.persona
+msgid "account_page.persona"
+msgstr "Личность"
+
+#. account_page.knowledge
+msgid "account_page.knowledge"
+msgstr "Знания"
+
+#. account_page.profiles
+msgid "account_page.profiles"
+msgstr "Профили"
+
+#. account_page.rules
+msgid "account_page.rules"
+msgstr "Правила ответа"
+
+#. account_page.connection
+msgid "account_page.connection"
+msgstr "Подключение"
+
+#. account_page.connections
+msgid "account_page.connections"
+msgstr "Подключение"
+
+#. account_page.diagnosis
+msgid "account_page.diagnosis"
+msgstr "Диагностика"
+
+#. account_page.diagnostics
+msgid "account_page.diagnostics"
+msgstr "Диагностика"
+
+#. account_page.apps
+msgid "account_page.apps"
+msgstr "Приложения"
+
+#. account_page.mentions
+msgid "account_page.mentions"
+msgstr "Упоминания"
+
+#. account_page.drafts
+msgid "account_page.drafts"
+msgstr "Черновики и отправленные"
+
+#. account_page.dm
+msgid "account_page.dm"
+msgstr "Личные сообщения"
+
+#. account_page.usage
+msgid "account_page.usage"
+msgstr "Использование API"
+
+#. account_page.overview
+msgid "account_page.overview"
+msgstr "Обзор"
+
+#. account_page.config
+msgid "account_page.config"
+msgstr "Настройки"
+
+#. account_page.insight
+msgid "account_page.insight"
+msgstr "Аналитика"
+
+#. account_page.media
+msgid "account_page.media"
+msgstr "Медиа"

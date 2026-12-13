@@ -46,6 +46,8 @@ ACCOUNT_PAGE_OVERVIEW = "overview"
 ACCOUNT_PAGE_CHATS = "chats"
 ACCOUNT_PAGE_CONNECTIONS = "connections"
 ACCOUNT_PAGE_DIAGNOSTICS = "diagnostics"
+ACCOUNT_PAGE_INSIGHT = "insight"
+ACCOUNT_PAGE_MEDIA = "media"
 ACCOUNT_PAGE_CONFIG = "config"
 
 # 向导可选实现（3.0.0.txt §2：预设只填默认值，保留「自定义」入口）
@@ -291,6 +293,8 @@ def render_account_overview(account: AccountRecord, platform: PlatformRecord,
         f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_CONNECTIONS}">连接</a>'
         f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_DIAGNOSTICS}">诊断</a>'
         f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_CONFIG}">配置覆盖</a>'
+        f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_INSIGHT}">洞察</a>'
+        f'<a class="btn small" href="{_esc(base)}/{ACCOUNT_PAGE_MEDIA}">媒体库</a>'
         "</div></fieldset>"
     )
     # 会话页：B3-UI 已实装（列表 + 详情 + 文本回复 + 回执三态 + 待核对）
@@ -350,8 +354,8 @@ def render_account_connections(account: AccountRecord, platform: PlatformRecord,
     base = account_page_url(platform.platform_id, account.account_id)
     parts = [
         f'<fieldset class="group"><legend>连接 — {_esc(account.display_name)}</legend>',
-        '<div class="hint">连接参数（地址 / 端口 / 凭据引用）保存在配置库的连接作用域，'
-        "界面永远不展示令牌明文，只显示凭据引用状态。</div>",
+        '<div class="hint">地址、端口这些连接信息保存在配置库里，'
+        "页面上不会显示令牌原文，只会告诉你「配好了 / 没配」。</div>",
     ]
     if not bindings:
         parts.append(_empty_hint("该账号还没有连接。"))
@@ -366,8 +370,8 @@ def render_account_connections(account: AccountRecord, platform: PlatformRecord,
     if reverse_ws_endpoint is None:
         parts.append(
             '<fieldset class="group"><legend>反向 WS 多连接服务端</legend>'
-            '<div class="hint">反向 WS 服务端当前未运行（MultiAccountWSServer 尚未装配），'
-            "连接向导中的「反向 WS」选项被禁用。design.md §4：多连接复用属阶段二装配，不假装可用。</div>"
+            '<div class="hint">反向连接服务现在没开着，所以这里暂时不能选「反向 WS」。'
+            "开启后重启一次，这个选项会自动出现。</div>"
             "</fieldset>"
         )
     return "".join(parts)
@@ -572,7 +576,7 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
     parts = [
         f'<fieldset class="group"><legend>配置覆盖 — {_esc(account.display_name)}</legend>',
         '<div class="hint">取值优先级（design.md §2）：会话覆盖 &gt; <b>账号覆盖</b> &gt; 软件默认 &gt; '
-        "全局默认 &gt; 内置默认。下表列出每一级的真实取值与来源标注；提交只写入账号作用域。</div>",
+        "全局默认 &gt; 内置默认。下表列出每一级的真实取值与来源标注；提交只改这个账号自己的设置。</div>",
     ]
     for key_meta in keys:
         report = effective_report(store, "account", account.account_id, key_meta.key,
@@ -593,7 +597,7 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
             parts.append(f'<div class="mcp-card-meta">{_esc(key_meta.description)}</div>')
         parts.append('<div class="mcp-card-meta">当前生效值：'
                      f'<code>{_esc(report.get("effective_value"))}</code>（类型 {_esc(report.get("value_type"))}'
-                     f'{" · 可继承" if report.get("inheritable") else " · 不可继承，仅本作用域"}）</div>')
+                     f'{" · 可继承" if report.get("inheritable") else " · 只对这个账号生效"}）</div>')
         for level in levels:
             parts.append(
                 f'<div class="mcp-card-meta">{_level_badge(level)}{_esc(level.get("label"))}：'
@@ -608,7 +612,7 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
                 f'<input type="hidden" name="revision" value="{_esc(int(revision))}">'
                 f'<label class="row-info" for="{row_id}"><span class="row-title">账号覆盖</span></label>'
                 f"{input_html}"
-                '<button type="submit" class="btn small">保存到账号作用域</button>'
+                '<button type="submit" class="btn small">只保存到这个账号</button>'
                 "</form>"
             )
             if account_level is not None:

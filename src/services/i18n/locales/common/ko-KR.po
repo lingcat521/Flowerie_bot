@@ -1,92 +1,92 @@
-# Flowerie i18n common namespace — ko-KR（P1-P3 占位：空译文）
-# 翻译交付属 L5 的卡；空状态下 check_resources() 必须报错，不得冒充已交付。
+# Flowerie i18n 公共命名空间源资源（宿主默认语言 zh-CN）。
+# 键源自 L0 清单 §18.4 的 common.* 复用词建议；迁移业务文案（L3）时增量追加。
 msgid ""
 msgstr ""
 "Project-Id-Version: flowerie-bot 3.1.0\n"
 "X-Resource-Version: 1\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
-#. 占位条目（待 L5 翻译交付）
+
+#. save
 msgid "save"
-msgstr ""
+msgstr "저장"
 
-#. 占位条目（待 L5 翻译交付）
+#. delete
 msgid "delete"
-msgstr ""
+msgstr "삭제"
 
-#. 占位条目（待 L5 翻译交付）
+#. edit
 msgid "edit"
-msgstr ""
+msgstr "편집"
 
-#. 占位条目（待 L5 翻译交付）
+#. view
 msgid "view"
-msgstr ""
+msgstr "보기"
 
-#. 占位条目（待 L5 翻译交付）
+#. refresh
 msgid "refresh"
-msgstr ""
+msgstr "새로고침"
 
-#. 占位条目（待 L5 翻译交付）
+#. cancel
 msgid "cancel"
-msgstr ""
+msgstr "취소"
 
-#. 占位条目（待 L5 翻译交付）
+#. ok
 msgid "ok"
-msgstr ""
+msgstr "확인"
 
-#. 占位条目（待 L5 翻译交付）
+#. back
 msgid "back"
-msgstr ""
+msgstr "뒤로"
 
-#. 占位条目（待 L5 翻译交付）
+#. confirm
 msgid "confirm"
-msgstr ""
+msgstr "확인"
 
-#. 占位条目（待 L5 翻译交付）
+#. close
 msgid "close"
-msgstr ""
+msgstr "닫기"
 
-#. 占位条目（待 L5 翻译交付）
+#. copy
 msgid "copy"
-msgstr ""
+msgstr "복사"
 
-#. 占位条目（待 L5 翻译交付）
+#. search
 msgid "search"
-msgstr ""
+msgstr "검색"
 
-#. 占位条目（待 L5 翻译交付）
+#. all
 msgid "all"
-msgstr ""
+msgstr "전체"
 
-#. 占位条目（待 L5 翻译交付）
+#. empty
 msgid "empty"
-msgstr ""
+msgstr "데이터 없음"
 
-#. 占位条目（待 L5 翻译交付）
+#. unknown
 msgid "unknown"
-msgstr ""
+msgstr "알 수 없음"
 
-#. 占位条目（待 L5 翻译交付）
+#. enabled
 msgid "enabled"
-msgstr ""
+msgstr "사용 중"
 
-#. 占位条目（待 L5 翻译交付）
+#. disabled
 msgid "disabled"
-msgstr ""
+msgstr "사용 안 함"
 
-#. 占位条目（待 L5 翻译交付）
+#. retry
 msgid "retry"
-msgstr ""
+msgstr "다시 시도"
 
-#. 占位条目（待 L5 翻译交付）
-msgid "greeting"
-msgstr ""
-
-#. 占位条目（待 L5 翻译交付）
+#. {n} item
 msgid "{n} item"
-msgid_plural "{n} items"
-msgstr ""
+msgstr "{n}개 항목"
 
-#. 占位条目（待 L5 翻译交付）
+#. greeting
+msgid "greeting"
+msgstr "안녕하세요, {name}"
+
+#. i18n.missing_notice
 msgid "i18n.missing_notice"
-msgstr ""
+msgstr "(번역 준비 중)"

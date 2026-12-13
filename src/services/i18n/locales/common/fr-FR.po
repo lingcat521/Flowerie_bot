@@ -1,92 +1,92 @@
-# Flowerie i18n common namespace — fr-FR（P1-P3 占位：空译文）
-# 翻译交付属 L5 的卡；空状态下 check_resources() 必须报错，不得冒充已交付。
+# Flowerie i18n 公共命名空间源资源（宿主默认语言 zh-CN）。
+# 键源自 L0 清单 §18.4 的 common.* 复用词建议；迁移业务文案（L3）时增量追加。
 msgid ""
 msgstr ""
 "Project-Id-Version: flowerie-bot 3.1.0\n"
 "X-Resource-Version: 1\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
-#. 占位条目（待 L5 翻译交付）
+
+#. save
 msgid "save"
-msgstr ""
+msgstr "Enregistrer"
 
-#. 占位条目（待 L5 翻译交付）
+#. delete
 msgid "delete"
-msgstr ""
+msgstr "Supprimer"
 
-#. 占位条目（待 L5 翻译交付）
+#. edit
 msgid "edit"
-msgstr ""
+msgstr "Modifier"
 
-#. 占位条目（待 L5 翻译交付）
+#. view
 msgid "view"
-msgstr ""
+msgstr "Voir"
 
-#. 占位条目（待 L5 翻译交付）
+#. refresh
 msgid "refresh"
-msgstr ""
+msgstr "Rafraîchir"
 
-#. 占位条目（待 L5 翻译交付）
+#. cancel
 msgid "cancel"
-msgstr ""
+msgstr "Annuler"
 
-#. 占位条目（待 L5 翻译交付）
+#. ok
 msgid "ok"
-msgstr ""
+msgstr "OK"
 
-#. 占位条目（待 L5 翻译交付）
+#. back
 msgid "back"
-msgstr ""
+msgstr "Retour"
 
-#. 占位条目（待 L5 翻译交付）
+#. confirm
 msgid "confirm"
-msgstr ""
+msgstr "Confirmer"
 
-#. 占位条目（待 L5 翻译交付）
+#. close
 msgid "close"
-msgstr ""
+msgstr "Fermer"
 
-#. 占位条目（待 L5 翻译交付）
+#. copy
 msgid "copy"
-msgstr ""
+msgstr "Copier"
 
-#. 占位条目（待 L5 翻译交付）
+#. search
 msgid "search"
-msgstr ""
+msgstr "Rechercher"
 
-#. 占位条目（待 L5 翻译交付）
+#. all
 msgid "all"
-msgstr ""
+msgstr "Tout"
 
-#. 占位条目（待 L5 翻译交付）
+#. empty
 msgid "empty"
-msgstr ""
+msgstr "Aucune donnée"
 
-#. 占位条目（待 L5 翻译交付）
+#. unknown
 msgid "unknown"
-msgstr ""
+msgstr "Inconnu"
 
-#. 占位条目（待 L5 翻译交付）
+#. enabled
 msgid "enabled"
-msgstr ""
+msgstr "Activé"
 
-#. 占位条目（待 L5 翻译交付）
+#. disabled
 msgid "disabled"
-msgstr ""
+msgstr "Désactivé"
 
-#. 占位条目（待 L5 翻译交付）
+#. retry
 msgid "retry"
-msgstr ""
+msgstr "Réessayer"
 
-#. 占位条目（待 L5 翻译交付）
-msgid "greeting"
-msgstr ""
-
-#. 占位条目（待 L5 翻译交付）
+#. {n} item
 msgid "{n} item"
-msgid_plural "{n} items"
-msgstr ""
+msgstr "{n} élément"
 
-#. 占位条目（待 L5 翻译交付）
+#. greeting
+msgid "greeting"
+msgstr "Bonjour, {name}"
+
+#. i18n.missing_notice
 msgid "i18n.missing_notice"
-msgstr ""
+msgstr "(traduction à venir)"

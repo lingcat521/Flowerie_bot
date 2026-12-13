@@ -1,0 +1,263 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+
+#. group.run_config
+msgid "group.run_config"
+msgstr "إعدادات التشغيل"
+
+#. group.chat_memory
+msgid "group.chat_memory"
+msgstr "المحادثة والذاكرة"
+
+#. group.qq_community
+msgid "group.qq_community"
+msgstr "QQ والمجتمع"
+
+#. group.tools_ext
+msgid "group.tools_ext"
+msgstr "الأدوات"
+
+#. group.panel_diag
+msgid "group.panel_diag"
+msgstr "اللوحة والتشخيص"
+
+#. tab.config
+msgid "tab.config"
+msgstr "الإعدادات"
+
+#. tab.persona
+msgid "tab.persona"
+msgstr "الشخصية"
+
+#. tab.knowledge
+msgid "tab.knowledge"
+msgstr "معرفة المجموعة"
+
+#. tab.profiles
+msgid "tab.profiles"
+msgstr "الملفات"
+
+#. tab.private
+msgid "tab.private"
+msgstr "الدردشة الخاصة"
+
+#. tab.admin
+msgid "tab.admin"
+msgstr "الإدارة"
+
+#. tab.nicknames
+msgid "tab.nicknames"
+msgstr "الألقاب"
+
+#. tab.qzone
+msgid "tab.qzone"
+msgstr "Qzone"
+
+#. tab.files
+msgid "tab.files"
+msgstr "الملفات"
+
+#. tab.search
+msgid "tab.search"
+msgstr "البحث في الويب"
+
+#. tab.automation
+msgid "tab.automation"
+msgstr "الأتمتة"
+
+#. tab.plugins
+msgid "tab.plugins"
+msgstr "الإضافات"
+
+#. tab.appearance
+msgid "tab.appearance"
+msgstr "المظهر"
+
+#. tab.logs
+msgid "tab.logs"
+msgstr "السجلات"
+
+#. tab.account
+msgid "tab.account"
+msgstr "حالة المستخدم"
+
+#. overview_link
+msgid "overview_link"
+msgstr "نظرة عامة والحسابات"
+
+#. aria
+msgid "aria"
+msgstr "التنقل"
+
+#. logout
+msgid "logout"
+msgstr "تسجيل الخروج"
+
+#. platform.overview
+msgid "platform.overview"
+msgstr "نظرة عامة"
+
+#. platform.apps
+msgid "platform.apps"
+msgstr "التطبيقات"
+
+#. platform.system
+msgid "platform.system"
+msgstr "النظام"
+
+#. platform.section.workspace
+msgid "platform.section.workspace"
+msgstr "مساحة العمل"
+
+#. platform.section.platforms
+msgid "platform.section.platforms"
+msgstr "البرامج والحسابات"
+
+#. platform.section.other
+msgid "platform.section.other"
+msgstr "برامج أخرى"
+
+#. platform.section.other_empty
+msgid "platform.section.other_empty"
+msgstr "لا توجد برامج أخرى بعد"
+
+#. platform.section.tools
+msgid "platform.section.tools"
+msgstr "الأدوات"
+
+#. platform.section.panel_diag
+msgid "platform.section.panel_diag"
+msgstr "اللوحة والتشخيص"
+
+#. platform.item.appearance
+msgid "platform.item.appearance"
+msgstr "المظهر"
+
+#. platform.item.logs
+msgid "platform.item.logs"
+msgstr "السجلات"
+
+#. platform.item.account
+msgid "platform.item.account"
+msgstr "حالة المستخدم"
+
+#. platform.add_account
+msgid "platform.add_account"
+msgstr "إضافة حساب"
+
+#. platform.account_and_connections
+msgid "platform.account_and_connections"
+msgstr "الحساب والاتصالات"
+
+#. platform.pending_title
+msgid "platform.pending_title"
+msgstr "الأحداث والمشكلات المعلقة"
+
+#. platform.aria
+msgid "platform.aria"
+msgstr "تنقل البرامج والحسابات"
+
+#. platform.account_list_aria
+msgid "platform.account_list_aria"
+msgstr "حساب {display_name}"
+
+#. platform.online_count
+msgid "platform.online_count"
+msgstr "{n} متصل"
+
+#. account_page.inbox
+msgid "account_page.inbox"
+msgstr "الوارد"
+
+#. account_page.chats
+msgid "account_page.chats"
+msgstr "المحادثات"
+
+#. account_page.private
+msgid "account_page.private"
+msgstr "الدردشة الخاصة"
+
+#. account_page.admin
+msgid "account_page.admin"
+msgstr "الإدارة"
+
+#. account_page.qzone
+msgid "account_page.qzone"
+msgstr "Qzone"
+
+#. account_page.nicknames
+msgid "account_page.nicknames"
+msgstr "الألقاب"
+
+#. account_page.persona
+msgid "account_page.persona"
+msgstr "الشخصية"
+
+#. account_page.knowledge
+msgid "account_page.knowledge"
+msgstr "المعرفة"
+
+#. account_page.profiles
+msgid "account_page.profiles"
+msgstr "الملفات"
+
+#. account_page.rules
+msgid "account_page.rules"
+msgstr "قواعد الرد"
+
+#. account_page.connection
+msgid "account_page.connection"
+msgstr "الاتصال"
+
+#. account_page.connections
+msgid "account_page.connections"
+msgstr "الاتصال"
+
+#. account_page.diagnosis
+msgid "account_page.diagnosis"
+msgstr "التشخيص"
+
+#. account_page.diagnostics
+msgid "account_page.diagnostics"
+msgstr "التشخيص"
+
+#. account_page.apps
+msgid "account_page.apps"
+msgstr "التطبيقات"
+
+#. account_page.mentions
+msgid "account_page.mentions"
+msgstr "الإشارات"
+
+#. account_page.drafts
+msgid "account_page.drafts"
+msgstr "المسودات والمرسل"
+
+#. account_page.dm
+msgid "account_page.dm"
+msgstr "الرسائل المباشرة"
+
+#. account_page.usage
+msgid "account_page.usage"
+msgstr "استخدام API"
+
+#. account_page.overview
+msgid "account_page.overview"
+msgstr "نظرة عامة"
+
+#. account_page.config
+msgid "account_page.config"
+msgstr "الإعدادات"
+
+#. account_page.insight
+msgid "account_page.insight"
+msgstr "التحليلات"
+
+#. account_page.media
+msgid "account_page.media"
+msgstr "الوسائط"

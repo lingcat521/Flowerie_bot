@@ -1152,7 +1152,7 @@ async def handle_config_save(request: web.Request) -> web.Response:
         return _config_page(request, account, platform, services, str(exc), False)
     raise web.HTTPFound(
         f"{account_page_url(platform.platform_id, account.account_id)}/{ACCOUNT_PAGE_CONFIG}"
-        f"?msg={quote('已保存到账号作用域')}")
+        f"?msg={quote('已保存，只对这个账号生效')}")
 
 
 async def handle_config_delete(request: web.Request) -> web.Response:
@@ -1175,6 +1175,291 @@ async def handle_config_delete(request: web.Request) -> web.Response:
     raise web.HTTPFound(
         f"{account_page_url(platform.platform_id, account.account_id)}/{ACCOUNT_PAGE_CONFIG}"
         f"?msg={quote('账号覆盖已删除，回落到继承取值')}")
+
+
+# --- 账号洞察：记忆衰减 / 回复决策 / 表情反馈（v4.1） ---
+
+
+def _insight_scope(services, account) -> str:
+    """洞见作用域：优先「平台:外部身份」，与运行时写入口径一致。
+
+    运行时（旧单实例路由）只知道 BOT_QQ，因此写入用 qq:<qq>；绑定记录里上报过
+    self.user_id 的账号能算出同一个值。没有绑定信息时退回 account_id，页面照样
+    能打开，只是读到的是空态（不伪造数据）。
+    """
+    try:
+        for binding in _bindings(services, account):
+            record = binding[0] if isinstance(binding, tuple) else binding
+            self_id = getattr(record, "self_identity", None) or {}
+            user_id = str(self_id.get("user_id") or "").strip()
+            platform = str(self_id.get("platform") or account.platform_id or "").strip()
+            if user_id and platform:
+                return f"{platform}:{user_id}"
+    except Exception:  # noqa: BLE001 - 解析失败不阻断页面
+        pass
+    return f"{account.platform_id}:{account.account_id}"
+
+
+async def handle_insight(request: web.Request) -> web.Response:
+    """账号洞察页：三块真实数据 + 一个不发送消息的决策试算。
+
+    每一块都从业务工作库读真实行；库未装配时渲染明确的装配提示，
+    不伪造空数据，也不做占位页。
+    """
+    from src.business.reply_plan import Signal, TraceLog, looks_like_question, plan
+    from src.business.sticker_feedback import StickerFeedback
+
+    from .insight_panel import render_insight, render_not_wired
+
+    services = get_platform_services(request)
+    platform_id = request.match_info["platform"]
+    account_id = request.match_info["account"]
+    account, platform = _resolve_account(services, platform_id, account_id)
+    biz = get_business_services(request)
+    if biz is None or getattr(biz, "store", None) is None:
+        body = render_not_wired()
+        return _page(request, body, page_title=_ctx().tr("nav.account_page.insight"),
+                     current_platform=platform.platform_id,
+                     current_account=account.account_id)
+
+    store = biz.store
+    scope = _insight_scope(services, account)
+    section = str(request.query.get("section") or "memory")
+    if section not in ("memory", "replies", "stickers", "relations", "fans", "trends"):
+        section = "memory"
+
+    dry_text = ""
+    dry_result = None
+    if request.method == "POST":
+        form = await request.post()
+        if str(form.get("action") or "") != "dry_run":
+            raise web.HTTPBadRequest(text="unsupported action")
+        dry_text = str(form.get("text") or "")[:500]
+        signal = Signal(
+            text=dry_text,
+            mentioned=str(form.get("mentioned") or "") == "yes",
+            direct=str(form.get("mentioned") or "") == "yes",
+            is_question=looks_like_question(dry_text),
+            quiet=str(form.get("quiet") or "") == "yes",
+        )
+        result = plan(signal)
+        dry_result = {"action": result.action, "reason": result.reason, "trace": result.trace()}
+        try:
+            TraceLog(store).record(account.account_id, "dry-run", signal, result)
+        except Exception:  # noqa: BLE001 - 试算日志写失败不影响返回
+            pass
+        section = "replies"
+
+    facts = []
+    if section == "memory":
+        try:
+            with store.transaction(write=False) as sql:
+                rows = sql(
+                    """SELECT uid,body,written,protected,status FROM flowerie_facts
+                       WHERE source LIKE ? ORDER BY written DESC LIMIT 200""",
+                    ('%"' + account.account_id + "|%",),
+                ).fetchall()
+            try:
+                from src.business.memory_decay import access_map, rank
+
+                access = access_map(store, account.account_id)
+            except Exception:  # noqa: BLE001 - 访问表缺失时按零次访问处理
+                access = {}
+
+            class _Row:
+                __slots__ = ("ref", "text", "written", "accessed", "count", "protected", "summary")
+
+                def __init__(self, ref, text, written, protected):
+                    self.ref, self.text, self.written = ref, text, written
+                    self.protected = protected
+                    at, count = access.get(ref, (0.0, 0))
+                    self.accessed, self.count = at, count
+                    self.summary = text[:40]
+
+            live = [_Row(r[0], str(r[1] or ""), float(r[2] or 0), bool(r[3]))
+                    for r in rows if (r[4] or "current") == "current"]
+            facts = rank(live, time.time())
+        except Exception:  # noqa: BLE001 - 读失败按空态展示，不阻断页面
+            facts = []
+
+    traces = []
+    if section == "replies":
+        try:
+            traces = TraceLog(store).recent(account.account_id)
+        except Exception:  # noqa: BLE001
+            traces = []
+
+    stickers = []
+    if section == "stickers":
+        try:
+            stickers = StickerFeedback(store).summary(scope)
+        except Exception:  # noqa: BLE001
+            stickers = []
+
+    room_mood = None
+    pairs = core = low_mood = ()
+    if section == "relations":
+        try:
+            from src.business.qq_relations import Relations
+
+            relations = Relations(store)
+            room_mood = relations.room_mood(scope)
+            pairs = relations.top_pairs(scope)
+            core = relations.core_members(scope)
+            low_mood = relations.low_mood_members(scope)
+        except Exception:  # noqa: BLE001 - 读失败按空态展示
+            room_mood, pairs, core, low_mood = None, (), (), ()
+
+    fans = ()
+    if section == "fans":
+        try:
+            from src.business.fan_profile import FanProfiles
+
+            fans = FanProfiles(store).top(scope)
+        except Exception:  # noqa: BLE001
+            fans = ()
+
+    trends = ()
+    if section == "trends":
+        try:
+            from src.business.x_trend import Mention, trend
+
+            with store.transaction(write=False) as sql:
+                rows = sql(
+                    """SELECT external_id,text,created FROM flowerie_mentions
+                       WHERE account=? ORDER BY created DESC LIMIT 500""",
+                    (scope,),
+                ).fetchall()
+            items = [Mention(tid=str(r[0]), text=str(r[1] or ""), created=float(r[2] or 0))
+                     for r in rows]
+            trends = trend(items, window_seconds=7 * 86400)
+        except Exception:  # noqa: BLE001 - 表缺失或无数据时按空态展示
+            trends = ()
+
+    body = render_insight(
+        platform.platform_id, account.account_id, section=section,
+        facts=facts, traces=traces, stickers=stickers,
+        dry_text=dry_text, dry_result=dry_result,
+        room_mood=room_mood, pairs=pairs, core=core, low_mood=low_mood,
+        fans=fans, trends=trends,
+    )
+    return _page(request, body, page_title=_ctx().tr("nav.account_page.insight"),
+                 current_platform=platform.platform_id,
+                 current_account=account.account_id)
+
+
+
+# --- 账号媒体库：登记 / 共享 / 撤销（v4.1） ---
+
+
+async def handle_media(request: web.Request) -> web.Response:
+    """媒体库页：上传登记、共享引用、撤销。全部无 JS，表单提交后 303 回本页。"""
+    from src.business.media_share import MediaLibrary
+
+    from .media_panel import MAX_UPLOAD, render_media, render_not_wired
+
+    services = get_platform_services(request)
+    platform_id = request.match_info["platform"]
+    account_id = request.match_info["account"]
+    account, platform = _resolve_account(services, platform_id, account_id)
+    biz = get_business_services(request)
+    if biz is None or getattr(biz, "store", None) is None:
+        return _page(request, render_not_wired(), page_title=_ctx().tr("nav.account_page.media"),
+                     current_platform=platform.platform_id, current_account=account.account_id)
+
+    library = MediaLibrary(biz.store)
+    scope = _insight_scope(services, account)
+    notice, errored = "", False
+
+    if request.method == "POST":
+        if request.content_length and request.content_length > MAX_UPLOAD + 64 * 1024:
+            return _page(request, render_media(platform.platform_id, account.account_id,
+                                               items=_media_items(library, scope),
+                                               notice="文件超过大小上限", errored=True),
+                         page_title=_ctx().tr("nav.account_page.media"),
+                         current_platform=platform.platform_id, current_account=account.account_id)
+        form = await request.post()
+        action = str(form.get("action") or "")
+        if action == "register":
+            upload = form.get("file")
+            data = b""
+            if upload is not None and getattr(upload, "file", None) is not None:
+                data = upload.file.read(MAX_UPLOAD + 1)
+            if not data:
+                notice, errored = "没有选择文件", True
+            elif len(data) > MAX_UPLOAD:
+                notice, errored = "文件超过大小上限", True
+            else:
+                name = str(form.get("name") or getattr(upload, "filename", "") or "")[:200]
+                try:
+                    library.register(
+                        data, kind=_guess_kind(name), origin_platform=platform.platform_id,
+                        origin_account=scope, origin_room="",
+                        name=name or "未命名素材",
+                        private=str(form.get("private") or "") == "yes",
+                    )
+                    notice = "已登记"
+                except ValueError as exc:
+                    notice, errored = str(exc), True
+        elif action == "share":
+            result = library.share(
+                str(form.get("aid") or ""), platform=platform.platform_id, account=scope,
+                room=str(form.get("room") or "")[:120],
+                private_room=str(form.get("private_room") or "") == "yes",
+            )
+            notice, errored = _share_notice(result.reason), result.refused
+        elif action == "revoke":
+            ok = library.revoke(str(form.get("aid") or ""), platform=platform.platform_id,
+                                account=scope, room=str(form.get("room") or "")[:120])
+            notice, errored = ("已撤销" if ok else "没有这条共享记录"), not ok
+        else:
+            raise web.HTTPBadRequest(text="unsupported action")
+        if not errored:
+            raise web.HTTPSeeOther(str(request.path))
+
+    body = render_media(platform.platform_id, account.account_id,
+                        items=_media_items(library, scope), notice=notice, errored=errored)
+    return _page(request, body, page_title=_ctx().tr("nav.account_page.media"),
+                 current_platform=platform.platform_id, current_account=account.account_id)
+
+
+def _media_items(library, scope: str) -> list:
+    """本账号登记过的素材（按来源账号过滤，不把别人的库混进来）。"""
+    rows = []
+    try:
+        with library.store.transaction(write=False) as sql:
+            rows = sql(
+                """SELECT aid,kind,name,origin_platform,origin_account,private,created
+                   FROM flowerie_media WHERE origin_account=? ORDER BY created DESC LIMIT 200""",
+                (scope,),
+            ).fetchall()
+    except Exception:  # noqa: BLE001 - 表缺失时按空库展示
+        return []
+    return [
+        {"aid": r[0], "kind": r[1], "name": r[2], "origin_platform": r[3],
+         "origin_account": r[4], "private": bool(r[5])}
+        for r in rows
+    ]
+
+
+def _guess_kind(name: str) -> str:
+    lowered = str(name or "").lower()
+    for ext, kind in ((".png", "image"), (".jpg", "image"), (".jpeg", "image"),
+                      (".gif", "image"), (".webp", "image"), (".mp4", "video"),
+                      (".mp3", "audio"), (".wav", "audio"), (".pdf", "document")):
+        if lowered.endswith(ext):
+            return kind
+    return "file"
+
+
+def _share_notice(reason: str) -> str:
+    return {
+        "shared": "已共享",
+        "unknown_asset": "素材不存在",
+        "private_asset_needs_private_room": "私密素材只能共享到私聊",
+        "private_asset_cross_account": "私密素材不能跨账号共享",
+    }.get(reason, "共享失败：%s" % reason)
+
 
 
 # --- 旧入口重定向 ---
@@ -1243,6 +1528,10 @@ def register(app: web.Application, server: Any) -> None:
     route("POST", f"{account_base}/{ACCOUNT_PAGE_CONNECTIONS}/new", handle_connection_wizard)
     route("POST", f"{account_base}/{ACCOUNT_PAGE_CONNECTIONS}/create", handle_connection_create)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_DIAGNOSTICS}", handle_account_diagnostics)
+    route("GET", f"{account_base}/insight", handle_insight)
+    route("GET", f"{account_base}/media", handle_media)
+    route("POST", f"{account_base}/media", handle_media)
+    route("POST", f"{account_base}/insight", handle_insight)
     route("POST", f"{account_base}/{ACCOUNT_PAGE_DIAGNOSTICS}/test", handle_diagnostics_test)
     route("GET", f"{account_base}/{ACCOUNT_PAGE_CONFIG}", handle_account_config)
     route("POST", f"{account_base}/{ACCOUNT_PAGE_CONFIG}/save", handle_config_save)

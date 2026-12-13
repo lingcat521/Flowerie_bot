@@ -82,6 +82,8 @@ ACCOUNT_PAGES = {
     "connections": "连接",
     "diagnostics": "诊断",
     "config": "配置",
+    "insight": "洞察",
+    "media": "媒体库",
 }
 
 # 旧入口 → 新归属（3.0.0.txt §4「现有功能的去向」表）。

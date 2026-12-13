@@ -7,6 +7,7 @@ if TYPE_CHECKING:  # pragma: no cover - 仅类型注解
     from src.plugins.manager import PluginManager
 
 from src.adapters import InternalEvent, OneBotEventParser  # 消息边界（Phase 5）
+from src.business.insight_recorder import note_decision, note_inbound
 from src.business.shared_commands import protected_command
 from src.business.threads import focus, mark_answer, mark_turn
 from src.config import Settings
@@ -14,13 +15,13 @@ from src.core import name_mention as _name_mention
 from src.core.ai_gateway import AiGateway
 from src.core.budget_manager import BudgetManager
 from src.core.command_handler import CommandHandler
-from src.core.conversation import active_candidates, allow_memory, closed_turn, follow_up
+from src.core.conversation import active_candidates, allow_memory
 from src.core.memory_hook import apply_memory_update, record_self_claim
 from src.core.message_assembler import MessageAssembler
 from src.core.policy_engine import PolicyEngine
 from src.core.private_chat import handle_private_event
 from src.core.reply_dispatch import ReplyDispatchMixin
-from src.core.reply_guard import cooldown_reason, is_image_only_message, is_summoned, mention_gate_allows
+from src.core.reply_guard import cooldown_reason, is_image_only_message, is_summoned
 from src.core.reply_plan import first_text
 from src.core.sanitizer import sanitize_untrusted_text
 from src.models import GroupMessage
@@ -80,6 +81,7 @@ class MessageRouter(ReplyDispatchMixin):
         resource_fetcher: Optional[Any] = None,
     ):
         self.config = config
+        self.insight = None
         self.ai_client = ai_client
         self.message_analyzer = MessageAnalyzer(config, lambda: self.ai_client.client)
         self.memory_manager = memory_manager
@@ -343,6 +345,7 @@ class MessageRouter(ReplyDispatchMixin):
         )
 
         named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
+        note_inbound(self.insight, self.config, msg, raw_time)
         directed = is_mentioned or is_reply_to_bot or has_reply_to_other or has_at_others or named
         # 更新上下文
         self.policy_engine.add_context(group_id, user_id, full_text[:200], is_bot=False, digest_text=full_text)
@@ -376,6 +379,7 @@ class MessageRouter(ReplyDispatchMixin):
             logger.info("image_only_skip group=%s", group_id, extra={"event": "image_only_skip"})
             return
         should_reply = self._should_reply(msg, named=named)
+        note_decision(self.insight, self.config, msg, should_reply)
         if workflow:
             workflow.trace(workflow.room(group_id), turn["relation"], "candidate" if should_reply else "listen")
         if not should_reply:
@@ -453,30 +457,6 @@ class MessageRouter(ReplyDispatchMixin):
     def _get_group_breaker(self, group_id: int) -> CircuitBreaker:
         """群级熔断器（委托 AiGateway；兼容旧调用）。"""
         return self.ai_gateway._get_group_breaker(group_id)
-
-    def _should_reply(self, msg: GroupMessage, *, named=None) -> bool:
-        if self.config.ONLY_REPLY_WHEN_AT:
-            if msg.is_mentioned or msg.is_reply_to_bot:
-                return True
-            return False
-        else:
-            # 直接回复花璃消息 / 喊花璃名字 = 明确点名，必回
-            if msg.is_reply_to_bot:
-                return True
-            if named is None:
-                named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
-            if named:
-                return True
-            if msg.is_mentioned:
-                # @ 门：默认真实 @ 必回；桥接部署可开 MENTION_REPLY_GATE_ENABLED 限频
-                return mention_gate_allows(self.config)
-            if msg.has_at_others or msg.has_reply_to_other or closed_turn(msg.clean_text):
-                return False
-            state = getattr(self.policy_engine, "groups", {}).get(msg.group_id)
-            if (state is not None and getattr(self.config, "PROACTIVE_MESSAGE_MAX_PROBABILITY", 0.05) > 0
-                    and follow_up(state, msg.user_id, msg.full_text or msg.clean_text, time.time())):
-                return True
-            return self.policy_engine.should_reply_by_context(msg.group_id)
 
     # ---------- 群级记忆隐私开关（P3-13） ----------
     def _memory_disabled(self, group_id: int) -> bool:

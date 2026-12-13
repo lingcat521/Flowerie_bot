@@ -102,8 +102,10 @@ def topic(text):
 class View:
     """Unpredictable handles belong to one invocation. Protected records receive no group handles."""
 
-    def __init__(self, facts, query, group, refresh=None, limit=3):
+    def __init__(self, facts, query, group, refresh=None, limit=3, on_open=None):
         self.group, self.refresh, self.limit = group, refresh, limit
+        # 记忆被真正展开时回调（用于访问计数/遗忘曲线）；失败不影响应答
+        self.on_open = on_open
         self.closed = False
         self.guarded = [x for x in facts if x.restricted or x.origin == "private"]
         self.entries = {}
@@ -215,6 +217,11 @@ class View:
                     batch = [x for x in batch if x in live or x in self.aux.values()]
                 matches = [x for x in batch if x.status == status and (not self.group or not x.restricted)]
                 selected = matches[(page - 1) * 4 : page * 4]
+                if selected and self.on_open is not None:
+                    try:
+                        self.on_open(selected)
+                    except Exception:  # noqa: BLE001 - 计数失败不影响本次展开
+                        pass
                 self.disclosed.update(x for x in selected if x not in self.aux.values())
                 safe = [x.tagged() for x in selected]
                 return json.dumps(safe, ensure_ascii=False) if safe else "标签不可用"

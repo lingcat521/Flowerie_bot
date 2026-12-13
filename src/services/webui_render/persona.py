@@ -26,10 +26,10 @@ def render_persona_tab(personas, global_id, bindings, edit_persona=None, new=Fal
     default_block = (
         '<fieldset class="group"><legend>默认人格（Default Persona）</legend>'
         '<form method="post" action="/panel/persona/default">'
-        '<div class="row"><label class="row-info"><span class="row-title">兜底人格</span>'
+        '<div class="row"><label class="row-info"><span class="row-title">默认人格</span>'
         '<span class="row-key">PERSONA_DEFAULT</span></label>'
         f'<div class="row-control"><select name="persona_id" aria-label="人格">{def_opts}</select>'
-        '<span class="hint">没有设置全局人格、且该群没有群聊人格时，使用此兜底人格；'
+        '<span class="hint">没单独设置全局人格、这个群也没设置时，就用这个；'
         '保存后<strong>立即生效</strong>（热更新，无需重启），并写入 .env 的 <code>PERSONA_DEFAULT</code></span>'
         '</div></div>'
         '<div class="group-actions"><button type="submit" class="btn">保存默认人格</button></div>'

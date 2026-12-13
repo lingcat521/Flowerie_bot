@@ -490,6 +490,11 @@ async def main():
             _work_store = Store(config.DATABASE_URL if _pg else os.path.join(
                 os.path.dirname(_business_db), "workflows.db"), postgres=_pg)
             owned.push_async_callback(_close_owned, _work_store.close)
+            # 业务信号记录器（v4.1）：关系/情绪/表情反馈/决策轨迹写入同一工作库。
+            # 任何写入失败都在记录器内部降级，绝不影响消息主流程。
+            from src.business.insight_recorder import InsightRecorder
+
+            _insight = InsightRecorder(_work_store)
             from src.runtime.x_studio import XStudio
             x_studio = XStudio(_work_store, account_repo, credential_service, ai_client)
             owned.push_async_callback(_close_owned, x_studio.close)
@@ -524,6 +529,7 @@ async def main():
                 router=_account_router,
                 toggle=_business_toggle,
                 business_handler=workflows.multi,
+                insight=_insight,
                 fallback=_w1_fallback,
                 plugin_manager=plugin_manager)
 
@@ -582,6 +588,8 @@ async def main():
                 web_ui._business_repository = _business_repository
                 web_ui._business_outbox = _business_outbox
                 web_ui._business_runtime_resolver = _assembler.get
+                web_ui._business_store = _work_store  # 洞察页：事实/决策/表情统计同库
+            message_router.insight = _insight
 
             # B5a：有 reverse_ws 装配账号才启动多账号服务（独立端口，与存量
             # ws_server 共存；shutdown 挂 ingress 栈，与 ws_server.shutdown

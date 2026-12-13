@@ -11,8 +11,12 @@ Overflow fragments are buffered and sent after a 4-6s delay each.
 import asyncio
 import inspect
 import random
+import time
 from typing import Optional
 
+from src.core import name_mention as _name_mention
+from src.core.conversation import closed_turn, follow_up
+from src.core.reply_guard import mention_gate_allows
 from src.core.reply_plan import first_text, plan_from_config
 from src.core.reply_sender import MultiReplyError, send_plan
 from src.core.reply_splitter import SplitSegments
@@ -67,6 +71,15 @@ class ReplyDispatchMixin:
                     self.policy_engine.add_context(group_id, 0, reply_text or "[表情包]", is_bot=True)
                     self.policy_engine.add_recent_reply(group_id, reply_text or "[表情包]")
                     logger.info("Sticker sent: %s", sticker_path, extra={"event": "sticker_selected"})
+                    insight = getattr(self, "insight", None)
+                    if insight is not None:
+                        try:
+                            import os as _os
+
+                            insight.on_sticker_sent(
+                                self._insight_scope(), _os.path.basename(str(sticker_path)) or "sticker")
+                        except Exception:  # noqa: BLE001 - 统计失败不影响发送结果
+                            pass
                 return bool(success)
 
         success = await self._send_reply(reply, group_id=group_id)
@@ -225,3 +238,27 @@ class ReplyDispatchMixin:
                     self.policy_engine.add_recent_reply(target, msg)
             except Exception:
                 logger.warning("overflow send failed: %s", str(msg)[:60])
+
+    def _should_reply(self, msg, *, named=None) -> bool:
+        if self.config.ONLY_REPLY_WHEN_AT:
+            if msg.is_mentioned or msg.is_reply_to_bot:
+                return True
+            return False
+        else:
+            # 直接回复花璃消息 / 喊花璃名字 = 明确点名，必回
+            if msg.is_reply_to_bot:
+                return True
+            if named is None:
+                named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
+            if named:
+                return True
+            if msg.is_mentioned:
+                # @ 门：默认真实 @ 必回；桥接部署可开 MENTION_REPLY_GATE_ENABLED 限频
+                return mention_gate_allows(self.config)
+            if msg.has_at_others or msg.has_reply_to_other or closed_turn(msg.clean_text):
+                return False
+            state = getattr(self.policy_engine, "groups", {}).get(msg.group_id)
+            if (state is not None and getattr(self.config, "PROACTIVE_MESSAGE_MAX_PROBABILITY", 0.05) > 0
+                    and follow_up(state, msg.user_id, msg.full_text or msg.clean_text, time.time())):
+                return True
+            return self.policy_engine.should_reply_by_context(msg.group_id)

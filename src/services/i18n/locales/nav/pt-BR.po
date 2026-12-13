@@ -1,0 +1,263 @@
+# Flowerie i18n nav 命名空间资源
+msgid ""
+msgstr ""
+"Project-Id-Version: flowerie-bot 3.1.0\n"
+"X-Resource-Version: 1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+
+#. group.run_config
+msgid "group.run_config"
+msgstr "Configuração"
+
+#. group.chat_memory
+msgid "group.chat_memory"
+msgstr "Conversa e memória"
+
+#. group.qq_community
+msgid "group.qq_community"
+msgstr "QQ e comunidade"
+
+#. group.tools_ext
+msgid "group.tools_ext"
+msgstr "Ferramentas"
+
+#. group.panel_diag
+msgid "group.panel_diag"
+msgstr "Painel e diagnóstico"
+
+#. tab.config
+msgid "tab.config"
+msgstr "Configuração"
+
+#. tab.persona
+msgid "tab.persona"
+msgstr "Personalidade"
+
+#. tab.knowledge
+msgid "tab.knowledge"
+msgstr "Conhecimento do grupo"
+
+#. tab.profiles
+msgid "tab.profiles"
+msgstr "Perfis"
+
+#. tab.private
+msgid "tab.private"
+msgstr "Chat privado"
+
+#. tab.admin
+msgid "tab.admin"
+msgstr "Administração"
+
+#. tab.nicknames
+msgid "tab.nicknames"
+msgstr "Apelidos"
+
+#. tab.qzone
+msgid "tab.qzone"
+msgstr "Qzone"
+
+#. tab.files
+msgid "tab.files"
+msgstr "Arquivos"
+
+#. tab.search
+msgid "tab.search"
+msgstr "Busca na web"
+
+#. tab.automation
+msgid "tab.automation"
+msgstr "Automação"
+
+#. tab.plugins
+msgid "tab.plugins"
+msgstr "Plugins"
+
+#. tab.appearance
+msgid "tab.appearance"
+msgstr "Aparência"
+
+#. tab.logs
+msgid "tab.logs"
+msgstr "Registros"
+
+#. tab.account
+msgid "tab.account"
+msgstr "Estado"
+
+#. overview_link
+msgid "overview_link"
+msgstr "Visão geral e contas"
+
+#. aria
+msgid "aria"
+msgstr "Navegação"
+
+#. logout
+msgid "logout"
+msgstr "Sair"
+
+#. platform.overview
+msgid "platform.overview"
+msgstr "Visão geral"
+
+#. platform.apps
+msgid "platform.apps"
+msgstr "Aplicativos"
+
+#. platform.system
+msgid "platform.system"
+msgstr "Sistema"
+
+#. platform.section.workspace
+msgid "platform.section.workspace"
+msgstr "Área de trabalho"
+
+#. platform.section.platforms
+msgid "platform.section.platforms"
+msgstr "Software e contas"
+
+#. platform.section.other
+msgid "platform.section.other"
+msgstr "Outro software"
+
+#. platform.section.other_empty
+msgid "platform.section.other_empty"
+msgstr "Ainda não há outro software"
+
+#. platform.section.tools
+msgid "platform.section.tools"
+msgstr "Ferramentas"
+
+#. platform.section.panel_diag
+msgid "platform.section.panel_diag"
+msgstr "Painel e diagnóstico"
+
+#. platform.item.appearance
+msgid "platform.item.appearance"
+msgstr "Aparência"
+
+#. platform.item.logs
+msgid "platform.item.logs"
+msgstr "Registros"
+
+#. platform.item.account
+msgid "platform.item.account"
+msgstr "Estado"
+
+#. platform.add_account
+msgid "platform.add_account"
+msgstr "Adicionar conta"
+
+#. platform.account_and_connections
+msgid "platform.account_and_connections"
+msgstr "Conta e conexões"
+
+#. platform.pending_title
+msgid "platform.pending_title"
+msgstr "Eventos e problemas pendentes"
+
+#. platform.aria
+msgid "platform.aria"
+msgstr "Navegação de software e contas"
+
+#. platform.account_list_aria
+msgid "platform.account_list_aria"
+msgstr "Conta {display_name}"
+
+#. platform.online_count
+msgid "platform.online_count"
+msgstr "{n} online"
+
+#. account_page.inbox
+msgid "account_page.inbox"
+msgstr "Caixa de entrada"
+
+#. account_page.chats
+msgid "account_page.chats"
+msgstr "Conversas"
+
+#. account_page.private
+msgid "account_page.private"
+msgstr "Chat privado"
+
+#. account_page.admin
+msgid "account_page.admin"
+msgstr "Administração"
+
+#. account_page.qzone
+msgid "account_page.qzone"
+msgstr "Qzone"
+
+#. account_page.nicknames
+msgid "account_page.nicknames"
+msgstr "Apelidos"
+
+#. account_page.persona
+msgid "account_page.persona"
+msgstr "Personalidade"
+
+#. account_page.knowledge
+msgid "account_page.knowledge"
+msgstr "Conhecimento"
+
+#. account_page.profiles
+msgid "account_page.profiles"
+msgstr "Perfis"
+
+#. account_page.rules
+msgid "account_page.rules"
+msgstr "Regras de resposta"
+
+#. account_page.connection
+msgid "account_page.connection"
+msgstr "Conexão"
+
+#. account_page.connections
+msgid "account_page.connections"
+msgstr "Conexão"
+
+#. account_page.diagnosis
+msgid "account_page.diagnosis"
+msgstr "Diagnóstico"
+
+#. account_page.diagnostics
+msgid "account_page.diagnostics"
+msgstr "Diagnóstico"
+
+#. account_page.apps
+msgid "account_page.apps"
+msgstr "Aplicativos"
+
+#. account_page.mentions
+msgid "account_page.mentions"
+msgstr "Menções"
+
+#. account_page.drafts
+msgid "account_page.drafts"
+msgstr "Rascunhos e enviados"
+
+#. account_page.dm
+msgid "account_page.dm"
+msgstr "Mensagens diretas"
+
+#. account_page.usage
+msgid "account_page.usage"
+msgstr "Uso da API"
+
+#. account_page.overview
+msgid "account_page.overview"
+msgstr "Visão geral"
+
+#. account_page.config
+msgid "account_page.config"
+msgstr "Configuração"
+
+#. account_page.insight
+msgid "account_page.insight"
+msgstr "Análise"
+
+#. account_page.media
+msgid "account_page.media"
+msgstr "Mídia"

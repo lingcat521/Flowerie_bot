@@ -125,7 +125,7 @@ msgstr "该账号当前没有装配出站运行时（连接未上线），无法
 
 #. 业务收件流未注入 WebUI 时的页面空态
 msgid "chats.not_wired"
-msgstr "业务收件流尚未装配（business.db 未注入 WebUI），会话页暂时不可用。"
+msgstr "这个账号还没接上消息数据，所以暂时看不到会话。接上之后，这里会自动出现。"
 
 #. 回执：已发送（accepted）；{upstream} 为上游平台消息 ID
 msgid "chats.receipt_accepted"

@@ -252,3 +252,11 @@ msgstr "总览"
 #. 账号工作区页名：配置
 msgid "account_page.config"
 msgstr "配置"
+
+#. 账号工作区页名：洞察
+msgid "account_page.insight"
+msgstr "洞察"
+
+#. 账号工作区页名：媒体库
+msgid "account_page.media"
+msgstr "媒体库"

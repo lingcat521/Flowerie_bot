@@ -372,7 +372,7 @@ async def test_detail_not_wired_falls_back_honestly(chats):
     """[FIXTURE] 详情页在未注入业务服务时同样渲染诚实空态（不 500）。"""
     response = await chats.get(_detail_url(_seed_key().composite()))
     assert response.status == 200
-    assert "业务收件流尚未装配" in await response.text()
+    assert "还没接上消息数据" in await response.text()
 
 
 # --------------------------------------------------------------- 回复回环（必须证明·一）
@@ -622,10 +622,10 @@ async def test_not_wired_shows_honest_empty_state(chats):
     """[FIXTURE] 业务服务未注入：会话页/待核对页如实标注未装配，不假数据。"""
     response = await chats.get(_chats_url())
     assert response.status == 200
-    assert "业务收件流尚未装配" in await response.text()
+    assert "还没接上消息数据" in await response.text()
     pending = await chats.get(_pending_url())
     assert pending.status == 200
-    assert "业务收件流尚未装配" in await pending.text()
+    assert "还没接上消息数据" in await pending.text()
 
 
 @pytest.mark.parametrize('action,data', [

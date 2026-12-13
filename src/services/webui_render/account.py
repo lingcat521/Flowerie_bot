@@ -15,7 +15,7 @@ def render_account_tab(username, credential_source, system_info, mcp_status, api
         '<section class="group account-identity"><header>'
         f'<span class="icon-frame">{icon("account")}</span><h2>{_esc(username)}</h2>'
         '<span class="badge">当前管理员</span></header>'
-        '<dl class="identity-data"><div><dt>凭据来源</dt>'
+        '<dl class="identity-data"><div><dt>登录方式</dt>'
         f'<dd>{_esc(credential_source)}</dd></div></dl>'
         '<div class="row"><label class="row-info"><span class="row-title">修改登录账号</span>'
         '<span class="row-key">credentials</span></label>'

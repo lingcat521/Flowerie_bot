@@ -181,6 +181,7 @@ class BusinessEventDispatcher:
         fallback: EventOutCallback,
         business_handler: Optional[BusinessHandler] = None,
         plugin_manager: Optional[Any] = None,
+        insight: Optional[Any] = None,
     ) -> None:
         self._repo = repo
         self._router = router
@@ -188,6 +189,8 @@ class BusinessEventDispatcher:
         self._fallback = fallback
         self._business_handler = business_handler
         self._plugin_manager = plugin_manager
+        # 业务信号记录器（InsightRecorder）：只读账号/粉丝信号，失败自行降级
+        self._insight = insight
 
     async def dispatch(self, runtime: AccountRuntime, event: InternalEvent) -> None:
         """总事件回调：插件投递 → 回声 → 落库 → 开关 → 业务判定 → （交还原路由）。
@@ -248,6 +251,14 @@ class BusinessEventDispatcher:
                         text=event.text,
                         conn=conn,
                     )
+                    if recorded and self._insight is not None and runtime.platform_id == "instagram":
+                        try:
+                            self._insight.on_fan_event(
+                                account_id, str(getattr(event, "actor_id", "") or ""),
+                                session_key.conversation_type, str(getattr(event, "text", "") or ""),
+                            )
+                        except Exception:  # noqa: BLE001 - 统计失败不影响事件处理
+                            pass
                     if recorded:
                         self._repo.upsert_session(session_key, conn=conn)
             except Exception as exc:  # noqa: BLE001 - 落库失败不丢事件：降级原路由
