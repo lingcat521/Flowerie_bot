@@ -1,11 +1,9 @@
 # Flowerie 文档
 
-> 对应 **v2.19.7**（2026-12-02）：**测试提速一倍 + 拆插件 Action 边界**——
-> Bootstrap Lock 死锁、SEND_VIA_WS 静默失效（channel 缓存 + forward 无 send_action）、
-> MEMBER_PROFILE 开关错配、`_ctx` 并发串群（改 ContextVar）、vision 相对路径解析后未使用；
-> 另有 A0/A1/A2/B/C 生命周期资源清理改造。同时包含 v2.19.5 的模型探测与群消息分析、
-> v2.19.4 的性能基准工具链、v2.19.3 的 DeepSeek 原生搜索 + 付费总开关。
-> 协议仍是 **v1**，旧插件零改动。更早版本见 `CHANGELOG.md`；历史报告见 [archive/](archive/README.md)。
+> 对应 **v4.1.0**（2026-12-14）：记忆衰减 / 回复决策 / 表情反馈 / 群体关系 / 粉丝画像 /
+> X 热点 / 媒体库 / 12 种语言，以及**全站文案重写**（清理约 283 处内部术语）。
+> 前序：**v4.0.0** 按需记忆、会话事项提醒、五语言策略查询；**v3.0.0** 多平台多账号工作台、
+> 配置库、X 官方 API、插件应用。更早版本见 `CHANGELOG.md`；历史报告见 [archive/](archive/README.md)。
 
 ## 先挑一条路线走
 
@@ -13,6 +11,7 @@
 | --- | --- |
 | 🧩 **写插件** | [quick-start](guides/quick-start.md)（10 分钟小白版）→ [plugin-developer-guide](plugins/plugin-developer-guide.md)（完整参考）→ 按需查 [plugin-webui](plugins/plugin-webui.md) / [plugin-webui-sdk](plugins/plugin-webui-sdk.md) / [plugin-platform-api](reference/plugin-platform-api.md) / [sdk](reference/sdk.md) / [api](reference/api.md)；**不用 Python/Node？** 直接看 [plugin-developer-guide](plugins/plugin-developer-guide.md) §12.2（13 种语言最小实现，照抄即可） |
 | 🔧 **部署运维** | 安装（[Windows](guides/install-release-windows.md) · [Linux/macOS/Termux 资产](guides/install-release-guide.md) · [**Termux 权威步骤**](guides/install-termux.md)）→ [configuration](guides/configuration.md) → [web-ui](features/web-ui.md) → [security](reference/security.md) |
+| 📰 **了解版本变化** | [4.1 进度与未完成项](4.1/PROGRESS.md) → [4.1 发行说明](4.1/RELEASE.md) → [4.0 发布说明](4.0/RELEASE.md) → [3.0 发行说明](3.0/RELEASE_NOTES.md) → [CHANGELOG](../CHANGELOG.md) |
 | 🛠 **改代码** | [development](guides/development.md)（目录结构 / 测试 / CI）→ [sdk](reference/sdk.md)（三层架构）→ [archive/](archive/README.md)（历史审计） |
 
 ## 目录结构
@@ -26,6 +25,9 @@
 | [reports/](reports/) | 验收与审计报告：多语言实测、插件间通信、Plugin WebUI、客户端兼容、缺口台账 |
 | [architecture/](architecture/) | 架构审计与重构报告（Phase 0 审计 + 两轮收尾报告） |
 | [reverse-engineering/](reverse-engineering/) | 协议逆向记录（OneBot11 / Milky）与来源获取 |
+| [4.1/](4.1/) | v4.1：发行说明 + 进度与未完成项（补丁 / 接线清单） |
+| [4.0/](4.0/) | v4.0：发布说明 / 通用工作台 / 后端 / 升级 |
+| [3.0/](3.0/) | v3.0：发行说明 / 设计 / 升级 / 配置参考 / 验收登记（含 BLOCKED） |
 | [archive/](archive/) | 历史版本报告（v1.x ~ v2.2.x） |
 
 
@@ -62,7 +64,7 @@
 | [sdk.md](reference/sdk.md) | SDK 模式全参考：Event 字段 / BotMessage / Matcher / 多轮交互 / 定时 / 权限 / FAQ + **附录 A 能力与兼容矩阵**（端点映射 / 网关兼容 / v2.1 缺口台账） | 插件开发者 |
 | [api.md](reference/api.md) | **API 权威速查总表**（方法 × 作用 × 权限 × 章节，自动生成） | 插件开发者 |
 | [configuration.md](guides/configuration.md) | 全部配置项 / `.env` / 优先级 / 功能开关表 / **多条回复与 Native Reply Tool** / **私聊（PRIVATE_CHAT_*）** / **AI 工具层** / 存储后端与迁移工具 | 运维 |
-| [web-ui.md](features/web-ui.md) | Web UI **十六个页签**（含 文件解析 / 群管理 / QQ空间 / 私聊）/ 如何开启 / 零 JavaScript / 注册与登录 / **背景智能裁剪（焦点 + 保护区 + 预览）** / **分辨率自适应五档断点** / **缓存策略** / 静态资源与模板结构 | 运维 |
+| [web-ui.md](features/web-ui.md) | Web UI：**v3.0 起按软件 → 账号重排**的工作台、账号工作区各页、**v4.1 洞察页（六分节）与媒体库页**、配置库 / 12 种语言 / 零 JavaScript / 背景裁剪 / 自适应断点 / 缓存 | 运维 |
 | [security.md](reference/security.md) | **安全规则权威**：SSRF / 注入 / 权限 / 资源上限 / 指标 / 已知边界 | 运维 + 开发者 |
 | [memory.md](features/memory.md) | 记忆体系：Context / Memory / 群知识 / 花语记忆（BlossomMemory） | 运维 + 开发者 |
 | [persona.md](features/persona.md) | 人格系统（内置三套 / 群 / 全局 / 管理员补充规则） | 运维 |

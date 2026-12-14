@@ -56,9 +56,9 @@ python3 scripts/bench_gpu.py        # GPU 亲和性：证明零 GPU 调用路径
 [performance.md](performance.md)。
 | 层 | 位置 | 命令 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| unit / 静态（含架构 Gate） | `tests/test_*.py` | `pytest -q -rs --ignore=tests/sdk --ignore=tests/webui --ignore=tests/e2e` | **v2.19.6 本地全量实测 2849 passed / 166 skipped**（`--ignore=tests/e2e`；CI 另跑 e2e，口径见下方注） |
-| 多语言 SDK 最小插件实测 | `tests/sdk/` | `pytest -q -s tests/sdk/` | **61**：真 build（go/rustc/javac/tsc…）→ 真加载 → ping/echo/event/call/权限/关机 + 群管/QQ空间/私聊动作 |
-| Plugin WebUI（真服务器 + 真插件进程） | `tests/webui/` | `pytest -q -s tests/webui/` | **102**：HTTP / 静态 / 安全 / 隔离 / 动作 / 插件间通信 |
+| unit / 静态（含架构 Gate） | `tests/test_*.py` | `pytest -q -rs --ignore=tests/sdk --ignore=tests/webui --ignore=tests/e2e` | **v4.1.0 本地实测 4289 passed / 91 skipped**；**CI 口径 4367 passed / 26 skipped**（装全工具链，skip 更少） |
+| 多语言 SDK 最小插件实测 | `tests/sdk/` | `pytest -q -s tests/sdk/` | **84**：真 build（go/rustc/javac/tsc…）→ 真加载 → ping/echo/event/call/权限/关机 + 群管/QQ空间/私聊动作 |
+| Plugin WebUI（真服务器 + 真插件进程） | `tests/webui/` | `pytest -q -s tests/webui/` | **104**：HTTP / 静态 / 安全 / 隔离 / 动作 / 插件间通信 |
 | 真浏览器 E2E（Playwright Chromium） | `tests/e2e/` | `pytest -q -rs -s tests/e2e/` | **21**：真 WebUI 服务器 + 真插件进程 + 真 Chromium；缺浏览器即 `BLOCKED BY ENVIRONMENT` skip（**绝不写 PASS**） |
 | 实机 integration（可自动判定） | `tests/integration/` | `pytest tests/integration -q -rs` + 环境变量 | **22**，默认全 skip：需真实协议端 + 测试群 |
 
@@ -77,10 +77,10 @@ PYTHONPATH=$HOME python3 -m pytest -p stubplug tests/ -q            # 最小 stu
 PYTHONPATH=$HOME python3 -m pytest -p stubplug -p stubio tests/ -q  # 追加 aiohttp/websockets stub（跑更宽的导入链）
 ```
 
-> **数字口径**（重要）：上表 unit 行是 **v2.19.0 本地全量实测**
-> `2849 passed / 166 skipped`（本地口径，`--ignore=tests/e2e`；CI 装 go/rustc/javac/tsc 等工具链，skip 更少、passed 更多）。
-> 本机（Termux）全量 `pytest tests/` 为 `2849 passed / 166 skipped`（分批实测合计；单次跑全量在 Android 上易被 OOM kill，故按文件分批）（go/dotnet/R 本机不可用即 skip；
-> 另有 1 项 perl 插件 30s 超时 + ruff 未安装属本机环境限制）；
+> **数字口径**（重要）：上表 unit 行是 **v4.1.0 本地全量实测**
+> `4289 passed / 91 skipped`（`-n 2`，Python 3.14；`--ignore=tests/e2e`）；CI 装 go/rustc/javac/tsc 等工具链，口径为 **4367 passed / 26 skipped**。
+> 本机（Termux）单次跑全量在 Android 上易被 OOM kill，故按文件分批或 `-n 2`（内存 < 3GB 时 `-n 4` 会被系统 kill）；
+> `tests/test_plugin_runtime.py` 的崩溃/超时用例并行下超时判定不准，需单独串行跑；
 > skip 数随本机装了哪些工具链而变，**不是失败**。以 CI 日志的实际汇总行为准。
 >
 > 带 commit 的历史数字：**2.14.2+（57f2f03）CI 2552 / 22 skip**；**2.14.2（1a7529d）CI 2548 / 22 skip**；**2.10.0（8742871）CI 2484 / 22 skip**；**2.8.0（923a6ee）CI 2580 / 39 skip**；
