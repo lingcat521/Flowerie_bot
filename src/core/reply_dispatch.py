@@ -55,7 +55,12 @@ class ReplyDispatchMixin:
         if self.sticker_manager and self.sticker_manager.is_enabled():
             sticker_path = self.sticker_manager.extract_sticker(first_text(reply))
             if sticker_path:
-                if isinstance(reply, (list, tuple)):
+                if isinstance(reply, SplitSegments):
+                    stripped = SplitSegments(
+                        [self.sticker_manager.strip_sticker_marker(m) for m in reply])
+                    stripped.stickers = list(getattr(reply, "stickers", None) or [])
+                    reply = stripped
+                elif isinstance(reply, (list, tuple)):
                     reply = [self.sticker_manager.strip_sticker_marker(m) for m in reply]
                 else:
                     reply = self.sticker_manager.strip_sticker_marker(reply)
@@ -64,8 +69,10 @@ class ReplyDispatchMixin:
                 logger.debug("Sticker cooldown, skip image (text only)")
                 sticker_path = None
             else:
-                # 多条回复与表情包同时命中：表情包配第一条，避免把 list 当消息发
-                reply_text = first_text(reply)
+                parts = ([str(m) for m in reply if str(m).strip()]
+                         if isinstance(reply, (list, tuple)) else
+                         ([str(reply)] if str(reply or "").strip() else []))
+                reply_text = parts[0] if parts else ""
                 success = await self._deliver_image(group_id, reply_text or None, sticker_path)
                 if success:
                     self.policy_engine.record_bot_reply(group_id)
@@ -73,7 +80,14 @@ class ReplyDispatchMixin:
                     self.policy_engine.add_recent_reply(group_id, reply_text or "[表情包]")
                     logger.info("Sticker sent: %s", sticker_path, extra={"event": "sticker_selected"})
                     self._record_sticker_sent(sticker_path)
-                return bool(success)
+                    if len(parts) > 1:
+                        rest = SplitSegments(parts[1:]) if isinstance(reply, SplitSegments) else parts[1:]
+                        rest_ok = await self._send_reply(rest, group_id=group_id)
+                        return bool(rest_ok)
+                    return True
+                # 图片发送失败：降级发送文本（不静默吞掉正文）
+                logger.warning("Sticker send failed, fallback to text: %s", sticker_path)
+                return await self._send_reply(reply, group_id=group_id)
 
         success = await self._send_reply(reply, group_id=group_id)
         if success:
@@ -144,7 +158,7 @@ class ReplyDispatchMixin:
             kwargs = {"group_id": group_id} if group_id else {"user_id": user_id}
             if record_key is not None:
                 kwargs["record_key"] = record_key
-            asyncio.create_task(self._send_overflow(overflow, **kwargs))
+            self._schedule_overflow(overflow, **kwargs)
             logger.info("fragment_overflow count=%d", len(overflow))
         # 表情包：文本发完后再单独发一条纯图（框架内部指令 → 独立消息）
         if ok and sticker_names and group_id:
@@ -206,6 +220,58 @@ class ReplyDispatchMixin:
                 logger.info("sticker_sent_only group=%s file=%s", group_id, name,
                             extra={"event": "sticker_sent_only"})
         return ok_any
+
+    def _schedule_overflow(self, messages, *, group_id=None, user_id=None,
+                           record_key=None) -> None:
+        """把溢出分段发送纳入任务管理并按会话串行，避免关闭丢任务/多轮交错乱序。"""
+        chains = getattr(self, "_overflow_chains", None)
+        if chains is None:
+            chains = {}
+            self._overflow_chains = chains
+        seq_map = getattr(self, "_overflow_seq", None)
+        if seq_map is None:
+            seq_map = {}
+            self._overflow_seq = seq_map
+        target_key = str(record_key if record_key is not None
+                         else (group_id if group_id else user_id))
+        prev = chains.get(target_key)
+        seq_map[target_key] = seq_map.get(target_key, 0) + 1
+        name = f"overflow:{target_key}:{seq_map[target_key]}"
+
+        async def _runner():
+            if prev is not None and not prev.done():
+                try:
+                    await asyncio.shield(prev)
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+            await self._send_overflow(messages, group_id=group_id, user_id=user_id,
+                                      record_key=record_key)
+
+        manager = getattr(self, "task_manager", None)
+        try:
+            task = manager.register(name, _runner()) if manager is not None else None
+        except RuntimeError:
+            task = None
+        if task is None:
+            task = asyncio.create_task(_runner())
+        chains[target_key] = task
+
+        def _cleanup(_t):
+            if chains.get(target_key) is _t:
+                chains.pop(target_key, None)
+
+        task.add_done_callback(_cleanup)
+
+    async def _drain_overflow(self, timeout: float = 15.0) -> None:
+        """停机前等待溢出分段发完（有界等待；超时由 TaskManager 统一取消）。"""
+        chains = getattr(self, "_overflow_chains", None) or {}
+        tasks = [t for t in chains.values() if not t.done()]
+        if not tasks:
+            return
+        try:
+            await asyncio.wait(tasks, timeout=timeout)
+        except Exception:  # noqa: BLE001
+            pass
 
     async def _send_overflow(self, messages, *, group_id=None, user_id=None,
                              record_key=None) -> None:

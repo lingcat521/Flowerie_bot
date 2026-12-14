@@ -84,8 +84,12 @@ def _safe_url(value: Any, *, allow_relative: bool = True, allow_absolute: bool =
     s = html.unescape(str(value or "")).strip()
     if not s:
         return ""
-    low = s.lower().replace("\t", "").replace("\n", "").replace("\r", "")
-    # 去掉控制字符后仍以危险 scheme 开头 → 拒绝（含 "java\tscript:" 这类绕过）
+    # 浏览器会剥离 URL 首部/内部的 C0 控制字符与格式字符；这里一律拒绝，避免 \x01javascript: 绕过
+    import unicodedata
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F
+           or unicodedata.category(ch) in ("Cc", "Cf") for ch in s):
+        return ""
+    low = s.lower()
     for bad in ("javascript:", "vbscript:", "data:", "file:", "blob:"):
         if low.startswith(bad):
             return ""

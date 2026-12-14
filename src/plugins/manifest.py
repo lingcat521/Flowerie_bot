@@ -23,6 +23,44 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.plugins.permissions import ALL_PERMISSIONS, is_call_permission
 from src.plugins.webui_loader import PAGE_EXTS, PluginWebuiPathError, validate_relative
 
+
+def regex_is_safe(pattern: str, *, max_length: int = 200) -> bool:
+    """声明式规则正则安全闸门：拒绝嵌套量词等可灾难性回溯的模式。"""
+    text = str(pattern or "")
+    if not text or len(text) > max_length:
+        return False
+    try:
+        try:
+            from re import _constants as sre_constants
+            from re import _parser as sre_parse
+        except ImportError:
+            import sre_constants
+            import sre_parse
+        tree = sre_parse.parse(text, 0)
+        repeated = (sre_constants.MAX_REPEAT, sre_constants.MIN_REPEAT)
+        if hasattr(sre_constants, "POSSESSIVE_REPEAT"):
+            repeated = repeated + (sre_constants.POSSESSIVE_REPEAT,)
+
+        def walk(seq, depth):
+            for op, av in seq:
+                if op in repeated:
+                    if depth > 0:
+                        return False
+                    if isinstance(av, tuple) and len(av) == 3 and not walk(av[2], depth + 1):
+                        return False
+                elif op is sre_constants.SUBPATTERN:
+                    if not walk(av[3], depth):
+                        return False
+                elif op is sre_constants.BRANCH:
+                    for branch in av[1]:
+                        if not walk(branch, depth):
+                            return False
+            return True
+
+        return walk(tree, 0)
+    except Exception:  # noqa: BLE001 - 无法解析按不安全处理
+        return False
+
 # 允许的 manifest 顶层字段（严格白名单）
 _ALLOWED_KEYS = frozenset({
     "id", "name", "version", "author", "description", "runtime",
@@ -308,27 +346,43 @@ class PluginManifest:
             match = rule.get("match", {})
             if not isinstance(match, dict):
                 raise PluginManifestError(f"declarations[{i}] match 必须是对象")
-            for key in match:
-                if key not in ("text_contains", "text_prefix", "text_exact", "text_suffix",
-                               "text_regex", "command", "user_id", "group_id"):
-                    raise PluginManifestError(f"declarations[{i}] match.{key} 不支持")
-                if key in ("user_id", "group_id") and not isinstance(match[key], int):
-                    raise PluginManifestError(f"declarations[{i}] match.{key} 必须是整数")
-                if key in ("text_exact", "text_suffix"):
-                    if not isinstance(match[key], str):
-                        raise PluginManifestError(f"declarations[{i}] match.{key} 必须是字符串")
-                if key == "text_regex":
-                    if not isinstance(match[key], str):
-                        raise PluginManifestError(f"declarations[{i}] match.text_regex 必须是字符串")
-                    import re as _re
-                    try:
-                        _re.compile(match[key])
-                    except _re.error as e:
-                        raise PluginManifestError(f"declarations[{i}] match.text_regex 非法正则: {e}") from None
-                if key == "command" and not isinstance(match[key], str):
-                    raise PluginManifestError(f"declarations[{i}] match.command 必须是字符串")
-                if len(str(match[key])) > 200:
-                    raise PluginManifestError(f"declarations[{i}] match.{key} 过长")
+
+            def _validate_match(node: Any, label: str, depth: int = 0) -> None:
+                if not isinstance(node, dict):
+                    raise PluginManifestError(f"{label} 必须是对象")
+                if depth > 4:
+                    raise PluginManifestError(f"{label} 嵌套过深（上限 4 层）")
+                flat = ("text_contains", "text_prefix", "text_exact", "text_suffix",
+                        "text_regex", "command", "user_id", "group_id")
+                for key, value in node.items():
+                    if key in ("any_of", "all_of"):
+                        if not isinstance(value, list) or not value or len(value) > 16:
+                            raise PluginManifestError(f"{label}.{key} 必须是非空数组（≤16 项）")
+                        for j, sub in enumerate(value):
+                            _validate_match(sub, f"{label}.{key}[{j}]", depth + 1)
+                        continue
+                    if key == "not":
+                        _validate_match(value, f"{label}.not", depth + 1)
+                        continue
+                    if key not in flat:
+                        raise PluginManifestError(f"{label}.{key} 不支持")
+                    if key in ("user_id", "group_id") and not isinstance(value, int):
+                        raise PluginManifestError(f"{label}.{key} 必须是整数")
+                    if key in ("text_exact", "text_suffix", "text_contains", "text_prefix",
+                               "command", "text_regex") and not isinstance(value, str):
+                        raise PluginManifestError(f"{label}.{key} 必须是字符串")
+                    if key == "text_regex":
+                        import re as _re
+                        try:
+                            _re.compile(value)
+                        except _re.error as e:
+                            raise PluginManifestError(f"{label}.text_regex 非法正则: {e}") from None
+                        if not regex_is_safe(value):
+                            raise PluginManifestError(f"{label}.text_regex 存在 ReDoS 风险（拒绝嵌套量词）")
+                    if len(str(value)) > 200:
+                        raise PluginManifestError(f"{label}.{key} 过长")
+
+            _validate_match(match, f"declarations[{i}].match")
             priority = rule.get("priority", 0)
             if not isinstance(priority, int) or not (-1000 <= priority <= 1000):
                 raise PluginManifestError(f"declarations[{i}] priority 必须是 -1000~1000 的整数")

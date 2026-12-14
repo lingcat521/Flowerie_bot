@@ -55,7 +55,8 @@ class AiGateway:
         self._budget = budget if callable(budget) else (lambda: budget)
         self._prompt_manager = prompt_manager if callable(prompt_manager) else (lambda: prompt_manager)
         self._tool_manager = tool_manager if callable(tool_manager) else (lambda: tool_manager)
-        self._persona_manager = persona_manager
+        self._persona_manager = (persona_manager if callable(persona_manager)
+                                 else (lambda: persona_manager))
         self._nicknames = nicknames if callable(nicknames) else (lambda: nicknames)
         self._style_rules = style_rules if callable(style_rules) else (lambda: style_rules)
         self._meme_manager = meme_manager if callable(meme_manager) else (lambda: meme_manager)
@@ -254,9 +255,9 @@ class AiGateway:
             # 注意：group_id 是 guarded_chat 的**位置参数**（生产调用走位置参数），
             # 必须用上面已回退好的 _gid，不能只看 kwargs["group_id"]（那会让整段恒不生效）。
             if _ns is not None and _gid is not None:
+                _pm = self.persona_manager
                 _pid = kwargs.pop("persona_id", None) or (
-                    self._persona_manager().resolve_persona_id(_gid, cache=persona_cache)
-                    if callable(getattr(self, "_persona_manager", None)) else None)
+                    _pm.resolve_persona_id(_gid, cache=persona_cache) if _pm is not None else None)
                 kwargs["bot_nickname"] = _ns.get(_gid, _pid)
                 kwargs["default_nickname"] = _ns.default
             # 群专属发言规则（覆盖全局 GLOBAL_STYLE_RULES；无配置 → 回退全局）

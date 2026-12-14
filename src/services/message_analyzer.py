@@ -134,8 +134,9 @@ class MessageAnalyzer:
             return _EMPTY
         preference = result.get("preference")
         evidence = preference.strip() if isinstance(preference, str) else ""
-        if detect_preference and evidence and evidence in text:
-            claim = validate_memory_content(text)
+        if (detect_preference and evidence and len(evidence) <= 100
+                and evidence in text):
+            claim = validate_memory_content(evidence)
         else:
             claim = None
         return MessageAnalysis(toxic=detect_toxic and result.get("toxic") is True, preference=claim)

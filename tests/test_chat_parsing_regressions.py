@@ -80,7 +80,7 @@ async def test_named_preference_is_recorded_and_replied_to():
     transport = httpx.MockTransport(lambda _: completion(preference="我喜欢咖啡"))
     async with httpx.AsyncClient(transport=transport) as ai.client:
         await router.process_event(event(1, "花璃，我喜欢咖啡"))
-    assert [write[2] for write in memory.writes] == ["花璃，我喜欢咖啡"]
+    assert [write[2] for write in memory.writes] == ["我喜欢咖啡"]
     assert sender.sent == [(123, "回复内容")]
 
 

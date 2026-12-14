@@ -25,7 +25,11 @@ import zipfile
 from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
-from src.core.sanitizer import validate_mcp_resolved_ips, validate_mcp_server_url
+from src.core.sanitizer import (
+    build_pinned_request_target,
+    validate_mcp_resolved_ips,
+    validate_mcp_server_url,
+)
 from src.plugins.manifest import PluginManifest, PluginManifestError
 from src.utils.logging_setup import get_logger
 
@@ -153,10 +157,24 @@ class PluginInstaller:
         ok, reason = validate_mcp_server_url(url)
         if not ok:
             raise PluginInstallError(f"插件 URL 不合法（SSRF 防护）: {reason}")
-        # SSRF 防线②：DNS 解析结果校验（防 DNS rebinding）
-        ok, reason = await self._check_dns(parts)
+        # SSRF 防线②：DNS 解析结果校验（防 DNS rebinding），并固定连接到已校验 IP
+        dns_result = await self._check_dns(parts)
+        if isinstance(dns_result, tuple) and len(dns_result) == 3:
+            ok, reason, checked_ips = dns_result
+        else:
+            ok, reason = dns_result
+            checked_ips = []
         if not ok:
             raise PluginInstallError(f"插件 URL DNS 解析不合法（SSRF 防护）: {reason}")
+        request_headers = {"User-Agent": "flowerie-plugin-installer/2.0.0"}
+        extensions = {}
+        if checked_ips:
+            try:
+                pinned_url, host_headers, extensions = build_pinned_request_target(url, checked_ips[0])
+                url = pinned_url
+                request_headers.update(host_headers)
+            except ValueError as exc:
+                raise PluginInstallError(f"插件 URL 固定解析结果失败（SSRF 防护）: {exc}") from exc
         try:
             async with httpx.AsyncClient(
                     timeout=httpx.Timeout(self.download_timeout),
@@ -165,8 +183,10 @@ class PluginInstaller:
                 with tempfile.SpooledTemporaryFile(max_size=1024 * 1024) as buf:
                     total = 0
                     content_type = ""
-                    async with client.stream("GET", url, headers={
-                            "User-Agent": "flowerie-plugin-installer/2.0.0"}) as resp:
+                    stream_kwargs = {"headers": request_headers}
+                    if extensions:
+                        stream_kwargs["extensions"] = extensions
+                    async with client.stream("GET", url, **stream_kwargs) as resp:
                         if resp.status_code >= 300:
                             raise PluginInstallError(
                                 f"下载失败（HTTP {resp.status_code}，重定向一律拒绝）")
@@ -343,15 +363,16 @@ class PluginInstaller:
         logger.info("plugin_installed id=%s version=%s source=%s", manifest.id, manifest.version, source)
         return manifest
 
-    async def _check_dns(self, parts) -> Tuple[bool, str]:
+    async def _check_dns(self, parts) -> Tuple[bool, str, list]:
         """连接前解析主机名并校验全部解析结果（防 DNS rebinding / IPv4-mapped 绕过）。"""
         host = (parts.hostname or "").lower()
         if not host:
-            return False, "host_missing"
+            return False, "host_missing", []
         port = parts.port or (443 if parts.scheme == "https" else 80)
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, port)
         except Exception as e:  # noqa: BLE001 - 解析失败按拒绝处理
-            return False, f"dns_failed:{type(e).__name__}"
+            return False, f"dns_failed:{type(e).__name__}", []
         ips = [info[4][0] for info in infos]
-        return validate_mcp_resolved_ips(host, ips, [])
+        ok, reason = validate_mcp_resolved_ips(host, ips, [])
+        return ok, reason, ips

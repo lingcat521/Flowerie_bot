@@ -241,11 +241,12 @@ class DailyDigestService:
         b = self._buffers.get(group_id)
         return len(b) if b else 0
 
-    def _render_day(self, buf) -> Tuple[str, int, int]:
-        """把缓冲渲染成对话文本（总字符上限内），返回 (文本, 字符数, 已纳入消息数)。"""
-        lines, total = [], 0
-        for _ts, uid, text in list(buf):
-            t = text.replace("\n", " ")[:200]
+    def _render_day_rows(self, buf):
+        """渲染并返回实际纳入摘要的原始行（用于精确消费缓冲，避免丢消息）。"""
+        lines, total, used_rows = [], 0, []
+        for row in list(buf):
+            _ts, uid, text = row
+            t = str(text).replace("\n", " ")[:200]
             if not t:
                 continue
             who = "花璃" if uid == 0 else "用户" + str(uid)
@@ -254,7 +255,32 @@ class DailyDigestService:
                 break
             lines.append(line)
             total += len(line)
-        return "\n".join(lines), total, len(lines)
+            used_rows.append(row)
+        return "\n".join(lines), total, used_rows
+
+    def _render_day(self, buf) -> Tuple[str, int, int]:
+        """把缓冲渲染成对话文本（总字符上限内），返回 (文本, 字符数, 已纳入消息数)。"""
+        text, total, used_rows = self._render_day_rows(buf)
+        return text, total, len(used_rows)
+
+    def _archive_day_key(self, now: float) -> str:
+        """archive 模式摘要的是上一个完整自然日（00:00 定时触发时是昨天）。"""
+        tz = ZoneInfo(self.tz or "Asia/Shanghai") if isinstance(self.tz, str) else self.tz
+        dt = datetime.fromtimestamp(now, tz=tz)
+        return (dt - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    def _archive_groups(self, day_key: str) -> List[int]:
+        base = getattr(self.config, "ARCHIVE_BASE_DIR", "./data/archive") or "./data/archive"
+        if not os.path.isdir(base):
+            return []
+        out = []
+        try:
+            for name in os.listdir(base):
+                if name.isdigit() and os.path.isfile(os.path.join(base, name, day_key + ".txt")):
+                    out.append(int(name))
+        except OSError:
+            return []
+        return sorted(out)
 
     def budget_allowed(self, group_id: int) -> bool:
         """预算闸门：全局/群级预算耗尽时返回 False（缓冲保留，下轮再试）。
@@ -339,8 +365,14 @@ class DailyDigestService:
                   "groups_failed": 0, "exported": 0}
         try:
             now = now if now is not None else time.time()
+            source = str(getattr(self.config, "DIGEST_SOURCE", "buffer") or "buffer").lower()
             targets = [g for g, b in self._buffers.items()
                        if len(b) >= self.min_messages]
+            if source == "archive":
+                archive_day = self._archive_day_key(now)
+                for gid in self._archive_groups(archive_day):
+                    if gid not in targets:
+                        targets.append(gid)
             for gid in targets[: self.max_groups]:
                 outcome = await self._digest_group(gid, now)
                 if outcome in ("processed", "exported"):
@@ -362,8 +394,11 @@ class DailyDigestService:
         - buffer：内存缓冲（默认；重启丢当天）
         - archive：隐私存档 txt（ARCHIVE_ENABLED 开启时跨重启完整），内存缓冲兜底
         """
-        day_key = _digest_day_key(now, self.tz)
         source = str(getattr(self.config, "DIGEST_SOURCE", "buffer") or "buffer").lower()
+        if source == "archive":
+            day_key = self._archive_day_key(now)
+        else:
+            day_key = _digest_day_key(now, self.tz)
         rows = None
         if source == "archive":
             base = getattr(self.config, "ARCHIVE_BASE_DIR", "./data/archive") or "./data/archive"
@@ -380,7 +415,7 @@ class DailyDigestService:
             return "skipped"
         # 快照选择区间（对应 DSH 语义）：取走期间群照常收新消息，
         # 新消息不进本轮摘要、留在缓冲下一轮——绝不锁群
-        day_text, chars, used = self._render_day(rows)
+        day_text, chars, used_rows = self._render_day_rows(rows)
         if chars < self.min_messages * 2:
             return "skipped"
         # 预算闸门：全局/群级预算耗尽时跳过本群（缓冲保留，预算恢复后下轮处理；
@@ -411,11 +446,30 @@ class DailyDigestService:
             except Exception as exc:
                 logger.warning("agenda_checkpoint_failed error=%s", type(exc).__name__)
         if buf is not None:
-            # A full deque can evict any part of the snapshot during the AI call.
-            # Compare object identity so even identical new messages survive.
-            consumed = {id(row) for row in (snapshot if from_archive else snapshot[:used])}
-            while buf and id(buf[0]) in consumed:
-                buf.popleft()
+            # 只消费实际纳入摘要的行；archive 来源按 (ts, uid, text) 匹配内存缓冲，
+            # 绝不因 from_archive=True 就清空整个缓冲。
+            if from_archive:
+                from collections import Counter
+
+                def _row_key(row):
+                    return (int(float(row[0] or 0)), int(row[1] or 0),
+                            str(row[2] or "").replace("\n", " ")[:200])
+
+                need = Counter(_row_key(r) for r in used_rows)
+                consumed = set()
+                for srow in snapshot:
+                    k = _row_key(srow)
+                    if need.get(k, 0) > 0:
+                        consumed.add(id(srow))
+                        need[k] -= 1
+            else:
+                consumed = {id(row) for row in used_rows}
+            if consumed:
+                # A full deque can evict any part of the snapshot during the AI call.
+                # 保留 AI 调用期间新到消息；按对象身份移除，重复文本也不误删。
+                kept = [row for row in buf if id(row) not in consumed]
+                buf.clear()
+                buf.extend(kept)
             if not buf:
                 self._buffers.pop(group_id, None)
         exported = self._export_txt(group_id, day_key, digest)

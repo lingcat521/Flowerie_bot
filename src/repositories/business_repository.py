@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS business_messages (
     content_type        TEXT NOT NULL DEFAULT 'text', -- text|notice|image|file|mixed
     text                TEXT NOT NULL DEFAULT '',
     created_at          REAL NOT NULL,
+    delivery_state      TEXT NOT NULL DEFAULT 'pending', -- pending|done（防重放吞掉未处理消息）
     UNIQUE (account_id, session_key, upstream_message_id, event_kind)
     -- upstream_message_id 为 NULL 时该列不参与唯一约束（SQLite 唯一索引 NULL 互不相等），
     -- 即无稳定上游 ID 的消息不去重，禁止按文本去重
@@ -205,6 +206,7 @@ class BusinessMessageRecord:
     content_type: str
     text: str
     created_at: float
+    delivery_state: str = "pending"
 
 
 @dataclass
@@ -253,6 +255,7 @@ def _row_to_message(row: sqlite3.Row) -> BusinessMessageRecord:
         content_type=row["content_type"],
         text=row["text"],
         created_at=float(row["created_at"]),
+        delivery_state=str(row["delivery_state"] or "pending"),
     )
 
 
@@ -317,6 +320,15 @@ class BusinessRepository:
     def _init_schema(self) -> None:
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            try:
+                cols = {row[1] for row in self._conn.execute(
+                    "PRAGMA table_info(business_messages)").fetchall()}
+                if "delivery_state" not in cols:
+                    self._conn.execute(
+                        "ALTER TABLE business_messages ADD COLUMN "
+                        "delivery_state TEXT NOT NULL DEFAULT 'pending'")
+            except sqlite3.Error:
+                pass
             self._conn.commit()
 
     # ---------- 事务 ----------
@@ -505,6 +517,31 @@ class BusinessRepository:
                  upstream_message_id, event_kind, content_type, text, when),
             )
             return cur.rowcount > 0
+
+    def mark_message_delivered(self, session_key: SessionKey, upstream_message_id: str,
+                               event_kind: str = "") -> bool:
+        """标记消息已成功交给业务或原路由（done）；失败保留 pending 供重放重试。"""
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE business_messages SET delivery_state='done'
+                   WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?""",
+                (session_key.account_id, session_key.composite(),
+                 upstream_message_id, event_kind),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def get_message_delivery(self, session_key: SessionKey, upstream_message_id: str,
+                             event_kind: str = "") -> Optional[str]:
+        """读取一条消息的交付状态（pending|done）；不存在返回 None。"""
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT delivery_state FROM business_messages
+                   WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?""",
+                (session_key.account_id, session_key.composite(),
+                 upstream_message_id, event_kind),
+            ).fetchone()
+            return str(row["delivery_state"] or "pending") if row else None
 
     def last_message(self, session_key: SessionKey) -> Optional[BusinessMessageRecord]:
         """会话最近一条消息（B3-UI 会话列表预览用；只读，不改变游标语义）。

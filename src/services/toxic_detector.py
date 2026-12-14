@@ -143,12 +143,14 @@ class ToxicDetector:
             if r.status_code == 200:
                 data = r.json()
                 if "choices" in data and len(data["choices"]) > 0:
-                    answer = data["choices"][0]["message"]["content"].strip()
+                    answer = str(data["choices"][0]["message"]["content"]).strip()
                     logger.debug(f"Toxic AI answer: {answer}")
-                    if "是" in answer or "yes" in answer.lower():
-                        return True
-                    else:
+                    norm = answer.lower().strip("。.!！,，;；\"'“” ")
+                    if norm.startswith(("不是", "否", "no", "not")):
                         return False
+                    if norm.startswith(("是", "yes", "true")):
+                        return True
+                    return keyword_hit  # 无法解析时回退关键词判定
             else:
                 logger.warning("Toxic AI request failed, fallback to keyword result")
                 return keyword_hit

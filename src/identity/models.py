@@ -24,7 +24,7 @@ _BINDING_ID_PREFIX = "bind_"
 _ID_HEX_BYTES = 4  # token_hex(4) -> 8 位 hex
 
 # 外部 ID 允许字符集（[DOC] design.md §1）：字母数字 + _ . - @ : +，长度 1..128
-_EXTERNAL_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.\-@:+]{1,128}$")
+_EXTERNAL_ID_PATTERN = re.compile(r"[A-Za-z0-9_.\-@:+]{1,128}")
 
 
 def new_account_id() -> str:
@@ -50,7 +50,7 @@ def validate_external_id(value) -> bool:
     if not isinstance(value, str):
         logger.warning("validate_external_id: 非字符串外部 ID（type=%s），拒绝", type(value).__name__)
         return False
-    if _EXTERNAL_ID_PATTERN.match(value):
+    if len(value) <= 128 and _EXTERNAL_ID_PATTERN.fullmatch(value):
         return True
     logger.warning("validate_external_id: 非法外部 ID（长度=%s，前 16 字符=%r），拒绝",
                    len(value), value[:16])

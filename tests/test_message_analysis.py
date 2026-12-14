@@ -54,7 +54,7 @@ async def test_group_analysis_routes_both_tasks_and_keeps_legacy_for_other_group
     assert requests[0]["recent"] == []
     assert requests[1]["recent"] == [{"speaker": 0, "text": phrase}]
     assert [(uid, gid, text) for uid, gid, text, _ in memory.writes] == [
-        (456, 123, phrase), (456, 124, "我喜欢喝奶茶"),
+        (456, 123, "每次点单我都选无糖"), (456, 124, "我喜欢喝奶茶"),
     ]
     assert len(sender.sent) == 1 and "引战" in sender.sent[0][1]
     assert ai.calls == router.global_state.ai_budget_count == 0

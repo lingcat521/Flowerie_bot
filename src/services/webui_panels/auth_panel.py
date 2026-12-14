@@ -5,6 +5,7 @@
 """
 import json
 import time
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -13,6 +14,72 @@ from src.utils.logging_setup import get_logger, get_recent_logs
 from src.utils.metrics import registry
 
 logger = get_logger(__name__)
+
+
+def extract_request_token(request: web.Request) -> str:
+    """提取本次请求实际使用的 token（Bearer 优先，否则 Cookie）。"""
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not token:
+        token = request.cookies.get("fb_token", "")
+    return token
+
+
+def record_login_fail(fails: dict, ip: str, now: float,
+                      window: float = 60.0, limit: int = 512) -> None:
+    """记录一次登录失败；有界清理过期/最旧 IP，绝不整表 clear 重置锁定。"""
+    if len(fails) >= limit:
+        cutoff = now - window
+        for key in list(fails):
+            kept = [t for t in fails[key] if t > cutoff]
+            if kept:
+                fails[key] = kept
+            else:
+                fails.pop(key, None)
+        while len(fails) >= limit:
+            oldest = min(fails, key=lambda k: min(fails[k]))
+            fails.pop(oldest, None)
+    entries = fails.setdefault(ip, [])
+    entries.append(now)
+    if len(entries) > 64:
+        del entries[:-64]
+
+
+def _origin_proof_ok(request: web.Request, *, require: bool) -> bool:
+    origin = request.headers.get("Origin", "")
+    sfs = request.headers.get("Sec-Fetch-Site", "")
+    referer = request.headers.get("Referer", "")
+    if sfs:
+        return sfs.lower() == "same-origin"
+    if origin:
+        return urlsplit(origin).netloc == request.host
+    if referer:
+        return urlsplit(referer).netloc == request.host
+    return not require
+
+
+@web.middleware
+async def webui_csrf_middleware(request: web.Request, handler):
+    """Cookie 会话的写请求必须携带同源证据（Origin/Referer/Sec-Fetch-Site）。
+
+    - Bearer token 请求（脚本/API）不受 CSRF 影响，直接放行；
+    - Cookie 会话的 POST/PUT/PATCH/DELETE 必须来自同源；缺失/跨站一律 403；
+    - 登录/注册写请求若带跨站 Origin/Sec-Fetch-Site 也拒绝（登录 CSRF）；
+    - HTTPS 响应补 HSTS。
+    """
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        auth = request.headers.get("Authorization", "")
+        cookie = request.cookies.get("fb_token", "")
+        if cookie and not auth.startswith("Bearer "):
+            if not _origin_proof_ok(request, require=True):
+                return web.json_response({"error": "CSRF 校验失败（非同源请求）"}, status=403)
+        elif request.path in ("/panel/login", "/panel/register"):
+            if not _origin_proof_ok(request, require=False):
+                return web.json_response({"error": "CSRF 校验失败（非同源请求）"}, status=403)
+    resp = await handler(request)
+    if bool(getattr(request, "secure", False)) and isinstance(resp, web.StreamResponse):
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
 
 
 class AuthPanelMixin:
@@ -64,10 +131,21 @@ class AuthPanelMixin:
     async def _handle_logout(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
             return web.json_response({"error": "未认证"}, status=401)
-        auth = request.headers.get("Authorization", "")
-        token = auth[7:] if auth.startswith("Bearer ") else ""
-        self._tokens.pop(token, None)
-        return web.json_response({"ok": True})
+        extractor = getattr(self, "_request_token", None)
+        if callable(extractor):
+            token = extractor(request)
+        else:
+            auth = request.headers.get("Authorization", "")
+            token = auth[7:] if auth.startswith("Bearer ") else request.cookies.get("fb_token", "")
+        if token:
+            self._tokens.pop(token, None)
+        cookie = request.cookies.get("fb_token", "")
+        if cookie:
+            self._tokens.pop(cookie, None)
+        resp = web.json_response({"ok": True})
+        if cookie:
+            resp.del_cookie("fb_token")
+        return resp
 
     async def _handle_get_config(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -106,8 +184,9 @@ class AuthPanelMixin:
     async def _handle_status(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
             return web.json_response({"error": "未认证"}, status=401)
+        from src.utils.banner import app_version
         status = {
-            "version": "2.0.0",
+            "version": app_version(),
             "uptime_seconds": int(time.time() - self._started_at),
             "config_count": len(self.config_service.list_configs()),
         }
@@ -149,7 +228,11 @@ class AuthPanelMixin:
         if self._verify_admin(username, password):
             token = self._issue_token()
             resp = web.HTTPFound("/panel")
+            is_https = bool(getattr(request, "secure", False)
+                            or str(getattr(request, "scheme", "")).lower() == "https")
+            secure_cookie = bool(is_https or getattr(self.config, "WEB_UI_ALLOW_LAN", False))
             resp.set_cookie("fb_token", token, httponly=True, samesite="Strict",
+                            secure=secure_cookie,
                             max_age=max(60, getattr(self.config, "WEB_UI_TOKEN_TTL_SECONDS", 3600)))
             logger.info("web_ui panel login success", extra={"event": "config_reload"})
             return resp

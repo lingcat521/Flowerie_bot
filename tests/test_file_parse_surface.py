@@ -107,7 +107,7 @@ async def test_fetch_limit_is_hot_reloaded(tmp_path):
     path = tmp_path / "file.txt"
     path.write_bytes(b"12345")
     caps = [4]
-    fetcher = build_resource_fetcher(max_bytes=lambda: caps[0])
+    fetcher = build_resource_fetcher(max_bytes=lambda: caps[0], local_roots=[str(tmp_path)])
     reference = ResourceRef.from_local_path(str(path))
     assert await fetcher.fetch(reference) == (b"", False)
     caps[0] = 5

@@ -19,7 +19,7 @@ from src.core.conversation import active_candidates, allow_memory
 from src.core.memory_hook import apply_memory_update, record_self_claim
 from src.core.message_assembler import MessageAssembler
 from src.core.policy_engine import PolicyEngine
-from src.core.private_chat import handle_private_event
+from src.core.private_chat import handle_private_event, private_key as _private_key, private_poke_allowed
 from src.core.reply_dispatch import ReplyDispatchMixin
 from src.core.reply_guard import cooldown_reason, is_image_only_message, is_summoned
 from src.core.reply_plan import first_text
@@ -170,6 +170,8 @@ class MessageRouter(ReplyDispatchMixin):
         return bool(getattr(self.config, "MEME_LEARNING_ENABLED", False))
 
     async def stop(self):
+        # 先等待已排队的溢出分段发送完（有界等待），再统一取消后台任务
+        await self._drain_overflow(timeout=15.0)
         # 统一取消并等待所有后台任务（TaskManager 负责异常记录与超时强杀）
         await self.task_manager.shutdown(timeout=5.0)
         # 停前最后保存一次上下文
@@ -535,16 +537,16 @@ class MessageRouter(ReplyDispatchMixin):
         if not self.config.POKE_REPLY_ENABLED:
             return
         group_id = event.group_id
-        if not self._in_whitelist(group_id):
-            logger.debug(f"Poke from non-whitelisted group {group_id}, ignoring")
-            return
         user_id = event.actor_id
-        # 每用户戳戳冷却：同一人连续猛戳只回一次
+        if group_id:
+            if not self._in_whitelist(group_id):
+                logger.debug(f"Poke from non-whitelisted group {group_id}, ignoring")
+                return
+        elif not private_poke_allowed(self.config, user_id, event):
+            return
         now = time.time()
         if user_id:
-            last = self.global_state.poke_last_time.get(user_id, 0.0)
-            if now - last < self.POKE_USER_COOLDOWN:
-                logger.debug(f"User {user_id} poke cooldown, skip")
+            if now - self.global_state.poke_last_time.get(user_id, 0.0) < self.POKE_USER_COOLDOWN:
                 return
             self.global_state.poke_last_time.set(user_id, now)
         reply = self.policy_engine.get_poke_reply()
@@ -553,7 +555,7 @@ class MessageRouter(ReplyDispatchMixin):
         if group_id:
             await self._send_reply(reply, group_id=group_id)
         else:
-            await self._send_reply(reply, user_id=user_id)
+            await self._send_reply(reply, user_id=int(user_id), record_key=_private_key(int(user_id)))
         logger.info(f"Poke reply to {user_id} in {group_id}: {reply}")
 
     # ---------- 主动聊天循环（✅ 修复：区分留空和未配置） ----------

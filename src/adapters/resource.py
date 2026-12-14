@@ -208,28 +208,50 @@ def resolve_byte_limit(limit: ByteLimit) -> int:
 
 
 class LocalPathFetcher(ResourceFetcher):
-    """本地路径：直接读文件（stat 先看大小，避免把大文件读进内存）。"""
+    """本地路径：只允许显式白名单根目录内的真实文件（默认拒绝全部，防任意文件读取）。"""
 
     name = "local-path"
 
-    def __init__(self, max_bytes: ByteLimit = 2 * 1024 * 1024) -> None:
+    def __init__(self, max_bytes: ByteLimit = 2 * 1024 * 1024,
+                 allowed_roots: Optional[Any] = None) -> None:
+        import os
         self.max_bytes = max_bytes
+        roots = []
+        for raw in (allowed_roots or []):
+            text = str(raw or "").strip()
+            if not text:
+                continue
+            roots.append(os.path.realpath(os.path.expanduser(text)))
+        self.allowed_roots = tuple(dict.fromkeys(roots))
 
     async def fetch(self, ref: Any) -> FetchResult:
+        import os
         target = ResourceRef.coerce(ref)
         if target is None or not target.is_local_path or not target.fetchable:
             return b"", False
         path = target.ref[7:] if target.ref.startswith("file://") else target.ref
         try:
-            import os
-
+            if not self.allowed_roots:
+                logger.warning("resource_local_denied no_allowed_roots path=%s",
+                               str(path)[:200])
+                return b"", False
+            real = os.path.realpath(path)
+            try:
+                inside = any(os.path.commonpath([root, real]) == root
+                             for root in self.allowed_roots)
+            except ValueError:
+                inside = False
+            if not inside:
+                logger.warning("resource_local_denied path_outside_roots path=%s",
+                               str(path)[:200])
+                return b"", False
             limit = resolve_byte_limit(self.max_bytes)
-            size = os.path.getsize(path)
+            size = os.path.getsize(real)
             if size > limit:
                 logger.warning("resource_local_too_large path=%s size=%d limit=%d",
                                path, size, limit)
                 return b"", False
-            with open(path, "rb") as fh:
+            with open(real, "rb") as fh:
                 content = fh.read(limit + 1)
                 return (content, True) if len(content) <= limit else (b"", False)
         except OSError as exc:
@@ -323,7 +345,8 @@ class CompositeResourceFetcher(ResourceFetcher):
 
 
 def build_resource_fetcher(call_api: Any = None, http_get: Any = None,
-                           max_bytes: ByteLimit = 2 * 1024 * 1024) -> CompositeResourceFetcher:
+                           max_bytes: ByteLimit = 2 * 1024 * 1024,
+                           local_roots: Optional[Any] = None) -> CompositeResourceFetcher:
     """组合根辅助：一次接上三种资源形态（本地路径 / URL / 协议 id）。
 
     - `call_api(endpoint, params) -> {"ok","data"}`：协议调用出口（`Sender.call_api`）；
@@ -333,7 +356,7 @@ def build_resource_fetcher(call_api: Any = None, http_get: Any = None,
     缺哪一项就少接一条：对应形态会**明确失败并写日志**（绝不静默返回空内容）。
     函数内的 import 是刻意的：避免 `resource.py` 与两个协议 fetcher 形成循环导入。
     """
-    local = LocalPathFetcher(max_bytes=max_bytes)
+    local = LocalPathFetcher(max_bytes=max_bytes, allowed_roots=local_roots)
     url = URLFetcher(http_get, max_bytes=max_bytes)
     protocol = ProtocolIdFetcher()
     if call_api is not None:

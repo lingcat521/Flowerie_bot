@@ -3,7 +3,7 @@ import json
 import re
 import socket
 from typing import Any, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 
 def _normalize_host(host: Any) -> str:
@@ -228,6 +228,30 @@ def contains_suspected_account_number(text: str) -> bool:
     """Keep the conservative ID check while accepting clearly labelled measurements."""
     explicit_id = _ID_CONTEXT.search(text) is not None
     return any(explicit_id or not _NUMBER_UNIT.match(text, number.end()) for number in _LONG_NUMBER.finditer(text))
+
+
+def build_pinned_request_target(url: str, ip: str) -> Tuple[str, dict, dict]:
+    """把 URL 的主机替换为已校验 IP，保留 Host 头与 TLS SNI（防 DNS rebinding TOCTOU）。"""
+    parts = urlsplit(str(url))
+    host = (parts.hostname or "").lower()
+    if not host:
+        raise ValueError("host missing")
+    ip_obj = ipaddress.ip_address(str(ip).split("%")[0])
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    ip_text = str(ip_obj)
+    netloc = "[" + ip_text + "]" if ip_obj.version == 6 else ip_text
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port is not None:
+        netloc = netloc + ":" + str(port)
+    pinned = urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    host_header = parts.netloc.rsplit("@", 1)[-1]
+    headers = {"Host": host_header}
+    extensions = {"sni_hostname": host} if parts.scheme == "https" else {}
+    return pinned, headers, extensions
 
 
 def validate_mcp_resolved_ips(host: str, ips: list, allowed_hosts: Optional[list] = None) -> Tuple[bool, str]:

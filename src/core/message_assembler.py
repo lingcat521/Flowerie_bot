@@ -73,8 +73,11 @@ class MessageAssembler:
         # JSON 卡片
         full_text += await self._assemble_card(message_array)
 
-        # 待解析文件配对（NapCat 先发上传通知，消息过来后再取内容）
-        full_text += await self._assemble_pending_file(user_id, group_id)
+        # 待解析文件配对（NapCat 先发上传通知，消息过来后再取内容）；
+        # 指令消息不消费 pending 文件，避免 /help 等抢占附件
+        clean_command = str(getattr(event, "text", "") or "").strip()
+        if not clean_command.startswith("/"):
+            full_text += await self._assemble_pending_file(user_id, group_id)
 
         # 存档
         privacy_archive.archive_message(self.config, group_id, user_id, full_text, raw_time)
@@ -287,7 +290,7 @@ class MessageAssembler:
     # ---------- 待解析文件 ----------
     async def _assemble_pending_file(self, user_id: int, group_id: int) -> str:
         pending_key = f"{user_id}_{group_id}"
-        file_info = self.global_state.pending_files.pop(pending_key, None)
+        file_info = self.global_state.pending_files.get(pending_key)
         if not file_info or not group_file_parse_enabled(self.config):
             return ""
         resource = file_info.get("resource")          # 边界层给的统一资源引用（协议中立）
@@ -319,10 +322,14 @@ class MessageAssembler:
                     logger.warning(f"疑似提示词注入已过滤（文件内容: {file_name}）")
                 if getattr(self, "on_document", None):
                     self.on_document(user_id, group_id, file_name, file_content)
+                # 仅在成功消费时移除 pending；失败保留供下条消息重试
+                self.global_state.pending_files.pop(pending_key, None)
                 logger.debug(f"File parsed: {file_name} ({len(file_content)} chars)")
                 return f"\n[用户上传了一个文件，内容如下：]\n{file_content}\n[文件内容结束]"
             logger.warning(f"Failed to parse file: {file_name}")
         elif file_size > size_limit:
+            # 永久性超限：清理 pending，避免反复重试
+            self.global_state.pending_files.pop(pending_key, None)
             logger.warning(f"File too large, skipped: {file_name} ({file_size} bytes)")
         else:
             logger.debug(f"No resource for pending file: {file_name}")

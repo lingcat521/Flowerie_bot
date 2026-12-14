@@ -25,6 +25,8 @@ class BudgetManager:
         self.sender = sender
         # check() 调用前的用户限速时间戳快照，供 refund() 回退（W5：流式失败降级不二次扣费）
         self._prev_user_call: dict = {}
+        # (group_id, user_id) -> 成功 check 的 token 栈（日期 + 检查前时间戳）
+        self._refund_tokens: dict = {}
 
     def check(self, group_id: int, user_id: int, user_interval: bool = True) -> Tuple[bool, str]:
         """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user'(用户限速) / 'global'(全局预算) / 'group'(群预算)。
@@ -57,25 +59,33 @@ class BudgetManager:
 
         self.global_state.ai_budget_count += 1
         self.global_state.group_ai_budget_count[group_id] = gcount
+        prev_ts = None
         if user_interval:
-            self._prev_user_call[user_id] = self.global_state.user_ai_last_call.get(user_id, 0.0)
+            prev_ts = self.global_state.user_ai_last_call.get(user_id, 0.0)
+            self._prev_user_call[user_id] = prev_ts
             self.global_state.user_ai_last_call.set(user_id, time.time())
+        self._refund_tokens.setdefault((group_id, user_id), []).append(
+            {"date": today, "user_interval": bool(user_interval), "prev_ts": prev_ts})
         return True, ""
 
     def refund(self, group_id: int, user_id: int, user_interval: bool = True) -> None:
-        """回退一次 check() 的扣减（W5：流式失败降级到 guarded_chat 不二次扣费）。
-
-        - 全局/群级计数各减一（不会减到负数；跨天重置后的新计数同样安全）
-        - user_interval=True 时恢复 check() 之前的用户限速时间戳——否则降级路径的
-          首个 attempt 会被流式刚更新的限速拦掉（USER_AI_CALL_MIN_INTERVAL 场景下降级永不生效）
-        仅回退本次进程内由 check() 造成的增量，语义上「一次用户消息只扣一次预算」。
-        """
+        """回退一次 check() 的扣减（带日期/代次校验，跨天或重复 refund 不污染新账）。"""
+        stack = self._refund_tokens.get((group_id, user_id))
+        if not stack:
+            return
+        token = stack.pop()
+        if not stack:
+            self._refund_tokens.pop((group_id, user_id), None)
+        today = datetime.now().strftime("%Y-%m-%d")
+        if token.get("date") != today or self.global_state.ai_budget_date != token.get("date"):
+            return  # 跨天/账期已切换：不动新一天的计数与用户时间戳
         self.global_state.ai_budget_count = max(0, int(self.global_state.ai_budget_count) - 1)
         gcount = int(self.global_state.group_ai_budget_count.get(group_id, 0))
         if gcount > 0:
             self.global_state.group_ai_budget_count[group_id] = gcount - 1
-        if user_interval and user_id in self._prev_user_call:
-            self.global_state.user_ai_last_call.set(user_id, self._prev_user_call.pop(user_id))
+        if user_interval and token.get("user_interval") and token.get("prev_ts") is not None:
+            self.global_state.user_ai_last_call.set(user_id, token["prev_ts"])
+            self._prev_user_call.pop(user_id, None)
 
     def spend(self, group_id: int) -> None:
         """后台批量任务（每日摘要 / 群友画像）计入预算：消耗全局+群级计数，不通知。

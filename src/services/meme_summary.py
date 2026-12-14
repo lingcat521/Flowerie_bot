@@ -200,9 +200,15 @@ class MemeSummaryService:
             if finished:
                 self.meme_manager.finish_batch(group_id, last)
             return finished, written
-        candidates = self._parse_candidates(content)
+        candidates = self._parse_candidates_strict(content)
+        if candidates is None:
+            # 模型拒答/非 JSON/字段缺失：按失败处理，保留缓冲下轮重试
+            finished, written = self._handle_failure(group_id, messages, "invalid_json")
+            if finished:
+                self.meme_manager.finish_batch(group_id, last)
+            return finished, written
         if not candidates:
-            # 模型认为没有可提取的梗：视为成功（不重试），清空缓冲
+            # 合法返回但确实没有梗：视为成功（不重试），清空缓冲
             self.meme_manager.finish_batch(group_id, last)
             self._record_success(group_id, now)
             logger.info("meme_summary_no_candidates group=%s msgs=%d", group_id, len(messages),
@@ -254,8 +260,8 @@ class MemeSummaryService:
 
     # ---------- 输出解析与可信度 ----------
     @staticmethod
-    def _parse_candidates(content: str) -> List[dict]:
-        """从模型输出中提取 JSON 候选列表（防御式：去围栏、截取首个 JSON 对象）。"""
+    def _parse_candidates_strict(content: str):
+        """解析模型输出；格式非法/缺 memes 数组返回 None，合法空列表返回 []。"""
         text = (content or "").strip()
         # 去掉 ```json ... ``` 围栏
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
@@ -271,10 +277,10 @@ class MemeSummaryService:
                 except json.JSONDecodeError:
                     data = None
         if not isinstance(data, dict):
-            return []
+            return None
         memes = data.get("memes")
         if not isinstance(memes, list):
-            return []
+            return None
         out = []
         for item in memes:
             if isinstance(item, dict) and item.get("term") and item.get("meaning"):
@@ -286,6 +292,12 @@ class MemeSummaryService:
                     "need_web": bool(item.get("need_web", False)),
                 })
         return out
+
+    @staticmethod
+    def _parse_candidates(content: str) -> List[dict]:
+        """兼容入口：格式失败时返回空列表（内部流程使用 _parse_candidates_strict 区分失败/无梗）。"""
+        parsed = MemeSummaryService._parse_candidates_strict(content)
+        return parsed if parsed is not None else []
 
     @classmethod
     def _weighted_confidence(cls, model_conf: str, term: str, messages: List[str]) -> str:

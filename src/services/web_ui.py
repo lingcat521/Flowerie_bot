@@ -19,6 +19,11 @@ from typing import Dict, Optional, Tuple
 from aiohttp import web
 
 from src.config import Settings
+from src.services.webui_panels.auth_panel import (
+    extract_request_token,
+    record_login_fail,
+    webui_csrf_middleware,
+)
 from src.services.config_service import ConfigService, verify_password
 from src.services.file_parser import FileParser
 from src.services.model_ping import ModelPingService
@@ -124,12 +129,11 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         self._tokens[token] = now + max(60, getattr(self.config, "WEB_UI_TOKEN_TTL_SECONDS", 3600))
         return token
 
+    def _request_token(self, request: web.Request) -> str:
+        return extract_request_token(request)
+
     def _check_token(self, request: web.Request) -> bool:
-        auth = request.headers.get("Authorization", "")
-        token = auth[7:] if auth.startswith("Bearer ") else ""
-        if not token:
-            # 无 JS 面板走 Cookie 会话
-            token = request.cookies.get("fb_token", "")
+        token = self._request_token(request)
         expire = self._tokens.get(token, 0)
         if expire > time.time():
             return True
@@ -142,9 +146,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         return len(fails) >= _LOGIN_FAIL_LIMIT
 
     def _record_login_fail(self, ip: str) -> None:
-        if len(self._login_fails) >= 512:  # 防无界内存：超过后重置统计（保留最近失败窗口语义）
-            self._login_fails.clear()
-        self._login_fails.setdefault(ip, []).append(time.time())
+        record_login_fail(self._login_fails, ip, time.time(), _LOGIN_FAIL_WINDOW, 512)
 
     def _effective_credentials(self) -> Tuple[str, str]:
         """实际生效的管理账号：优先使用注册/修改后存于 settings.db 的账号，
@@ -173,7 +175,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         return True
 
     def build_app(self) -> web.Application:
-        app = web.Application(middlewares=[no_store_html, i18n_middleware])
+        app = web.Application(middlewares=[no_store_html, i18n_middleware, webui_csrf_middleware])
         app[WEBUI_SERVER_KEY] = self
         app.router.add_get("/", self._handle_root_redirect)
         app.router.add_get("/webui", self._handle_root_redirect)  # 旧 JS 版入口 → /panel

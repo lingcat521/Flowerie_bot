@@ -42,13 +42,25 @@ class PluginWebUIHost:
 
     def plugin_webui_dir(self, plugin_id: str) -> str:
         """插件 WebUI 专属空间（不影响插件常规文件系统路径）。"""
-        base = os.path.abspath(self._plugin_root())
-        d = os.path.join(base, plugin_id, "webui")
-        # 防穿越：必须位于插件目录内
+        pid = str(plugin_id or "")
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", pid):
+            raise ValueError("非法插件目录")
+        base = os.path.realpath(self._plugin_root())
+        d = os.path.join(base, pid, "webui")
+        # 防穿越：必须位于插件目录内；webui 本身也不能是符号链接
         if not os.path.abspath(d).startswith(base + os.sep):
             raise ValueError("非法插件目录")
+        if os.path.islink(d):
+            raise ValueError("非法插件目录（webui 不能是符号链接）")
         os.makedirs(d, exist_ok=True)
-        return d
+        real = os.path.realpath(d)
+        try:
+            inside = os.path.commonpath([base, real]) == base
+        except ValueError:
+            inside = False
+        if not inside or real == base:
+            raise ValueError("非法插件目录")
+        return real
 
     def webui_save_upload(self, plugin_id: str, filename: str, data: bytes):
         """带权限/扩展名/名称/大小/魔数校验的保存（web_ui.files 由调用方 gate）。"""
@@ -72,10 +84,25 @@ class PluginWebUIHost:
         # 固定名前缀：防覆盖/路径穿越（保存为 <safe 名>）
         root = self.plugin_webui_dir(plugin_id)
         target = os.path.join(root, name)
-        if os.path.exists(target):
+        if os.path.lexists(target):
             raise ValueError("同名文件已存在（请换一个文件名）")
-        with open(target, "wb") as f:
-            f.write(data)
+        flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                 | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            fd = os.open(target, flags, 0o644)
+        except FileExistsError:
+            raise ValueError("同名文件已存在（请换一个文件名）") from None
+        except OSError as exc:
+            raise ValueError(f"上传保存失败: {exc}") from None
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        except OSError as exc:
+            try:
+                os.unlink(target)
+            except OSError:
+                pass
+            raise ValueError(f"上传保存失败: {exc}") from None
         return name, len(data)
 
     def plugin_webui_file_path(self, plugin_id: str, name: str) -> str:

@@ -81,6 +81,7 @@ class WebhookIngressServer:
         self._manager = manager
         self._token_resolver = token_resolver
         self._required_token = str(required_token or "")
+        self._routes_by_path = {str(k): str(v) for k, v in (routes_by_path or {}).items()}
         self._routes_by_path = dict(routes_by_path or {})
         self._host = str(host or "127.0.0.1")
         self._port = int(port or 0)
@@ -136,6 +137,39 @@ class WebhookIngressServer:
 
     # ---------------------------------------------------------------- 路由
 
+    def _route_account(self, path: str) -> Optional[str]:
+        norm = str(path or "").strip().lstrip("/")
+        for prefix, account_id in sorted(self._routes_by_path.items(),
+                                          key=lambda kv: -len(kv[0])):
+            p = str(prefix or "").strip().lstrip("/")
+            if p and (norm == p or norm.startswith(p.rstrip("/") + "/")):
+                return account_id
+        return None
+
+    def _request_token(self, path: str, headers: Dict[str, str], *,
+                       use_path: bool = True) -> str:
+        auth = str(headers.get("authorization", "") or "")
+        if auth.startswith("Bearer "):
+            return auth[7:].strip()
+        supplied = str(headers.get("x-webhook-token", "") or "").strip()
+        if supplied:
+            return supplied
+        if not use_path:
+            return ""
+        return str(path or "").strip().lstrip("/").split("/", 1)[0]
+
+    def _resolver_accepts(self, path: str, headers: Dict[str, str], *,
+                           use_path: bool = True) -> bool:
+        if self._token_resolver is None:
+            return True
+        token = self._request_token(path, headers, use_path=use_path)
+        if not token:
+            return False
+        try:
+            return bool(self._token_resolver(token))
+        except Exception:  # noqa: BLE001
+            return False
+
     def resolve_account(self, path: str, payload: Dict[str, Any]) -> Optional[str]:
         """按优先级解析上报事件归属的 account_id（纯函数，便于单测）。
 
@@ -143,11 +177,9 @@ class WebhookIngressServer:
         OB12 self 身份 > OB11 self_id 身份。
         """
         norm = str(path or "").strip().lstrip("/")
-        for prefix, account_id in sorted(self._routes_by_path.items(),
-                                          key=lambda kv: -len(kv[0])):
-            p = str(prefix or "").strip().lstrip("/")
-            if p and (norm == p or norm.startswith(p.rstrip("/") + "/")):
-                return account_id
+        route = self._route_account(path)
+        if route:
+            return route
         if self._token_resolver is not None:
             head = norm.split("/", 1)[0] if norm else ""
             if not head:
@@ -195,6 +227,12 @@ class WebhookIngressServer:
             path = parts[1]
             headers = await self._read_headers(reader)
             if not self._authorized(path, headers):
+                await self._reply(writer, 401, b'{"ok":false,"error":"unauthorized: account not routed"}')
+                self.rejected += 1
+                return
+            if (self._token_resolver is not None and not self._required_token
+                    and self._route_account(path) is not None
+                    and not self._resolver_accepts(path, headers, use_path=False)):
                 await self._reply(writer, 401, b'{"ok":false,"error":"unauthorized: account not routed"}')
                 self.rejected += 1
                 return

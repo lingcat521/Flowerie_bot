@@ -36,7 +36,7 @@ from src.plugins.action_group import GroupAdminActionsMixin
 from src.plugins.action_storage import StorageActionsMixin
 from src.plugins.http_action import plugin_http_request, redact_url
 from src.plugins.installer import PluginInstaller, PluginInstallError
-from src.plugins.manifest import PluginManifest, PluginManifestError
+from src.plugins.manifest import PluginManifest, PluginManifestError, regex_is_safe
 from src.plugins.permissions import PLATFORM_ACTION_PERMISSIONS, PermissionManager
 from src.plugins.platform_actions import PlatformActions
 from src.plugins.router import PluginBus, PluginRouter
@@ -144,6 +144,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         self._manifest_raw: Dict[str, str] = {}
         #: pid -> 旧通道在途调用深度（SDK 不回传 hop_count 时的环保护兜底，见 _ext_plugin）
         self._legacy_hop: Dict[str, int] = {}
+        #: pid -> 新通道服务端维护的在途调用深度栈（不信任插件自报 hop_count）
+        self._comm_depth: Dict[str, List[int]] = {}
         self._started = False
         # 本实例（bot）已发送的 message_id 记录：插件只能撤回这些消息（防删他人消息）
         self._sent_message_ids: list = []
@@ -905,8 +907,11 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 if not str(payload.get("text", "")).endswith(str(value)):
                     return False
             elif key == "text_regex":
+                pattern = str(value)[:200]
+                if not regex_is_safe(pattern):
+                    return False
                 try:
-                    if re.search(str(value)[:200], str(payload.get("text", ""))) is None:
+                    if re.search(pattern, str(payload.get("text", ""))) is None:
                         return False
                 except re.error:
                     return False
@@ -914,7 +919,10 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 # 命令匹配：与消息开头（可选前缀）解析的命令名及参数
                 import shlex
                 text = str(payload.get("text", "")).strip()
-                parts = shlex.split(text) if text else []
+                try:
+                    parts = shlex.split(text) if text else []
+                except ValueError:
+                    return False
                 if not parts:
                     return False
                 cmd_name, cmd_args = parts[0].lstrip("/!."), parts[1:]
@@ -925,7 +933,9 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 if isinstance(match.get("args"), (list, tuple)) and match.get("args"):
                     if len(cmd_args) < len(match["args"]):
                         return False
-                return True
+                continue
+            elif key == "args":
+                continue
             elif key == "user_id":
                 try:
                     if int(payload.get("user_id", -1)) != int(value):
@@ -1024,21 +1034,43 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         if op == "plugin.call":
             request = {k: v for k, v in dict(args or {}).items()
                        if k in ("request_id", "target", "method", "params", "timeout",
-                                "trace_id", "call_id", "hop_count", "route", "metadata")}
+                                "trace_id", "call_id", "route", "metadata")}
             request["request_id"] = str(request.get("request_id") or comm.new_call_id())
             request["source"] = self._identity_dict(plugin_id)   # 覆盖，不信插件自报
             request.setdefault("route", comm.ROUTE_AUTO)
             request.setdefault("timeout", comm.DEFAULT_TIMEOUT_MS)
             request.setdefault("params", {})
             request.setdefault("metadata", {})
-            return await self._comm_bus.call(plugin_id, request, approved=approved)
+            # 服务端维护调用深度：忽略插件自报 hop_count，按当前在途栈计算
+            caller_stack = self._comm_depth.get(plugin_id) or []
+            base_hop = max(caller_stack) if caller_stack else 0
+            request["hop_count"] = base_hop
+            try:
+                target_pid, _ = comm.parse_target(request.get("target"))
+            except Exception:  # noqa: BLE001 - 非法 target 交给 bus 返回结构化错误
+                target_pid = ""
+            target_stack = self._comm_depth.setdefault(target_pid, []) if target_pid else None
+            pushed = comm.next_hop(base_hop)
+            if target_stack is not None:
+                target_stack.append(pushed)
+            try:
+                return await self._comm_bus.call(plugin_id, request, approved=approved)
+            finally:
+                if target_stack is not None:
+                    try:
+                        target_stack.remove(pushed)
+                    except ValueError:
+                        pass
+                    if not target_stack:
+                        self._comm_depth.pop(target_pid, None)
         if op == "plugin.emit":
             event = {k: v for k, v in dict(args or {}).items()
-                     if k in ("event_id", "name", "payload", "trace_id", "hop_count", "metadata")}
+                     if k in ("event_id", "name", "payload", "trace_id", "metadata")}
             event["source"] = self._identity_dict(plugin_id)
             event.setdefault("event_id", comm.new_call_id())
             event.setdefault("trace_id", comm.new_trace_id())
-            event.setdefault("hop_count", 0)
+            caller_stack = self._comm_depth.get(plugin_id) or []
+            event["hop_count"] = max(caller_stack) if caller_stack else 0
             event.setdefault("payload", {})
             event.setdefault("metadata", {})
             return await self._comm_bus.emit(plugin_id, event, approved=approved)
@@ -1223,7 +1255,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 return {"ok": False, "error": f"db_index: {type(e).__name__}: {e}"}
         if action == "resource_usage":
             rt = self._runtimes.get(plugin_id)
-            pid = getattr(rt, "process", None) and rt.process.pid
+            proc = getattr(rt, "proc", None)
+            pid = proc.pid if proc is not None else None
             usage = {"pid": pid}
             if pid:
                 try:
@@ -1245,12 +1278,15 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 return {"ok": False, "error": f"resource_quota: {type(e).__name__}: {e}"}
         if action == "runtime_status":
             rt = self._runtimes.get(plugin_id)
-            pid = getattr(rt, "process", None) and rt.process.pid
+            proc = getattr(rt, "proc", None)
+            pid = proc.pid if proc is not None else None
             row = self.get_plugin(plugin_id) or {}
+            started = float(getattr(rt, "_start_ts", 0.0) or 0.0)
+            uptime = int(time.time() - started) if started > 0 else 0
             return {"ok": True, "plugin_id": plugin_id, "pid": pid,
                     "enabled": bool(row.get("enabled")),
                     "runtime": row.get("runtime") or "python",
-                    "uptime_s": int(time.time() - getattr(rt, "_start_ts", time.time()))}
+                    "uptime_s": uptime}
         if action == "metrics":
             try:
                 from src.utils.metrics import registry
@@ -2188,25 +2224,39 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             return {"ok": False, "error": "save_to 路径超过 120 字符"}
         if not rel or ".." in rel.split("/") or rel.startswith("/") or "\\" in rel:
             return {"ok": False, "error": "save_to 必须是插件目录内相对路径"}
-        # http_download：SSRF 双闸复用（字面量 + DNS 结果校验）
+        # http_download：SSRF 双闸复用（字面量 + DNS 结果校验）+ 固定已校验 IP
         import httpx
 
-        from src.plugins.http_action import assert_ssrf_ok
+        from src.plugins.http_action import ssrf_request_target
         try:
-            await assert_ssrf_ok(url)
+            request_url, pin_headers, extensions = await ssrf_request_target(url)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"SSRF 防护拒绝: {e}"}
+        max_bytes = 10 * 1024 * 1024
+        buf = bytearray()
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5.0),
                                          follow_redirects=False) as client:
-                async with client.get(url) as resp:
+                stream_kwargs = {"headers": pin_headers}
+                if extensions:
+                    stream_kwargs["extensions"] = extensions
+                async with client.stream("GET", request_url, **stream_kwargs) as resp:
                     if resp.status_code != 200:
                         return {"ok": False, "error": f"HTTP {resp.status_code}"}
-                    data = await resp.aread()
+                    raw_len = resp.headers.get("content-length")
+                    if raw_len:
+                        try:
+                            if int(raw_len) > max_bytes:
+                                return {"ok": False, "error": "下载超过 10MB 上限"}
+                        except ValueError:
+                            pass
+                    async for chunk in resp.aiter_bytes(64 * 1024):
+                        if len(buf) + len(chunk) > max_bytes:
+                            return {"ok": False, "error": "下载超过 10MB 上限"}
+                        buf.extend(chunk)
         except httpx.HTTPError as e:
             return {"ok": False, "error": f"下载失败: {type(e).__name__}"}
-        if len(data) > 10 * 1024 * 1024:
-            return {"ok": False, "error": "下载超过 10MB 上限"}
+        data = bytes(buf)
         _safe_id = os.path.basename(str(plugin_id or ""))          # CodeQL 可见的净化
         if not _PLUGIN_ID_RE.fullmatch(_safe_id):
             return {"ok": False, "error": "插件 id 非法"}

@@ -106,7 +106,7 @@ class OneBotHTTPChannel:
         """撤回：OneBot 11 /delete_msg {message_id}（保持重构前的直连行为）。"""
         try:
             async with self.session.post(
-                    f"{self.config.HTTP_API_BASE}/delete_msg",
+                    f"{str(self.config.HTTP_API_BASE).rstrip('/')}/delete_msg",
                     json={"message_id": int(message_id)},
                     timeout=aiohttp.ClientTimeout(total=10)) as resp:
                 ok = resp.status == 200

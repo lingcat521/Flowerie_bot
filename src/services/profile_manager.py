@@ -81,7 +81,9 @@ def _sanitize_section(text: str, limit: int = _SECTION_MAX_CHARS) -> Optional[st
     拒绝：空 / 超长 / 疑似 QQ 号 / 含换行 / 含注入或指令关键词。
     返回清洗后的文本，None 表示拒绝写入。
     """
-    t = (text or "").strip()
+    if not isinstance(text, str):
+        return None
+    t = text.strip()
     if not t or len(t) > limit:
         return None
     if contains_suspected_account_number(t):

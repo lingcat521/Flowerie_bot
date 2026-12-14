@@ -315,6 +315,9 @@ class WebUIStack:
             hdrs["Content-Type"] = content_type
         if auth and self.cookie:
             hdrs["Cookie"] = self.cookie
+            if headers is None and method not in ("GET", "HEAD"):
+                # 模拟浏览器同源表单 POST（浏览器会自动带 Origin/Sec-Fetch-Site）
+                hdrs.setdefault("Sec-Fetch-Site", "same-origin")
         try:
             conn.request(method, path, body=payload, headers=hdrs)
             raw = conn.getresponse()

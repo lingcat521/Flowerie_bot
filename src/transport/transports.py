@@ -137,12 +137,21 @@ class WebSocketTransport(TransportContract):
             self._record_error("connect", exc)
             return False
         frame = self.auth_frame()
-        self._connected = True
         self._closing = False
         self._inbox = asyncio.Queue()
-        self._reader = asyncio.ensure_future(self._reader_loop())
+        self._connected = True
         if frame:
-            await self.send(frame)
+            if not await self.send(frame):
+                self._connected = False
+                self._closing = True
+                conn, self._conn = self._conn, None
+                if conn is not None:
+                    try:
+                        await conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                return False
+        self._reader = asyncio.ensure_future(self._reader_loop())
         return True
 
     # ---------- 契约 2：断开（幂等） ----------
@@ -239,16 +248,21 @@ class WebSocketTransport(TransportContract):
             while conn is not None and not self._closing:
                 raw = await conn.recv()
                 if raw is None:
-                    break
+                    raise ConnectionError("connection closed")
                 self._dispatch(raw)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - 读取失败进 error()，连接标记为断开
+        except Exception as exc:  # noqa: BLE001 - 读取失败/正常关闭均进 error()，标记断开
             if not self._closing:
                 self._record_error("receive", exc)
         finally:
             if not self._closing:
                 self._connected = False
+                # 让在途 request 立即失败（明确 delivery_unknown），不再等超时
+                for fut in list(self._pending.values()):
+                    if not fut.done():
+                        fut.set_result(None)
+                self._pending.clear()
 
     def _dispatch(self, raw: Any) -> None:
         """把一帧分派给等待中的 request（echo 命中）或事件队列。"""

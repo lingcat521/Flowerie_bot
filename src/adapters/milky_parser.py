@@ -162,11 +162,27 @@ def parse_milky_event(raw: Dict[str, Any], bot_qq: Optional[int] = None) -> Inte
                                              "name": str(data.get("file_name") or ""),
                                              "size": data.get("file_size")}, "milky")
         else:
-            ev.actor_id = _int_or(sender_id)
+            actor_raw = data.get("user_id")
+            if actor_raw is None or str(actor_raw) == "":
+                actor_raw = sender_id
+            if (actor_raw is None or str(actor_raw) == "") and data.get("operator_id") is not None:
+                actor_raw = data.get("operator_id")
+            ev.actor_id = _int_or(actor_raw)
             ev.notice_kind = data.get("notice_type") or event_type
-            if peer_id is not None:
-                ev.target_id = _int_or(peer_id)
-            if data.get("operator_id"):
+            group_raw = data.get("group_id")
+            if group_raw is not None and str(group_raw) != "":
+                ev.group_id = _int_or(group_raw, ev.group_id)
+                ev.scope = "group"
+            elif event_type.startswith("group_"):
+                ev.scope = "group"
+                if peer_id is not None:
+                    ev.group_id = _int_or(peer_id, ev.group_id)
+            target_raw = data.get("target_user_id")
+            if target_raw is None or str(target_raw) == "":
+                target_raw = peer_id
+            if target_raw is not None and str(target_raw) != "":
+                ev.target_id = _int_or(target_raw)
+            if data.get("operator_id") is not None:
                 ev.operator_id = _int_or(data.get("operator_id"))
             if data.get("file"):
                 ev.notice_file = attach_resource(dict(data["file"]), "milky")

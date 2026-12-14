@@ -35,6 +35,22 @@ def is_allowed(config, user_id: int) -> bool:
     return int(user_id) in allowed_qqs(config)
 
 
+def private_poke_allowed(config, user_id, event=None) -> bool:
+    """私聊戳戳授权：复用私聊开关/陌生人限制/白名单，防止陌生人戳戳触发发送。"""
+    if not getattr(config, "PRIVATE_CHAT_ENABLED", False):
+        return False
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0:
+        return False
+    scene = str(getattr(event, "scene", "") or "friend")
+    if scene in ("temp", "stranger") and not getattr(config, "PRIVATE_CHAT_ALLOW_STRANGERS", False):
+        return False
+    return is_allowed(config, uid)
+
+
 def _cooldown_ok(host, user_id: int, seconds: int) -> bool:
     """每人独立冷却（放在 host 上，避免模块级全局状态影响多实例测试）。"""
     store = getattr(host, "_private_last_ts", None)
@@ -46,7 +62,13 @@ def _cooldown_ok(host, user_id: int, seconds: int) -> bool:
         return False
     store[user_id] = now
     if len(store) > 2000:
-        store.clear()
+        # 有界清理：只淘汰过期/最旧条目，绝不整表 clear（否则可批量撑满绕过限速）
+        cutoff = now - max(60.0, float(seconds or 0))
+        for key in [k for k, v in list(store.items()) if now - float(v) >= cutoff]:
+            store.pop(key, None)
+        while len(store) > 2000:
+            oldest = min(store, key=store.get)
+            store.pop(oldest, None)
     return True
 
 
@@ -69,9 +91,6 @@ async def handle_private_event(host, event) -> None:
         logger.info("private_rejected user=%s reason=not_allowed", user_id,
                     extra={"event": "private_rejected"})
         return
-    if not _cooldown_ok(host, user_id, int(getattr(config, "PRIVATE_CHAT_COOLDOWN_SECONDS", 3) or 0)):
-        logger.debug("private_cooldown user=%s", user_id)
-        return
     key = private_key(user_id)
     state = host.policy_engine.get_group_state(key)
     msg_id = event.message_id
@@ -91,6 +110,10 @@ async def handle_private_event(host, event) -> None:
         return
     images = native_event_images(config, event)
     if not text and not (image_descriptions or images):
+        return
+    # 指令/空消息/隐私判定之后才消费冷却配额（否则 /help 也会被冷却拦下）
+    if not _cooldown_ok(host, user_id, int(getattr(config, "PRIVATE_CHAT_COOLDOWN_SECONDS", 3) or 0)):
+        logger.debug("private_cooldown user=%s", user_id)
         return
     if not await host.ai_gateway.precheck_allowed(key, user_id):
         logger.info("private_budget_rejected user=%s", user_id, extra={"event": "budget_rejected"})

@@ -85,14 +85,19 @@ async def test_local_path_fetcher_reads_file_and_enforces_limit():
     path = os.path.join(tmp, "hello.txt")
     with open(path, "wb") as fh:
         fh.write(b"hello world")
-    content, ok = await LocalPathFetcher(max_bytes=1024).fetch(ResourceRef.from_local_path(path))
+    content, ok = await LocalPathFetcher(max_bytes=1024, allowed_roots=[tmp]).fetch(
+        ResourceRef.from_local_path(path))
     assert ok is True and content == b"hello world"
 
-    small, ok2 = await LocalPathFetcher(max_bytes=4).fetch(ResourceRef.from_local_path(path))
+    small, ok2 = await LocalPathFetcher(max_bytes=4, allowed_roots=[tmp]).fetch(
+        ResourceRef.from_local_path(path))
     assert small == b"" and ok2 is False                        # 超上限：明确失败
-    missing, ok3 = await LocalPathFetcher().fetch(ResourceRef.from_local_path(os.path.join(tmp, "nope")))
+    missing, ok3 = await LocalPathFetcher(allowed_roots=[tmp]).fetch(
+        ResourceRef.from_local_path(os.path.join(tmp, "nope")))
     assert missing == b"" and ok3 is False
-    assert await LocalPathFetcher().fetch(ResourceRef.from_url("https://x/a")) == (b"", False)
+    assert await LocalPathFetcher(allowed_roots=[tmp]).fetch(ResourceRef.from_url("https://x/a")) == (b"", False)
+    # 未配置根目录时默认拒绝本地读取，防任意文件读取
+    assert await LocalPathFetcher().fetch(ResourceRef.from_local_path(path)) == (b"", False)
 
 
 @pytest.mark.asyncio
@@ -159,9 +164,14 @@ async def test_onebot_resource_fetcher_base64_local_path_and_failures():
     async def call_api_path(endpoint, params):
         return {"ok": True, "data": {"file": path}}
 
-    got, ok2 = await OneBotResourceFetcher(call_api_path).fetch(
+    got, ok2 = await OneBotResourceFetcher(
+        call_api_path, local_fetcher=LocalPathFetcher(allowed_roots=[tmp])).fetch(
         ResourceRef.from_protocol_id("f2", origin="onebot11"))
     assert (got, ok2) == (b"from disk", True)
+    # 未授权根目录时协议侧本地路径不可读
+    denied, ok_denied = await OneBotResourceFetcher(call_api_path).fetch(
+        ResourceRef.from_protocol_id("f2", origin="onebot11"))
+    assert denied == b"" and ok_denied is False
 
     # 失败面：ok=False / 非 dict / 超大 base64 / 无内容 / 非协议 id
     async def call_api_fail(endpoint, params):
@@ -483,4 +493,5 @@ async def test_disabled_group_file_is_not_fetched(override):
     assembler = MessageAssembler(config, None, _FileParser(), state, resource_fetcher=fetcher)
     assert await assembler._assemble_pending_file(2, 1) == ""
     assert not fetcher.refs
-    assert not state.pending_files
+    # 开关/格式不满足时不消费 pending（保持原状，稍后启用/换消息仍可处理）
+    assert "2_1" in state.pending_files

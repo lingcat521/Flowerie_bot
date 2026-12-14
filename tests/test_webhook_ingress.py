@@ -36,10 +36,11 @@ def _ob11_event(self_id: int, mid: str) -> bytes:
     }).encode("utf-8")
 
 
-async def _post(port: int, body: bytes, path: str = "/") -> bytes:
+async def _post(port: int, body: bytes, path: str = "/", headers: dict = None) -> bytes:
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    head = ("POST %s HTTP/1.1\r\nContent-Type: application/json\r\n"
-            "Content-Length: %d\r\n\r\n" % (path, len(body))).encode("utf-8")
+    extra = "".join("%s: %s\r\n" % (k, v) for k, v in (headers or {}).items())
+    head = ("POST %s HTTP/1.1\r\nContent-Type: application/json\r\n%s"
+            "Content-Length: %d\r\n\r\n" % (path, extra, len(body))).encode("utf-8")
     writer.write(head + body)
     await writer.drain()
     resp = await reader.read(400)
@@ -244,16 +245,20 @@ async def test_route_priority_path_beats_token_and_self():
         await manager.register(conn)
         conn._set_state("online")   # noqa: SLF001
     routes = {"/shared": "by_path"}
-    tokens = {"shared": "by_token"}      # path 首段恰好也叫 shared
+    tokens = {"shared": "by_token", "hook-token": "by_token"}
     server = WebhookIngressServer(
         manager, token_resolver=lambda t: tokens.get(t),
         routes_by_path=routes, port=0)
     await server.start()
     try:
-        # path 完整匹配 /shared（不带尾斜杠）→ path 路由胜出
+        # path 路由仍需有效 token；通过校验后 path 优先于 token/self
         resp = await _post(server.actual_port,
-                           _ob12_event("u3", "m8"), "/shared")
+                           _ob12_event("u3", "m8"), "/shared",
+                           headers={"X-Webhook-Token": "hook-token"})
         assert b'"ok": true' in resp
         assert received[-1] == "by_path"
+        # 无 token 访问已注册 path 路由 → 401（防路由表绕过）
+        denied = await _post(server.actual_port, _ob12_event("u3", "m9"), "/shared")
+        assert b"401 Unauthorized" in denied
     finally:
         await server.stop()

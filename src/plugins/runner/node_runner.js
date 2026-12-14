@@ -18,6 +18,50 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
+const PROTOCOL_VERSION = '1';
+const OPTIONAL_METHODS = [
+  'context.get', 'config.get', 'config.set', 'permission.check',
+  'storage.get', 'storage.set', 'storage.delete', 'storage.list',
+  'webui.page', 'webui.action', 'webui.asset',
+  'plugin.call', 'plugin.event', 'plugin.cancel',
+];
+const CAPABILITY_GROUPS = {
+  context: ['context.get'],
+  config: ['config.get', 'config.set'],
+  permission: ['permission.check'],
+  storage: ['storage.get', 'storage.set', 'storage.delete', 'storage.list'],
+  webui: ['webui.page', 'webui.action', 'webui.asset'],
+  plugin: ['plugin.call', 'plugin.event', 'plugin.cancel'],
+};
+const STORAGE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const MAX_STORAGE_KEYS = 200;
+const MAX_STORAGE_VALUE_BYTES = 64 * 1024;
+const MAX_CONFIG_KEYS = 64;
+const MAX_CONFIG_VALUE_BYTES = 8 * 1024;
+const ACTION_ID_BASE = 1000000;
+const ENGINE_ID_BASE = 2000000;
+
+function normalizeCapabilities(raw) {
+  let items = raw;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    items = Object.keys(raw).filter((k) => raw[k]);
+  }
+  if (!Array.isArray(items)) return [];
+  const out = new Set();
+  for (const item of items) {
+    const name = String(item || '').trim();
+    if (OPTIONAL_METHODS.includes(name)) out.add(name);
+    else if (CAPABILITY_GROUPS[name]) {
+      for (const m of CAPABILITY_GROUPS[name]) out.add(m);
+    }
+  }
+  return Array.from(out).sort();
+}
+
+function jsonSize(value) {
+  return Buffer.byteLength(JSON.stringify(value === undefined ? null : value), 'utf8');
+}
+
 function parseArgs(argv) {
   const out = { dir: null, entry: 'plugin.js', pluginId: 'unknown' };
   for (let i = 0; i < argv.length; i++) {
@@ -29,9 +73,22 @@ function parseArgs(argv) {
 }
 
 class PluginApi {
-  constructor(sendAction, pluginId) {
+  constructor(sendAction, pluginId, sendEngine) {
     this._sendAction = sendAction;
+    this._sendEngine = sendEngine;
     this.pluginId = pluginId;
+  }
+  context_get() { return this._sendEngine('context.get', {}); }
+  permission_check(permission) { return this._sendEngine('permission.check', { permission }); }
+  config_get() { return this._sendEngine('config.get', {}); }
+  plugin_call(target, method, params = {}, timeout = 5000) {
+    return this._sendEngine('plugin.call', { target, method, params, timeout, route: 'auto' });
+  }
+  plugin_emit(name, payload = {}) {
+    return this._sendEngine('plugin.emit', { name, payload });
+  }
+  plugin_cancel(requestId, reason = '') {
+    return this._sendEngine('plugin.cancel', { request_id: requestId, reason });
   }
   send_message(payload) { return this._sendAction('send_message', payload); }
   send_private_message(payload) { return this._sendAction('send_private_message', payload); }
@@ -136,9 +193,15 @@ class PluginRunner {
     this.pluginId = args.pluginId || 'unknown';
     this.module = null;
     this._reqId = 0;
-    this._pending = new Map(); // id -> {resolve}
+    this._engineId = 0;
+    this._pending = new Map(); // id -> {resolve, timer}
+    this._queue = Promise.resolve();
+    this._cancelled = new Set();
+    this.dataDir = path.join(this.pluginDir, 'data');
+    try { fs.mkdirSync(this.dataDir, { recursive: true }); } catch (e) { /* ignore */ }
     this.rl = null;
-    this.api = new PluginApi((a, p) => this.sendAction(a, p), this.pluginId);
+    this.api = new PluginApi((a, p) => this.sendAction(a, p), this.pluginId,
+                             (op, args) => this.sendEngine(op, args));
   }
 
   emit(obj) {
@@ -150,20 +213,40 @@ class PluginRunner {
   }
 
   // 插件 API：发 action 请求等待响应（Promise 由行分发器 resolve）
-  sendAction(action, payload) {
-    return new Promise((resolve, reject) => {
-      this._reqId += 1;
-      // action 请求 id 独立命名空间（1_000_000 起），绝不与响应请求 id 相撞
-      const myId = 1000000 + this._reqId;
-      this._pending.set(myId, { resolve, reject });
-      this.emit({ id: myId, method: 'action', params: { action, payload: payload || {} } });
-      setTimeout(() => {
+  _requestPending(myId, frame, timeoutMs, timeoutResult) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
         if (this._pending.has(myId)) {
           this._pending.delete(myId);
-          resolve({ ok: false, error: 'action timeout' });
+          resolve(timeoutResult);
         }
-      }, 30000);
+      }, timeoutMs);
+      if (timer.unref) timer.unref();
+      this._pending.set(myId, { resolve, timer });
+      this.emit(frame);
     });
+  }
+
+  sendAction(action, payload) {
+    this._reqId += 1;
+    const myId = ACTION_ID_BASE + this._reqId;
+    return this._requestPending(
+      myId,
+      { id: myId, method: 'action', params: { action, payload: payload || {} } },
+      30000,
+      { ok: false, error: 'action timeout' },
+    );
+  }
+
+  sendEngine(op, args) {
+    this._engineId += 1;
+    const myId = ENGINE_ID_BASE + this._engineId;
+    return this._requestPending(
+      myId,
+      { id: myId, method: 'engine', params: { op: String(op || ''), args: args || {} } },
+      10000,
+      { ok: false, error: 'engine timeout' },
+    );
   }
 
   async sendActionSafe(action, payload) {
@@ -173,6 +256,158 @@ class PluginRunner {
       return { ok: false, error: String(e && e.message ? e.message : e) };
     }
   }
+
+  _storageDir() {
+    const d = path.join(this.dataDir, 'storage');
+    fs.mkdirSync(d, { recursive: true });
+    return d;
+  }
+
+  _storagePath(key) {
+    const k = String(key || '');
+    if (!STORAGE_KEY_RE.test(k)) throw new Error('存储键非法（字母数字开头 ≤64，允许 . _ -）');
+    return path.join(this._storageDir(), k + '.json');
+  }
+
+  _storageGet(key) {
+    try {
+      const p = this._storagePath(key);
+      if (!fs.existsSync(p)) return { ok: true, value: null };
+      return { ok: true, value: JSON.parse(fs.readFileSync(p, 'utf8')) };
+    } catch (e) {
+      return { ok: false, error: '读取失败: ' + (e && e.message ? e.message : e) };
+    }
+  }
+
+  _storageSet(key, value) {
+    try {
+      const p = this._storagePath(key);
+      if (jsonSize(value) > MAX_STORAGE_VALUE_BYTES) {
+        return { ok: false, error: '值超过 ' + MAX_STORAGE_VALUE_BYTES + ' 字节上限' };
+      }
+      const dir = this._storageDir();
+      const keys = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+      if (keys.length >= MAX_STORAGE_KEYS && !fs.existsSync(p)) {
+        return { ok: false, error: '存储键数量超过 ' + MAX_STORAGE_KEYS + ' 上限' };
+      }
+      const tmp = p + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(value), 'utf8');
+      fs.renameSync(tmp, p);
+      return { ok: true, size: jsonSize(value) };
+    } catch (e) {
+      return { ok: false, error: '写入失败: ' + (e && e.message ? e.message : e) };
+    }
+  }
+
+  _storageDelete(key) {
+    try {
+      const p = this._storagePath(key);
+      if (!fs.existsSync(p)) return { ok: true, deleted: false };
+      fs.unlinkSync(p);
+      return { ok: true, deleted: true };
+    } catch (e) {
+      return { ok: false, error: '删除失败: ' + (e && e.message ? e.message : e) };
+    }
+  }
+
+  _storageList(prefix) {
+    try {
+      const dir = this._storageDir();
+      const out = [];
+      for (const name of fs.readdirSync(dir).sort()) {
+        if (!name.endsWith('.json')) continue;
+        const key = name.slice(0, -5);
+        if (prefix && !key.startsWith(String(prefix))) continue;
+        out.push(key);
+      }
+      return { ok: true, keys: out.slice(0, MAX_STORAGE_KEYS) };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  }
+
+  _configPath() { return path.join(this.dataDir, 'config.json'); }
+
+  _configOverlay(forWrite = false) {
+    try {
+      const data = JSON.parse(fs.readFileSync(this._configPath(), 'utf8'));
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('配置文件应为 JSON 对象');
+      }
+      return data;
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return {};
+      if (forWrite) throw e;
+      return {};
+    }
+  }
+
+  async _opConfigGet(keys) {
+    const res = await this.sendEngine('config.get', {});
+    let values = res && res.ok && res.values && typeof res.values === 'object' ? res.values : {};
+    values = Object.assign({}, this._configOverlay(), values);
+    if (Array.isArray(keys) && keys.length) {
+      const wanted = new Set(keys.map(String));
+      values = Object.fromEntries(Object.entries(values).filter(([k]) => wanted.has(k)));
+    }
+    return { ok: true, values };
+  }
+
+  _opConfigSet(values) {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) {
+      return { ok: false, error: 'config.set 需要 values 对象' };
+    }
+    let overlay;
+    try { overlay = this._configOverlay(true); } catch (e) {
+      return { ok: false, error: '无法读取原配置: ' + (e && e.message ? e.message : e) };
+    }
+    for (const [rawKey, v] of Object.entries(values)) {
+      const key = String(rawKey);
+      if (!STORAGE_KEY_RE.test(key)) return { ok: false, error: '配置键非法: ' + key };
+      if (jsonSize(v) > MAX_CONFIG_VALUE_BYTES) {
+        return { ok: false, error: '配置值超过 ' + MAX_CONFIG_VALUE_BYTES + ' 字节上限: ' + key };
+      }
+      overlay[key] = v;
+    }
+    if (Object.keys(overlay).length > MAX_CONFIG_KEYS) {
+      return { ok: false, error: '配置键数量超过 ' + MAX_CONFIG_KEYS + ' 上限' };
+    }
+    try {
+      fs.writeFileSync(this._configPath(), JSON.stringify(overlay), 'utf8');
+    } catch (e) {
+      return { ok: false, error: '写入失败: ' + (e && e.message ? e.message : e) };
+    }
+    return { ok: true, saved: Object.keys(values).map(String).sort() };
+  }
+
+  _emitWebui(reqId, res) {
+    if (res && typeof res === 'object' && res.__error__) {
+      this.emit({ id: reqId, result: { ok: false, error: String(res.__error__) } });
+      return;
+    }
+    if (typeof res === 'string') {
+      this.emit({ id: reqId, result: { ok: true, html: res } });
+      return;
+    }
+    if (res && typeof res === 'object') {
+      if (res.ok === false) {
+        this.emit({ id: reqId, result: { ok: false, error: String(res.error || '插件返回 ok=false') } });
+        return;
+      }
+      const payload = { ok: true };
+      for (const key of ['html', 'view', 'vars', 'context', 'message', 'content_type', 'body',
+        'base64', 'config_set', 'storage_set']) {
+        if (Object.prototype.hasOwnProperty.call(res, key)) payload[key] = res[key];
+      }
+      this.emit({ id: reqId, result: payload });
+      return;
+    }
+    if (res === null || res === undefined) {
+      this.emit({ id: reqId, result: { ok: false, error: '插件未实现该 WebUI 钩子（返回 None）' } });
+      return;
+    }
+    this.emit({ id: reqId, result: { ok: false, error: 'WebUI 钩子返回了非法类型: ' + typeof res } });
+ }
 
   loadModule() {
     const entryPath = path.join(this.pluginDir, this.entry);
@@ -221,12 +456,25 @@ class PluginRunner {
     if (event === 'message') hookName = 'on_message';
     else if (event === 'group_message') hookName = 'on_group_message';
     else if (event === 'command') hookName = 'on_command';
-    if (!hookName) return [];
+    else if (event === 'notice') hookName = 'on_notice';
+    else if (event === 'request') hookName = 'on_request';
+    else if (event === 'lifecycle') hookName = 'on_lifecycle';
+    else if (event === 'schedule') hookName = 'on_schedule';
+    if (hookName === null) {
+      const derived = 'on_' + String(event || '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const generic = await this.callHook(derived, eventObj, this.api);
+      if (generic === null || generic === undefined) {
+        const fallback = await this.callHook('on_event', eventObj, this.api);
+        return this.normalizeActions(fallback);
+      }
+      return this.normalizeActions(generic);
+    }
+    if (typeof this.module[hookName] !== 'function') return [];
     const result = await this.callHook(hookName, eventObj, this.api);
     return this.normalizeActions(result);
   }
 
-  // 行分发：处理 Flowerie 请求 / 响应插件 action
+  // 行分发：响应行立即 resolve pending；请求行异步入队处理（绝不阻塞读循环）
   onLine(line) {
     let msg;
     try {
@@ -237,12 +485,68 @@ class PluginRunner {
     if (msg && typeof msg.id === 'number' && this._pending.has(msg.id)) {
       const p = this._pending.get(msg.id);
       this._pending.delete(msg.id);
+      if (p.timer) clearTimeout(p.timer);
       p.resolve(msg.result || { ok: false, error: 'empty result' });
       return;
     }
     if (msg && typeof msg.id === 'number' && msg.method) {
-      // 串行处理（await 保证事件间不交错）
-      return this.handle(msg).catch((e) => this.error(msg.id, `runner 异常: ${e && e.message ? e.message : e}`));
+      this._queue = this._queue
+        .then(() => this.handle(msg))
+        .catch((e) => this.error(msg.id, `runner 异常: ${e && e.message ? e.message : e}`));
+    }
+  }
+
+  async _handlePluginComm(reqId, method, params) {
+    if (method === 'plugin.cancel') {
+      const rid = String(params.request_id || '');
+      if (rid) {
+        this._cancelled.add(rid);
+        if (this._cancelled.size > 256) this._cancelled.clear();
+      }
+      this.emit({ id: reqId, result: { ok: true, cancelled: Boolean(rid) } });
+      return;
+    }
+    if (method === 'plugin.call') {
+      const rid = String(params.request_id || '');
+      if (rid && this._cancelled.has(rid)) {
+        this._cancelled.delete(rid);
+        this.emit({ id: reqId, result: { ok: false, error: { code: 'CANCELLED', message: '调用已被取消', data: {} } } });
+        return;
+      }
+      const want = String(params.method || '');
+      const handlers = this.module && this.module.handlers && typeof this.module.handlers === 'object'
+        ? this.module.handlers : null;
+      let handler = handlers ? handlers[want] : null;
+      if (typeof handler !== 'function' && this.module && typeof this.module[want] === 'function') {
+        handler = this.module[want];
+      }
+      if (typeof handler !== 'function') {
+        this.emit({ id: reqId, result: { ok: false, error: { code: 'METHOD_NOT_FOUND', message: '插件未暴露方法: ' + want, data: { method: want } } } });
+        return;
+      }
+      const res = await this.callHookRaw(handler, params, this.api);
+      if (res && typeof res === 'object' && res.__error__) {
+        this.emit({ id: reqId, result: { ok: false, error: { code: 'PLUGIN_ERROR', message: String(res.__error__), data: {} } } });
+      } else {
+        this.emit({ id: reqId, result: { ok: true, result: res === undefined ? null : res } });
+      }
+      return;
+    }
+    if (method === 'plugin.event') {
+      const name = String(params.name || '');
+      const generic = await this.callHook('on_plugin_event', name, params.payload || {}, params, this.api);
+      const handled = generic && !generic.__error__ ? 1 : 0;
+      this.emit({ id: reqId, result: { ok: true, handled } });
+      return;
+    }
+    this.error(reqId, `未知方法: ${method}`);
+  }
+
+  async callHookRaw(fn, ...args) {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      return { __error__: String(e && e.message ? e.message : e) };
     }
   }
 
@@ -253,14 +557,77 @@ class PluginRunner {
     if (method === 'initialize') {
       const err = this.loadModule();
       if (err) { this.error(reqId, err); return; }
-      const ctx = Object.assign({ plugin_id: this.pluginId, plugin_dir: this.pluginDir, api_version: '1' }, params.context || {});
+      const ctx = Object.assign({
+        plugin_id: this.pluginId, plugin_dir: this.pluginDir,
+        data_dir: this.dataDir, api_version: '1',
+      }, params.context || {});
       const hookErr = await this.callHook('on_startup', ctx, this.api);
       if (hookErr && hookErr.__error__) { this.error(reqId, `on_startup 异常: ${hookErr.__error__}`); return; }
-      this.emit({ id: reqId, result: { ok: true, api_version: '1' } });
+      const declared = this.module && this.module.PLUGIN_CAPABILITIES;
+      const caps = declared === undefined || declared === null
+        ? normalizeCapabilities(OPTIONAL_METHODS)
+        : normalizeCapabilities(declared);
+      this.emit({ id: reqId, result: {
+        ok: true, api_version: '1', protocol_version: PROTOCOL_VERSION, capabilities: caps,
+      } });
     } else if (method === 'event') {
       const event = params.event || '';
       const actions = await this.dispatchEvent(event, params.payload || {});
       this.emit({ id: reqId, result: { actions } });
+    } else if (method === 'context.get') {
+      this.emit({ id: reqId, result: await this.sendEngine('context.get', {}) });
+    } else if (method === 'permission.check') {
+      this.emit({ id: reqId, result: await this.sendEngine('permission.check', { permission: params.permission || '' }) });
+    } else if (method === 'config.get') {
+      this.emit({ id: reqId, result: await this._opConfigGet(params.keys) });
+    } else if (method === 'config.set') {
+      this.emit({ id: reqId, result: this._opConfigSet(params.values) });
+    } else if (method === 'storage.get') {
+      this.emit({ id: reqId, result: this._storageGet(params.key) });
+    } else if (method === 'storage.set') {
+      this.emit({ id: reqId, result: this._storageSet(params.key, params.value) });
+    } else if (method === 'storage.delete') {
+      this.emit({ id: reqId, result: this._storageDelete(params.key) });
+    } else if (method === 'storage.list') {
+      this.emit({ id: reqId, result: this._storageList(params.prefix) });
+    } else if (method === 'webui.page') {
+      const page = params.page && typeof params.page === 'object' ? params.page : {};
+      const context = params.context && typeof params.context === 'object' ? params.context : {};
+      if (typeof this.module.webui_render === 'function') {
+        this._emitWebui(reqId, await this.callHook('webui_render', page, context));
+      } else if (typeof this.module.webui_page === 'function') {
+        this._emitWebui(reqId, await this.callHook('webui_page',
+          String(page.id || ''), String(params.action || 'get'), page, context));
+      } else {
+        this._emitWebui(reqId, null);
+      }
+    } else if (method === 'webui.action') {
+      const page = params.page && typeof params.page === 'object' ? params.page : {};
+      const form = params.form && typeof params.form === 'object' ? params.form : {};
+      const context = params.context && typeof params.context === 'object' ? params.context : {};
+      if (typeof this.module.webui_action === 'function') {
+        this._emitWebui(reqId, await this.callHook('webui_action', page,
+          String(params.action || ''), form, context));
+      } else {
+        this._emitWebui(reqId, null);
+      }
+    } else if (method === 'webui.asset') {
+      if (typeof this.module.webui_asset === 'function') {
+        this._emitWebui(reqId, await this.callHook('webui_asset', String(params.path || '')));
+      } else {
+        this._emitWebui(reqId, null);
+      }
+    } else if (method === 'plugin.call' || method === 'plugin.event' || method === 'plugin.cancel') {
+      await this._handlePluginComm(reqId, method, params);
+    } else if (method === 'hook') {
+      const hookName = String(params.name || '');
+      if (!/^[a-z_][a-z0-9_]{0,63}$/.test(hookName)) { this.error(reqId, 'hook 名非法'); return; }
+      const res = await this.callHook(hookName, ...(Array.isArray(params.args) ? params.args : []));
+      if (res && typeof res === 'object' && res.__error__) {
+        this.emit({ id: reqId, result: { ok: false, error: String(res.__error__) } });
+      } else {
+        this.emit({ id: reqId, result: { ok: true, result: res === undefined ? null : res } });
+      }
     } else if (method === 'health') {
       const hookResult = await this.callHook('health_check', { plugin_id: this.pluginId }, this.api);
       if (hookResult && hookResult.__error__) {
@@ -278,17 +645,16 @@ class PluginRunner {
 
   async run() {
     this.rl = readline.createInterface({ input: process.stdin, terminal: false });
-    try {
-      for await (const line of this.rl) {
-        if (!line || !line.trim()) continue;
-        const result = this.onLine(line.trim());
-        if (result && typeof result.then === 'function') {
-          await result.catch(() => {});
-        }
-      }
-    } finally {
-      this.rl.close();
-    }
+    this.rl.on('line', (line) => {
+      if (!line || !line.trim()) return;
+      this.onLine(line.trim());
+    });
+    await new Promise((resolve) => {
+      this.rl.on('close', resolve);
+      process.stdin.on('end', resolve);
+    });
+    await this._queue.catch(() => {});
+    try { this.rl.close(); } catch (e) { /* ignore */ }
     return 0;
   }
 }

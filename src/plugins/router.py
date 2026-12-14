@@ -242,6 +242,13 @@ class PluginBus:
             return err.to_response(str((request or {}).get("request_id") or ""))
 
         request_id = str(request.get("request_id") or "")
+        if request_id and request_id in self._inflight:
+            e = PluginCommError("INVALID_ARGUMENT",
+                                "request_id 非法或已被占用: %s" % request_id,
+                                {"request_id": request_id})
+            self._bump("calls_error")
+            self._bump_code(e.code)
+            return comm.make_error_response(request_id, e)
         method = str(request.get("method") or "")
         target_spec = request.get("target")
         plugin_id, _instance_id = comm.parse_target(target_spec)
@@ -293,7 +300,7 @@ class PluginBus:
         forward["hop_count"] = comm.next_hop(hop_count)
         forward["route"] = route
         forward["timeout"] = timeout_ms
-        self._inflight[request_id] = target.full_id
+        self._inflight[request_id] = (caller_id, target.full_id)
         started = time.monotonic()
         try:
             reply = await self._deliver(target, "plugin.call", forward, timeout_ms)
@@ -315,7 +322,9 @@ class PluginBus:
                 request_id, PluginCommError(code, "投递失败: %s: %s" % (type(e).__name__, e),
                                             {"target": target.full_id}))
         finally:
-            self._inflight.pop(request_id, None)
+            if (request_id not in self._inflight
+                    or self._inflight.get(request_id) == (caller_id, target.full_id)):
+                self._inflight.pop(request_id, None)
             self._stats["latency_ms_total"] += (time.monotonic() - started) * 1000.0
 
         # 4) 目标返回的是插件自己的响应模型；原样透传（code/message/data 不重写）
@@ -388,11 +397,18 @@ class PluginBus:
     async def cancel(self, caller_id: str, request_id: str, reason: str = "") -> Dict[str, Any]:
         """取消一次**自己发起的**调用（插件侧 plugin.cancel 走这里）。"""
         rid = str(request_id or "")
-        owner = self._inflight.get(rid)
-        if not owner:
+        entry = self._inflight.get(rid)
+        if not entry:
             return {"ok": False, "error": PluginCommError(
                 "CANCELLED", "request_id 不存在或已完成", {"request_id": rid}).to_error()}
-        plugin_id, _, instance_id = owner.partition("#")
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            return {"ok": False, "error": PluginCommError(
+                "PERMISSION_DENIED", "不能取消非本人发起的调用", {"request_id": rid}).to_error()}
+        owner_caller, owner = entry
+        if owner_caller != caller_id:
+            return {"ok": False, "error": PluginCommError(
+                "PERMISSION_DENIED", "不能取消其他插件的调用", {"request_id": rid}).to_error()}
+        plugin_id, _, instance_id = str(owner).partition("#")
         inst = self.router.get(plugin_id, instance_id)
         if inst is None:
             return {"ok": False, "error": PluginCommError.not_found(plugin_id, instance_id).to_error()}

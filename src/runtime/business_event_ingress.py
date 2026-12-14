@@ -275,15 +275,23 @@ class BusinessEventDispatcher:
                 await self._handoff(runtime, event, reason="record_failed")
                 return
             if not recorded and upstream_id is not None:
-                # 重放：同上游 ID 已落过库——不重复触发业务，也不再走原路由（无双答）
-                logger.info(
-                    "business_event_replay account=%s kind=%s upstream=%s",
-                    account_id,
-                    event.kind,
-                    upstream_id,
-                    extra={"account_id": account_id, "upstream_message_id": upstream_id},
-                )
-                return
+                # 重放：已成功交付（done）才跳过；上次落库后未完成（pending/崩溃）继续处理
+                getter = getattr(self._repo, "get_message_delivery", None)
+                delivery = getter(session_key, upstream_id, event.kind or "") if callable(getter) else "done"
+                if delivery == "done":
+                    logger.info(
+                        "business_event_replay account=%s kind=%s upstream=%s",
+                        account_id,
+                        event.kind,
+                        upstream_id,
+                        extra={"account_id": account_id, "upstream_message_id": upstream_id},
+                    )
+                    return
+                logger.warning(
+                    "business_event_replay_retry account=%s kind=%s upstream=%s state=%s",
+                    account_id, event.kind, upstream_id, delivery,
+                    extra={"account_id": account_id, "upstream_message_id": upstream_id,
+                           "event": "business_retry"})
 
         # 4. 业务开关（可注入 callable；异常视为关闭）
         try:
@@ -297,7 +305,9 @@ class BusinessEventDispatcher:
             )
             enabled = False
         if not enabled:
-            await self._handoff(runtime, event, reason="business_off")
+            ok = await self._handoff(runtime, event, reason="business_off")
+            if ok:
+                self._mark_delivered(session_key, upstream_id, event)
             return
 
         # 5. 业务判定：已处理 → 不再走 router（无双答）
@@ -316,13 +326,29 @@ class BusinessEventDispatcher:
                 handled = False
 
         # 6. 交还原路由（开关关闭 / 业务未处理）
-        if not handled:
-            await self._handoff(runtime, event, reason="not_handled")
+        if handled:
+            self._mark_delivered(session_key, upstream_id, event)
+        else:
+            ok = await self._handoff(runtime, event, reason="not_handled")
+            if ok:
+                self._mark_delivered(session_key, upstream_id, event)
 
-    async def _handoff(self, runtime: AccountRuntime, event: InternalEvent, *, reason: str) -> None:
-        """降级交还原路由；handoff 自身失败只记日志（不抛，事件按账号隔离）。"""
+    def _mark_delivered(self, session_key, upstream_id, event) -> None:
+        if session_key is None or not upstream_id:
+            return
+        marker = getattr(self._repo, "mark_message_delivered", None)
+        if not callable(marker):
+            return
+        try:
+            marker(session_key, upstream_id, event.kind or "")
+        except Exception as exc:  # noqa: BLE001 - 标记失败不影响已交付结果
+            logger.warning("business_mark_delivered_failed err=%s", exc)
+
+    async def _handoff(self, runtime: AccountRuntime, event: InternalEvent, *, reason: str) -> bool:
+        """降级交还原路由；成功返回 True，失败只记日志（不抛，事件按账号隔离）。"""
         try:
             await self._fallback(runtime, event)
+            return True
         except Exception as exc:  # noqa: BLE001 - 原路由自身另有兜底，此处最后防线
             logger.error(
                 "business_handoff_failed account=%s reason=%s err=%s",
@@ -331,6 +357,7 @@ class BusinessEventDispatcher:
                 exc,
                 extra={"event": "business_error", "account_id": runtime.account_id},
             )
+            return False
 
     def _record_echo(self, account_id: str, runtime: AccountRuntime, event: InternalEvent) -> None:
         """回声落库：只追加 echo 消息行（回执痕迹），不建会话、不路由。"""

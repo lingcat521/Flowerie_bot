@@ -366,10 +366,16 @@ async def main():
                 )
             # 资源取数（Gate R）：三种资源形态一次接上；协议差异（OneBot /get_file、Milky 临时 URL）在 Adapter 层，
             # Core 只拿 ResourceRef，因此不认识任何协议侧的 id 字段名。
+            _local_roots = [os.path.join(os.getcwd(), "data")]
+            for _attr in ("STICKER_DIR", "QZONE_IMAGE_DIR", "ARCHIVE_BASE_DIR", "DIGEST_EXPORT_DIR"):
+                _val = str(getattr(config, _attr, "") or "").strip()
+                if _val:
+                    _local_roots.append(_val)
             resource_fetcher = build_resource_fetcher(
                 call_api=sender.call_api,
                 http_get=file_parser.fetch_url_bytes,
                 max_bytes=lambda: config.MAX_FILE_DOWNLOAD_BYTES,
+                local_roots=_local_roots,
             )
             # 共享 AI 预算实例：聊天与每日梗总结复用同一套全局/群计数（总结不绕过预算）
             message_router = MessageRouter(
@@ -759,22 +765,30 @@ async def main():
                        for rt in _assembled):
                     from src.transport.webhook_ingress import WebhookIngressServer
 
-                    _webhook_server = WebhookIngressServer(
-                        _conn_manager,
-                        host=str(getattr(config, "WS_HOST", "127.0.0.1") or "127.0.0.1"),
-                        port=int(getattr(config, "FLOWERIE_WEBHOOK_PORT", 0) or 0),
-                        routes_by_path=_assembler.webhook_routes(),
-                        required_token=str(getattr(config, "WS_TOKEN", "") or ""))
-                    try:
-                        await _webhook_server.start()
-                        ingress.push_async_callback(_close_owned, _webhook_server.stop)
-                        logger.info("webhook_ingress_listening port=%s",
-                                    _webhook_server.actual_port,
-                                    extra={"event": "webhook_ingress_listening",
-                                           "port": _webhook_server.actual_port})
-                    except Exception:  # noqa: BLE001 - 接收端失败不拖垮主链路
-                        logger.exception("webhook_ingress_start_failed")
-                        _webhook_server = None
+                    _webhook_token = str(getattr(config, "WS_TOKEN", "") or "").strip()
+                    if not _webhook_token:
+                        # fail closed：无共享 token 时不启动 webhook 入站，避免伪造事件注入
+                        logger.error(
+                            "webhook_ingress_disabled_no_token：配置了 http_webhook 账号但 WS_TOKEN 为空，"
+                            "入站端点未启动（请配置 WS_TOKEN）",
+                            extra={"event": "webhook_ingress_disabled"})
+                    else:
+                        _webhook_server = WebhookIngressServer(
+                            _conn_manager,
+                            host=str(getattr(config, "WS_HOST", "127.0.0.1") or "127.0.0.1"),
+                            port=int(getattr(config, "FLOWERIE_WEBHOOK_PORT", 0) or 0),
+                            routes_by_path=_assembler.webhook_routes(),
+                            required_token=_webhook_token)
+                        try:
+                            await _webhook_server.start()
+                            ingress.push_async_callback(_close_owned, _webhook_server.stop)
+                            logger.info("webhook_ingress_listening port=%s",
+                                        _webhook_server.actual_port,
+                                        extra={"event": "webhook_ingress_listening",
+                                               "port": _webhook_server.actual_port})
+                        except Exception:  # noqa: BLE001 - 接收端失败不拖垮主链路
+                            logger.exception("webhook_ingress_start_failed")
+                            _webhook_server = None
                 try:
                     await _assembler.start_all()
                     # 按连接实际状态记日志：start_all 只是发起连接，异步握手完成前

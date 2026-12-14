@@ -10,7 +10,11 @@ import asyncio
 from typing import Any, Dict
 from urllib.parse import urlsplit, urlunsplit
 
-from src.core.sanitizer import validate_mcp_resolved_ips, validate_mcp_server_url
+from src.core.sanitizer import (
+    build_pinned_request_target,
+    validate_mcp_resolved_ips,
+    validate_mcp_server_url,
+)
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -43,7 +47,7 @@ async def assert_ssrf_ok(url: str) -> None:
     await _check_dns(parts)
 
 
-async def _check_dns(parts) -> None:
+async def _check_dns(parts) -> list:
     host = (parts.hostname or "").lower()
     if not host:
         raise PluginHttpError("host missing")
@@ -56,6 +60,23 @@ async def _check_dns(parts) -> None:
     ok, reason = validate_mcp_resolved_ips(host, ips, [])
     if not ok:
         raise PluginHttpError(f"dns rejected: {reason}")
+    return ips
+
+
+async def ssrf_request_target(url: str):
+    """SSRF 双闸校验并返回 (固定 IP URL, 额外头, httpx extensions)；失败抛 PluginHttpError。"""
+    ok, reason = validate_mcp_server_url(url)
+    if not ok:
+        raise PluginHttpError(reason)
+    parts = urlsplit(url)
+    ips = await _check_dns(parts)
+    if isinstance(ips, list) and ips:
+        try:
+            pinned_url, host_headers, extensions = build_pinned_request_target(url, ips[0])
+            return pinned_url, host_headers, extensions
+        except ValueError as exc:
+            raise PluginHttpError(f"pin failed: {exc}") from exc
+    return url, {}, {}
 
 
 async def plugin_http_request(payload: Dict[str, Any],
@@ -77,7 +98,7 @@ async def plugin_http_request(payload: Dict[str, Any],
         return {"ok": False, "error": f"SSRF 防护拒绝: {reason}"}
     parts = urlsplit(url)
     try:
-        await _check_dns(parts)
+        ips = await _check_dns(parts)
     except PluginHttpError as e:
         return {"ok": False, "error": f"SSRF 防护拒绝: {e}"}
     headers = payload.get("headers") if isinstance(payload.get("headers"), dict) else {}
@@ -88,6 +109,14 @@ async def plugin_http_request(payload: Dict[str, Any],
                 or k.lower().startswith("x-"):
             continue  # 禁止伪造 Host / 传递敏感头
         clean_headers[k] = str(v)[:256]
+    request_url = url
+    extensions = {}
+    if isinstance(ips, list) and ips:
+        try:
+            request_url, host_headers, extensions = build_pinned_request_target(url, ips[0])
+            clean_headers.update(host_headers)
+        except ValueError as e:
+            return {"ok": False, "error": f"SSRF 防护拒绝: pin failed: {e}"}
     body = payload.get("body")
     json_data = payload.get("json")
     if json_data is not None and not isinstance(json_data, (dict, list)):
@@ -100,7 +129,11 @@ async def plugin_http_request(payload: Dict[str, Any],
             timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
             follow_redirects=False,
         ) as client:
-            async with client.stream(method, url, headers=clean_headers, **request_data) as resp:
+            stream_kwargs = dict(request_data)
+            if extensions:
+                stream_kwargs["extensions"] = extensions
+            async with client.stream(method, request_url, headers=clean_headers,
+                                     **stream_kwargs) as resp:
                 if resp.status_code >= 300:
                     return {"ok": False, "error": f"HTTP {resp.status_code}（重定向一律拒绝）",
                             "status": resp.status_code}

@@ -20,12 +20,13 @@
 from __future__ import annotations
 
 import functools
+import math
 import re
 import secrets
 import time
 from html import escape
 from typing import Any, Callable, Optional
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from aiohttp import web
 
@@ -592,7 +593,10 @@ async def handle_social(request):
             raise web.HTTPSeeOther(path(pid, aid, room=proof["room"]))
         if "studio" in request.query and pid in ("instagram","feishu"):
             from .native_panel import studio
-            body=studio(view,int(request.query.get("page","0")))
+            studio_page = int(request.query.get("page", "0"))
+            if not 0 <= studio_page < 1000000:
+                raise ValueError("invalid page")
+            body=studio(view,studio_page)
         elif "calendar" in request.query and pid in ("wechat","feishu"):
             from .native_panel import calendar
             return web.Response(body=calendar(desk),content_type="text/calendar",headers={
@@ -704,12 +708,15 @@ def _list_cursor(request: web.Request) -> Optional[tuple[float, str]]:
     """解析会话或待核对列表下一页的时间戳与唯一键。"""
     when = request.query.get("before_ts", "")
     key = request.query.get("before_key", "")
-    if not when or not key:
+    if not when or not key or len(key) > 512:
         return None
     try:
-        return (float(when), key)
+        ts = float(when)
     except ValueError:
         return None
+    if not math.isfinite(ts) or ts < 0:
+        return None
+    return (ts, key)
 
 
 def _pending_count(biz: Optional[BusinessServices], account_id: str) -> int:
@@ -956,6 +963,32 @@ def _wizard_params(form: Any) -> tuple[str, str, str]:
     )
 
 
+def _valid_ws_url(value: str) -> bool:
+    text = str(value or "").strip()
+    if not text or len(text) > 800:
+        return False
+    try:
+        parts = urlsplit(text)
+        _ = parts.port  # 触发端口合法性校验
+    except ValueError:
+        return False
+    return (parts.scheme in ("ws", "wss") and bool(parts.hostname)
+            and parts.username is None and parts.password is None)
+
+
+def _valid_http_url(value: str) -> bool:
+    text = str(value or "").strip()
+    if not text or len(text) > 800:
+        return False
+    try:
+        parts = urlsplit(text)
+        _ = parts.port
+    except ValueError:
+        return False
+    return (parts.scheme in ("http", "https") and bool(parts.hostname)
+            and parts.username is None and parts.password is None)
+
+
 def _wizard_errors(protocol: str, transport: str,
                    reverse_ws_endpoint: Optional[tuple[str, int]]) -> list[str]:
     errors: list[str] = []
@@ -1017,10 +1050,17 @@ async def handle_connection_create(request: web.Request) -> web.Response:
     http_action_url = str(form.get("http_action_url", "")).strip()
     http_event_url = str(form.get("http_event_url", "")).strip()
     errors = _wizard_errors(protocol, transport, endpoint)
-    if transport == "forward_ws" and not gateway_url.startswith(("ws://", "wss://")):
-        errors.append("正向 WS 需要填写网关 URL（ws:// 或 wss:// 开头）")
-    if transport == "http_webhook" and not http_action_url.startswith(("http://", "https://")):
-        errors.append("HTTP 回调需要填写动作 API 地址（http:// 或 https:// 开头）")
+    if len(label) > 120:
+        errors.append("连接备注不能超过 120 字")
+    if len(impl_hint) > 64:
+        errors.append("实现名不能超过 64 字")
+    if transport == "forward_ws" and not _valid_ws_url(gateway_url):
+        errors.append("正向 WS 需要填写合法网关 URL（ws:// 或 wss://，需包含主机且禁止 userinfo）")
+    if transport == "http_webhook":
+        if not _valid_http_url(http_action_url):
+            errors.append("HTTP 回调需要填写合法动作 API 地址（http:// 或 https://）")
+        if http_event_url and not _valid_http_url(http_event_url):
+            errors.append("事件回调地址 http_event_url 必须是合法的 http:// 或 https:// URL")
     if errors:
         body = render_connection_wizard(
             account, platform, step=2, reverse_ws_endpoint=endpoint,

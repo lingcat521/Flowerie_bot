@@ -36,8 +36,11 @@ async def test_group_delivery_matches_sender_and_state_contract(scenario):
     if scenario == "duplicate":
         assert trace == [] and sender.sent == []
     elif scenario == "sticker_failure":
-        assert trace == [("sticker_mark", 123), ("image", 123, "hello", "cat.png")]
-        assert sender.sent == []
+        # 图片失败必须降级发送正文（不再静默吞掉回复）
+        assert [item[0] for item in trace] == [
+            "sticker_mark", "image", "count", "context", "recent"]
+        assert trace[1] == ("image", 123, "hello", "cat.png")
+        assert sender.sent == [(123, "hello")]
     elif scenario == "sticker_success":
         assert [item[0] for item in trace] == ["sticker_mark", "image", "count", "context", "recent"]
         assert trace[3][1] == (123, 0, "hello") and trace[3][2] == {"is_bot": True}

@@ -93,8 +93,7 @@ class NapCatForwardClient:
     # ---------- action 发送（SEND_VIA_WS：正向下行） ----------
     def ws_ready(self) -> bool:
         """连接是否可用于发送（供通道选择判断，避免断线期间静默丢消息）。"""
-        ws = self._ws
-        return ws is not None and not getattr(ws, "closed", False)
+        return self._ws is not None
 
     async def send_action(self, action: str, params: dict,
                           timeout: float = 10.0) -> dict:
@@ -105,7 +104,7 @@ class NapCatForwardClient:
         未连接时抛 RuntimeError —— 通道层据此决定是否回退 HTTP。
         """
         ws = self._ws
-        if ws is None or getattr(ws, "closed", False):
+        if ws is None:
             raise RuntimeError("forward WS 未连接")
         echo = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
@@ -186,15 +185,19 @@ class NapCatForwardClient:
                 ws = await websockets.connect(connect_url, **connect_kwargs)
         else:
             ws = await websockets.connect(connect_url, **connect_kwargs)
-        async with ws:
-            self._ws = ws
-            self.message_router.global_state.ws_connected = True
-            logger.info("napcat_ws_connected url=%s", redact_ws_url(self._url),
-                        extra={"event": "ws_connected"})
-            async for message in ws:
-                if not self._running:
-                    break
-                await self._process_message(message)
+        try:
+            async with ws:
+                self._ws = ws
+                self.message_router.global_state.ws_connected = True
+                logger.info("napcat_ws_connected url=%s", redact_ws_url(self._url),
+                            extra={"event": "ws_connected"})
+                async for message in ws:
+                    if not self._running:
+                        break
+                    await self._process_message(message)
+        finally:
+            # 正常 close / 对端重启都会走到这里：统一清连接标记并失败在途请求
+            self._mark_disconnected()
 
     async def _process_message(self, message) -> None:
         try:

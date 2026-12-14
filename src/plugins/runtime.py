@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from src.plugins.manifest import PluginManifest
@@ -75,6 +76,7 @@ class PluginRuntime:
         self._req_id = 0
         self._shutting_down = False
         self._output_bytes = 0
+        self._start_ts = 0.0
         self.status = "stopped"  # stopped | starting | running | crashed | unhealthy
         #: 插件间通信的身份（任务书第 4 份 §四）：一个插件进程 = 一个实例；
         #: 多实例托管时由 Manager 显式指定（默认 "0" -> plugin.a#0）
@@ -107,6 +109,7 @@ class PluginRuntime:
             env=env,
             cwd=self.plugin_dir,
         )
+        self._start_ts = time.time()
         self._stderr_tail = b""
         self._stderr_task = asyncio.create_task(self._stderr_loop())
         self._reader_task = asyncio.create_task(self._reader_loop())
@@ -231,13 +234,19 @@ class PluginRuntime:
             return ""
 
     def _cleanup(self) -> None:
-        for fut in self._pending.values():
+        for fut in list(self._pending.values()):
             if not fut.done():
-                fut.cancel()
+                # 进程退出/被杀：挂起请求明确失败为 ConnectionError（可被调用方降级处理）
+                fut.set_exception(ConnectionError(f"plugin {self.plugin_id} process exited"))
         self._pending.clear()
+        current = None
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
         for task, attr in ((getattr(self, "_reader_task", None), "_reader_task"),
                            (getattr(self, "_stderr_task", None), "_stderr_task")):
-            if task is not None and not task.done():
+            if task is not None and not task.done() and task is not current:
                 task.cancel()
             setattr(self, attr, None)
         for task in list(self._inflight):
@@ -489,21 +498,22 @@ class PluginRuntime:
         return method in self.capabilities
 
     async def _reader_loop(self) -> None:
-        """读 stdout：解析响应行 / 插件 action 请求。异常退出 → on_exit 通知。"""
+        """读 stdout：解析响应行 / 插件 action 请求。异常/超限退出 → 杀进程 + on_exit 通知。"""
+        reason = "process_exit"
+        exit_code = 0
         try:
             while self.proc is not None and self.proc.stdout is not None:
-                raw = await self.proc.stdout.readline()
+                try:
+                    raw = await self.proc.stdout.readline()
+                except ValueError:
+                    reason = "output_overflow"
+                    break
                 if not raw:
                     break
                 self._output_bytes += len(raw)
                 if self._output_bytes > self._limits["max_output_bytes"]:
-                    logger.error("plugin_output_overflow id=%s bytes=%d（已终止）",
-                                 self.plugin_id, self._output_bytes,
-                                 extra={"event": "plugin_crash"})
-                    await self._kill("output overflow")
-                    self.status = "crashed"
-                    self._notify_exit("output_overflow", 0)
-                    return
+                    reason = "output_overflow"
+                    break
                 try:
                     msg = json.loads(raw.decode("utf-8", errors="replace"))
                 except ValueError:
@@ -530,12 +540,23 @@ class PluginRuntime:
         except asyncio.CancelledError:
             return
         except Exception:  # noqa: BLE001 - 读循环自身异常：视为连接断开
-            pass
+            reason = "reader_error"
         finally:
             if not self._shutting_down and self.proc is not None:
+                proc = self.proc
+                exit_code = proc.returncode if proc.returncode is not None else 0
                 self.status = "crashed"
-                self._notify_exit("process_exit",
-                                  self.proc.returncode if self.proc.returncode is not None else 0)
+                log_reason = "output_overflow" if reason == "output_overflow" else reason
+                if reason == "output_overflow":
+                    logger.error("plugin_output_overflow id=%s bytes=%d（已终止）",
+                                 self.plugin_id, self._output_bytes,
+                                 extra={"event": "plugin_crash"})
+                reason_out = "output_overflow" if reason == "output_overflow" else (
+                    "process_exit" if reason == "process_exit" else reason)
+                await self._kill(reason)
+                self._notify_exit(reason_out, exit_code if reason != "output_overflow" else 0)
+                logger.debug("plugin_reader_exit id=%s reason=%s code=%s",
+                             self.plugin_id, log_reason, exit_code)
 
     async def _handle_engine_op_sem(self, msg: Dict[str, Any]) -> None:
         try:
