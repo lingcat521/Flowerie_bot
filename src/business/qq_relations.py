@@ -35,6 +35,13 @@ NEGATIVE = (
 #: Modifiers that scale the intensity of the nearest sentiment word.
 AMPLIFIER = ("太", "特别", "超级", "非常", "巨", "超", "真的很", "好")
 MITIGATOR = ("有点", "稍微", "一点点", "略", "还算")
+#: 否定词会把情绪极性翻转；"不太/不是很"还同时按削弱处理。
+NEGATIONS = ("不太", "不是很", "没有", "不要", "不是", "不", "没", "别", "未", "无")
+#: 单字词容易误伤复合词（"积累"里的"累"），命中这些词时跳过。
+COMPOUND_SKIP = {
+    "累": ("积累", "累计", "拖累", "连累"),
+    "烦": ("麻烦",),
+}
 
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS flowerie_relations(
@@ -69,19 +76,37 @@ def score_sentiment(text: str) -> Sentiment:
     if not body:
         return Sentiment(0, 0.0, "")
     best = Sentiment(0, 0.0, "")
+    best_index = 10**9
     for polarity, words in ((1, POSITIVE), (-1, NEGATIVE)):
         for word in words:
-            index = body.find(word)
-            if index < 0:
-                continue
-            window = body[max(0, index - 3):index]
-            intensity = 1.0
-            if any(window.endswith(x) for x in AMPLIFIER):
-                intensity = 1.6
-            elif any(window.endswith(x) for x in MITIGATOR):
-                intensity = 0.5
-            if intensity > best.intensity:
-                best = Sentiment(polarity, intensity, word)
+            start = 0
+            while True:
+                index = body.find(word, start)
+                if index < 0:
+                    break
+                start = index + max(1, len(word))
+                # 英文词要求词边界，避免 "good" 命中 "goodbye"。
+                if word.isascii():
+                    left = body[index - 1] if index > 0 else ""
+                    end = index + len(word)
+                    right = body[end] if end < len(body) else ""
+                    if (left.isalpha() or left.isdigit()) or (right.isalpha() or right.isdigit()):
+                        continue
+                # 单字中文词避开复合词误伤（如 积累/麻烦）。
+                if len(word) == 1 and word in COMPOUND_SKIP:
+                    around = body[max(0, index - 1):index + len(word) + 1]
+                    if any(compound in around for compound in COMPOUND_SKIP[word]):
+                        continue
+                window = body[max(0, index - 4):index]
+                tail = window[-4:]
+                negated = any(tail.endswith(neg) for neg in NEGATIONS)
+                mitigated = any(window.endswith(x) for x in MITIGATOR) or tail.endswith("不太") or tail.endswith("不是很")
+                amplified = any(window.endswith(x) for x in AMPLIFIER) and not negated
+                intensity = 0.5 if mitigated else 1.6 if amplified else 1.0
+                final_polarity = -polarity if negated else polarity
+                if intensity > best.intensity or (intensity == best.intensity and index < best_index):
+                    best = Sentiment(final_polarity, intensity, word)
+                    best_index = index
     return best
 
 
@@ -90,8 +115,12 @@ class Relations:
 
     def __init__(self, store, clock=time.time):
         self.store, self.clock = store, clock
+        statements = _SCHEMA
+        if getattr(store, "pg", False):
+            statements = tuple(s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+                               for s in statements)
         with self.store.transaction() as sql:
-            for statement in _SCHEMA:
+            for statement in statements:
                 sql(statement)
 
     # ---------- 关系 ----------
@@ -112,12 +141,25 @@ class Relations:
                 (str(room), str(src), str(dst), kind, float(weight), stamp),
             )
 
-    def top_pairs(self, room: str, limit: int = 10) -> list:
+    @staticmethod
+    def _room_clause() -> str:
+        return "(room=? OR room LIKE ?)"
+
+    def top_pairs(self, room: str, limit: int = 10, exclude: tuple = PSEUDO_PEERS) -> list:
+        others = [str(x) for x in exclude]
+        clause = ""
+        params = [str(room), str(room) + "|group:%"]
+        if others:
+            placeholders = ",".join("?" * len(others))
+            clause = " AND src NOT IN (%s) AND dst NOT IN (%s)" % (placeholders, placeholders)
+            params.extend(others)
+            params.extend(others)
+        params.append(int(limit))
         with self.store.transaction(write=False) as sql:
             rows = sql(
                 """SELECT src,dst,SUM(weight) AS w,SUM(hits) AS h FROM flowerie_relations
-                   WHERE room=? GROUP BY src,dst ORDER BY w DESC LIMIT ?""",
-                (str(room), int(limit)),
+                   WHERE %s%s GROUP BY src,dst ORDER BY w DESC LIMIT ?""" % (self._room_clause(), clause),
+                tuple(params),
             ).fetchall()
         return [{"a": r[0], "b": r[1], "weight": round(float(r[2] or 0), 2),
                  "hits": int(r[3] or 0)} for r in rows]
@@ -132,21 +174,25 @@ class Relations:
         """
         others = [str(x) for x in exclude]
         clause = ""
-        params = [str(room), str(room)]
+        params = [str(room), str(room) + "|group:%", str(room), str(room) + "|group:%"]
         if others:
             clause = " WHERE who NOT IN (%s)" % ",".join("?" * len(others))
             params.extend(others)
         params.append(int(limit))
         with self.store.transaction(write=False) as sql:
             rows = sql(
-                """SELECT who, SUM(w) FROM (
-                       SELECT src AS who, weight AS w FROM flowerie_relations WHERE room=?
+                """SELECT who, SUM(w), SUM(h) FROM (
+                       SELECT src AS who, weight AS w, hits AS h FROM flowerie_relations
+                        WHERE %s
                        UNION ALL
-                       SELECT dst AS who, weight AS w FROM flowerie_relations WHERE room=?
-                   )""" + clause + " GROUP BY who ORDER BY SUM(w) DESC LIMIT ?",
+                       SELECT dst AS who, weight AS w, hits AS h FROM flowerie_relations
+                        WHERE %s
+                   )""" % (self._room_clause(), self._room_clause()) + clause
+                + " GROUP BY who ORDER BY SUM(w) DESC LIMIT ?",
                 tuple(params),
             ).fetchall()
-        return [{"user": r[0], "weight": round(float(r[1] or 0), 2)} for r in rows]
+        return [{"user": r[0], "weight": round(float(r[1] or 0), 2),
+                 "hits": int(r[2] or 0)} for r in rows]
 
     def between(self, room: str, a: str, b: str) -> dict:
         with self.store.transaction(write=False) as sql:
@@ -181,8 +227,8 @@ class Relations:
         with self.store.transaction(write=False) as sql:
             rows = sql(
                 """SELECT polarity, SUM(intensity), COUNT(*) FROM flowerie_moods
-                   WHERE room=? AND created>=? GROUP BY polarity""",
-                (str(room), stamp - float(window_seconds)),
+                   WHERE %s AND created>=? GROUP BY polarity""" % self._room_clause(),
+                (str(room), str(room) + "|group:%", stamp - float(window_seconds)),
             ).fetchall()
         positive = negative = 0.0
         samples = 0
@@ -207,8 +253,8 @@ class Relations:
         with self.store.transaction(write=False) as sql:
             rows = sql(
                 """SELECT polarity, SUM(intensity), COUNT(*) FROM flowerie_moods
-                   WHERE room=? AND who=? AND created>=? GROUP BY polarity""",
-                (str(room), str(who), stamp - float(window_seconds)),
+                   WHERE %s AND who=? AND created>=? GROUP BY polarity""" % self._room_clause(),
+                (str(room), str(room) + "|group:%", str(who), stamp - float(window_seconds)),
             ).fetchall()
         positive = negative = 0.0
         samples = 0
@@ -233,8 +279,8 @@ class Relations:
         with self.store.transaction(write=False) as sql:
             rows = sql(
                 """SELECT who, polarity, SUM(intensity), COUNT(*) FROM flowerie_moods
-                   WHERE room=? AND created>=? GROUP BY who, polarity""",
-                (str(room), stamp - float(window_seconds)),
+                   WHERE %s AND created>=? GROUP BY who, polarity""" % self._room_clause(),
+                (str(room), str(room) + "|group:%", stamp - float(window_seconds)),
             ).fetchall()
         agg = {}
         for who, polarity, weight, count in rows:

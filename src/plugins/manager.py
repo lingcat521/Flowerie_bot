@@ -221,6 +221,10 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         """下载读取：穿越防护 + 上限（实现见 PluginWebUIHost）。"""
         return self._webui_host.webui_read_file(plugin_id, name, max_bytes)
 
+    def plugin_webui_file_path(self, plugin_id: str, name: str) -> str:
+        """插件空间内文件的安全真实路径（实现见 PluginWebUIHost）。"""
+        return self._webui_host.plugin_webui_file_path(plugin_id, name)
+
 
     # ================= Plugin WebUI（控制面；不进入消息高频路径） =================
 
@@ -1746,7 +1750,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             return {"ok": False, "error": "poke: 需要 user_id 或 group_id(user_id)"}
         # ---- 插件空间文件（安全校验复用 webui 文件闸门） ----
         try:
-            space_dir = self.plugin_webui_dir(plugin_id)
+            self.plugin_webui_dir(plugin_id)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         if action in ("file_upload", "file_download", "file_info", "file_delete"):
@@ -1770,7 +1774,10 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                     return {"ok": False, "error": f"file_download: {e}"}
             if action == "file_info":
                 import os
-                target = os.path.join(space_dir, name)
+                try:
+                    target = self.plugin_webui_file_path(plugin_id, name)
+                except ValueError as e:
+                    return {"ok": False, "error": f"file_info: {e}"}
                 if not os.path.isfile(target):
                     return {"ok": False, "error": "file_info: 文件不存在"}
                 st = os.stat(target)
@@ -1795,9 +1802,10 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 return {"ok": True, "info": info}
             if action == "file_delete":
                 import os
-                target = os.path.join(space_dir, name)
-                if not target.startswith(os.path.abspath(space_dir) + os.sep):
-                    return {"ok": False, "error": "file_delete: 路径穿越拒绝"}
+                try:
+                    target = self.plugin_webui_file_path(plugin_id, name)
+                except ValueError as e:
+                    return {"ok": False, "error": f"file_delete: {e}"}
                 if not os.path.isfile(target):
                     return {"ok": False, "error": "file_delete: 文件不存在"}
                 os.remove(target)

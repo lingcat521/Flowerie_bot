@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import secrets
 import shutil
 import zipfile
@@ -147,8 +148,22 @@ def _msg_html(text: str, ok: bool) -> str:
 # ================= 离线包暂存（解包受控，计划真实构建） =================
 
 
+_STAGING_TOKEN_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
 def _staging_dir(engine: DeploymentEngine, token: str) -> str:
-    return os.path.join(engine.data_dir, "app_uploads", token)
+    token = str(token or "")
+    if not _STAGING_TOKEN_RE.fullmatch(token):
+        raise ValueError("非法暂存令牌")
+    root = os.path.realpath(os.path.join(str(engine.data_dir), "app_uploads"))
+    target = os.path.realpath(os.path.join(root, token))
+    try:
+        inside = os.path.commonpath([root, target]) == root
+    except ValueError:
+        inside = False
+    if not inside or target == root:
+        raise ValueError("非法暂存路径")
+    return target
 
 
 def _extract_zip(data: bytes, dest: str) -> None:
@@ -220,7 +235,10 @@ def _plan_from_staging(engine: DeploymentEngine, app_root: str) -> InstallPlan:
 
 def _staging_plan(engine: DeploymentEngine, app_id: str, staging: str) -> tuple[InstallPlan | None, list[str]]:
     """加载暂存计划并校验归属；返回 ``(plan, errors)``，plan 为 None 表示不可用。"""
-    app_root = _staging_dir(engine, staging) if staging else ""
+    try:
+        app_root = _staging_dir(engine, staging) if staging else ""
+    except ValueError:
+        return None, ["预览已过期或不存在，请重新上传离线包"]
     if not staging or not os.path.isdir(app_root):
         return None, ["预览已过期或不存在，请重新上传离线包"]
     plan = _plan_from_staging(engine, _app_root(app_root) or app_root)

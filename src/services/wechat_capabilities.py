@@ -21,6 +21,7 @@ VOICE_UNSUPPORTED = "unsupported"
 VOICE_FAILED = "failed"
 
 MOMENTS_OK = "supported"
+MOMENTS_PARTIAL = "partial"
 MOMENTS_UNSUPPORTED = "unsupported"
 MOMENTS_UNKNOWN = "unknown"
 
@@ -91,7 +92,7 @@ class MomentsGateway:
 
     def __init__(self, gateway=None, *, name: str = ""):
         self.gateway = gateway
-        self.name = name or type(gateway).__name__ if gateway is not None else ""
+        self.name = name or (type(gateway).__name__ if gateway is not None else "")
         self.status = MOMENTS_UNKNOWN
         self.reason = ""
 
@@ -105,7 +106,7 @@ class MomentsGateway:
         if publish and read:
             self.status, self.reason = MOMENTS_OK, ""
         elif publish or read:
-            self.status = MOMENTS_OK
+            self.status = MOMENTS_PARTIAL
             self.reason = "部分支持：" + ("可发布" if publish else "") + ("可读取" if read else "")
         else:
             self.status, self.reason = MOMENTS_UNSUPPORTED, "网关未实现朋友圈方法"
@@ -113,11 +114,13 @@ class MomentsGateway:
 
     @property
     def can_publish(self) -> bool:
-        return self.probe() == MOMENTS_OK and callable(getattr(self.gateway, "publish_moment", None))
+        supported = self.probe() in (MOMENTS_OK, MOMENTS_PARTIAL)
+        return supported and callable(getattr(self.gateway, "publish_moment", None))
 
     @property
     def can_read(self) -> bool:
-        return self.probe() == MOMENTS_OK and callable(getattr(self.gateway, "list_moments", None))
+        supported = self.probe() in (MOMENTS_OK, MOMENTS_PARTIAL)
+        return supported and callable(getattr(self.gateway, "list_moments", None))
 
     async def publish(self, text: str, images=()) -> MomentsResult:
         if not self.can_publish:
@@ -137,7 +140,13 @@ class MomentsGateway:
         if not self.can_read:
             return [], MomentsResult(False, MOMENTS_UNSUPPORTED, self.reason or "不可读取")
         try:
-            items = await self.gateway.list_moments(int(limit))
+            count = int(limit)
+        except (TypeError, ValueError):
+            return [], MomentsResult(False, self.status, "limit 不是有效整数")
+        if count < 1:
+            return [], MomentsResult(False, self.status, "limit 必须大于 0")
+        try:
+            items = await self.gateway.list_moments(count)
         except Exception as exc:  # noqa: BLE001
-            return [], MomentsResult(False, MOMENTS_OK, "%s: %s" % (type(exc).__name__, exc))
-        return list(items or []), MomentsResult(True, MOMENTS_OK)
+            return [], MomentsResult(False, self.status, "%s: %s" % (type(exc).__name__, exc))
+        return list(items or []), MomentsResult(True, self.status)

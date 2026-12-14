@@ -484,6 +484,30 @@ class AccountRuntimeAssembler:
                 return runtime
         return None
 
+    def webhook_routes(self) -> Dict[str, str]:
+        """从 http_webhook 连接的 http_event_url 提取 path → account_id 路由表。"""
+        from urllib.parse import urlsplit
+        routes: Dict[str, str] = {}
+        for runtime in self._runtimes:
+            conn = runtime.connection
+            record = runtime.connection_record
+            if conn is None or record is None or getattr(conn, "transport_kind", "") != "http_webhook":
+                continue
+            try:
+                raw = self._config_store.list_connection_params(record.connection_id)
+            except Exception:  # noqa: BLE001 - 路由表缺失不拖停启动
+                continue
+            event_url = str(raw.get("http_event_url") or "").strip()
+            if not event_url:
+                continue
+            try:
+                path = urlsplit(event_url).path or ""
+            except ValueError:
+                continue
+            if path and path != "/" and path not in routes:
+                routes[path] = runtime.account_id
+        return routes
+
     # ---------- 装配 ----------
 
     async def assemble_all(self) -> List[AccountRuntime]:

@@ -98,6 +98,26 @@ def _safe_url(value: Any, *, allow_relative: bool = True, allow_absolute: bool =
     return ""
 
 
+def _safe_action_url(value: Any, action_prefix: str) -> str:
+    """表单提交地址只允许本插件 WebUI 页面前缀（防同源管理端点 CSRF）。"""
+    s = html.unescape(str(value or "")).strip()
+    if not s or not action_prefix:
+        return ""
+    safe = _safe_url(s, allow_relative=True, allow_absolute=False)
+    if not safe:
+        return ""
+    if "\\" in s or "\x00" in s:
+        return ""
+    path = s.split("#", 1)[0].split("?", 1)[0]
+    from urllib.parse import unquote
+    decoded = unquote(path)
+    if "\\" in decoded or ".." in decoded.split("/"):
+        return ""
+    if not decoded.startswith(action_prefix):
+        return ""
+    return safe
+
+
 def _safe_style(value: Any) -> str:
     s = str(value or "")
     low = s.lower()
@@ -109,9 +129,10 @@ def _safe_style(value: Any) -> str:
 
 
 class _Sanitizer(HTMLParser):
-    def __init__(self, style_prefix: str = "") -> None:
+    def __init__(self, style_prefix: str = "", action_prefix: str = "") -> None:
         super().__init__(convert_charrefs=False)
         self.style_prefix = style_prefix
+        self.action_prefix = action_prefix
         self.out: List[str] = []
         self.report: List[str] = []
         self.depth = 0
@@ -216,9 +237,11 @@ class _Sanitizer(HTMLParser):
                 parts.append('style="%s"' % safe)
                 continue
             if name in URL_ATTRS:
-                # 表单提交地址只允许站内（防把带登录态的表单 POST 到外部站点）
-                safe = _safe_url(value, allow_relative=True,
-                                 allow_absolute=name not in ("action", "formaction"))
+                if name in ("action", "formaction"):
+                    # 表单提交地址只能回到本插件 WebUI 前缀（防跨端点 CSRF/提权）
+                    safe = _safe_action_url(value, self.action_prefix)
+                else:
+                    safe = _safe_url(value, allow_relative=True, allow_absolute=True)
                 if not safe:
                     self.report.append("drop_url:%s@%s" % (name, tag))
                     continue
@@ -256,17 +279,20 @@ class _Sanitizer(HTMLParser):
         self.report.append("drop_unknown_decl")
 
 
-def sanitize_plugin_html(raw: Any, *, style_prefix: str = "") -> Tuple[str, List[str]]:
+def sanitize_plugin_html(raw: Any, *, style_prefix: str = "",
+                         action_prefix: str = "") -> Tuple[str, List[str]]:
     """净化插件 HTML：返回 (安全 HTML, 丢弃项报告)。任何异常都降级为空串 + 报告。
 
     style_prefix：允许出现的 <link rel="stylesheet"> 前缀（通常是
     /panel/plugins/webui/<pid>/static/）。为空则任何样式表链接都会被丢弃。
+    action_prefix：表单 action/formaction 允许的站内路径前缀（通常是
+    /panel/plugins/webui/<pid>/）；为空则拒绝所有表单提交地址（默认更安全）。
     插件 HTML 可以是整页（<html>/<head>/<body> 会被剥掉，只保留内容）或片段。
     """
     text = "" if raw is None else str(raw)
     if len(text.encode("utf-8", errors="ignore")) > MAX_HTML_BYTES:
         raise PluginHtmlError("HTML 超过 %d KB 上限" % (MAX_HTML_BYTES // 1024))
-    parser = _Sanitizer(style_prefix=style_prefix)
+    parser = _Sanitizer(style_prefix=style_prefix, action_prefix=action_prefix)
     try:
         parser.feed(text)
         parser.close()

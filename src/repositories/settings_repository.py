@@ -159,8 +159,12 @@ class SettingsRepository:
     def get_prompt(self, scope: str, group_id: Optional[int] = None) -> Optional[str]:
         with self._lock:
             if scope == "global":
+                # 历史库可能存在的多条 NULL group_id 旧行一并兼容：优先新的 -1 哨兵行，否则取最新更新。
                 row = self._conn.execute(
-                    "SELECT content FROM prompt_config WHERE scope='global' AND group_id IS NULL").fetchone()
+                    "SELECT content FROM prompt_config "
+                    "WHERE scope='global' AND (group_id=-1 OR group_id IS NULL) "
+                    "ORDER BY CASE WHEN group_id=-1 THEN 0 ELSE 1 END, updated_at DESC LIMIT 1"
+                ).fetchone()
             else:
                 row = self._conn.execute(
                     "SELECT content FROM prompt_config WHERE scope='group' AND group_id=?", (group_id,)).fetchone()
@@ -169,17 +173,28 @@ class SettingsRepository:
     def set_prompt(self, scope: str, content: str, group_id: Optional[int] = None) -> None:
         import time
         with self._lock:
-            self._conn.execute(
-                "INSERT OR REPLACE INTO prompt_config (scope, group_id, content, updated_at) VALUES (?,?,?,?)",
-                (scope, group_id, content, time.time()),
-            )
+            now = time.time()
+            if scope == "global":
+                # SQLite 复合主键中 NULL 互不相等：全局行改用非 NULL 哨兵 -1，
+                # 并清掉历史 NULL 行，避免 INSERT OR REPLACE 不断堆积旧行。
+                self._conn.execute(
+                    "DELETE FROM prompt_config WHERE scope='global' AND (group_id=-1 OR group_id IS NULL)")
+                self._conn.execute(
+                    "INSERT INTO prompt_config (scope, group_id, content, updated_at) VALUES (?,?,?,?)",
+                    ("global", -1, content, now),
+                )
+            else:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO prompt_config (scope, group_id, content, updated_at) VALUES (?,?,?,?)",
+                    (scope, group_id, content, now),
+                )
             self._conn.commit()
 
     def delete_prompt(self, scope: str, group_id: Optional[int] = None) -> bool:
         with self._lock:
             if scope == "global":
                 cur = self._conn.execute(
-                    "DELETE FROM prompt_config WHERE scope='global' AND group_id IS NULL")
+                    "DELETE FROM prompt_config WHERE scope='global' AND (group_id=-1 OR group_id IS NULL)")
             else:
                 cur = self._conn.execute(
                     "DELETE FROM prompt_config WHERE scope='group' AND group_id=?", (group_id,))

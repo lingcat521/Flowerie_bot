@@ -37,7 +37,8 @@ from .schema import (
 )
 
 REDACTED = "<redacted>"
-_SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+# 精确后缀：避免 DEEPSEEK_MAX_TOKENS / WEB_UI_TOKEN_TTL_SECONDS / AI_ALLOW_LOOPBACK_NO_KEY 等误判
+_SECRET_SUFFIXES = ("_KEY", "_SECRET", "_TOKEN", "_PASSWORD")
 _MIGRATION_VERSION = "config_store.v1"
 
 
@@ -57,9 +58,22 @@ def _decode(raw: str) -> Any:
     return json.loads(raw)
 
 
+_SECRET_MARKERS = ("KEY", "SECRET", "TOKEN", "PASSWORD")
+
+
 def _is_secret_key(key: str) -> bool:
-    upper = key.upper()
+    upper = str(key or "").upper()
+    meta = BUILTIN_KEY_MAP.get(str(key))
+    if meta is not None:
+        # 已登记内置键：按精确后缀 + 值类型判定，避免 *_MAX_TOKENS / *_NO_KEY 等误伤
+        return meta.value_type == "str" and any(upper.endswith(s) for s in _SECRET_SUFFIXES)
+    # 连接参数等未登记键：保留宽松标记匹配（如 token / password）
     return any(marker in upper for marker in _SECRET_MARKERS)
+
+
+def is_secret_key(key: str) -> bool:
+    """公共脱敏判断（WebUI/导出共用同一口径）。"""
+    return _is_secret_key(key)
 
 
 def _toml_string(text: str) -> str:
@@ -327,10 +341,15 @@ class ConfigStore:
                 " updated_by=excluded.updated_by",
                 (kind, sid, key, encoded, new_revision, now, actor),
             )
+            audit_old = old_row["value"] if old_row else None
+            audit_new = encoded
+            if _is_secret_key(key):
+                audit_old = _encode(REDACTED) if audit_old is not None else None
+                audit_new = _encode(REDACTED)
             self._conn.execute(
                 "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                 " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
-                (kind, sid, key, old_row["value"] if old_row else None, encoded,
+                (kind, sid, key, audit_old, audit_new,
                  new_revision, actor, now),
             )
             return new_revision
@@ -357,10 +376,13 @@ class ConfigStore:
                 "DELETE FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
                 (kind, sid, key),
             )
+            audit_old = old_row["value"]
+            if _is_secret_key(key):
+                audit_old = _encode(REDACTED)
             self._conn.execute(
                 "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                 " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
-                (kind, sid, key, old_row["value"], None, current + 1, actor, time.time()),
+                (kind, sid, key, audit_old, None, current + 1, actor, time.time()),
             )
             return True
 
@@ -436,12 +458,15 @@ class ConfigStore:
                     (kind, sid, key, encoded, entry["revision"], now,
                      entry["actor"]),
                 )
+                audit_old = _encode(entry["old"]) if entry["old"] is not None else None
+                audit_new = encoded
+                if _is_secret_key(key):
+                    audit_old = _encode(REDACTED) if audit_old is not None else None
+                    audit_new = _encode(REDACTED)
                 self._conn.execute(
                     "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                     " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
-                    (kind, sid, key,
-                     _encode(entry["old"]) if entry["old"] is not None else None,
-                     encoded, entry["revision"], entry["actor"], now),
+                    (kind, sid, key, audit_old, audit_new, entry["revision"], entry["actor"], now),
                 )
             return entries
 

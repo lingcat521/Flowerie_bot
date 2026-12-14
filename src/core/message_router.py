@@ -362,31 +362,44 @@ class MessageRouter(ReplyDispatchMixin):
         if claim is not None:
             await record_self_claim(self.memory_manager, claim, user_id, group_id, msg_id)
             if self.config.ONLY_REPLY_WHEN_AT or not named:
+                note_decision(self.insight, self.config, msg, False, reason="self_claim")
                 return
 
         # 只跟读群里多人共同说的原文，避免把引用、文件摘要、识图描述或点名当成复读。
         if (not self.config.ONLY_REPLY_WHEN_AT and not directed and clean_text and full_text == clean_text and not images
                 and getattr(self.config, "REPEAT_ENABLED", True)
                 and self.policy_engine.check_and_record_repeat(clean_text, group_id, user_id)):
-            if await self.sender.send_group_message(group_id, clean_text):
+            sent_repeat = await self.sender.send_group_message(group_id, clean_text)
+            if sent_repeat:
                 self.policy_engine.record_bot_reply(group_id)
                 self.policy_engine.add_context(group_id, 0, clean_text, is_bot=True)
+            note_decision(self.insight, self.config, msg, bool(sent_repeat),
+                          reason="repeat" if sent_repeat else "send_failed",
+                          action="reply" if sent_repeat else "silent")
             return
 
         # ---------- 决定是否回复 ----------
         if not getattr(self.config, "VISION_REPLY_ON_IMAGE", False) and is_image_only_message(
                 getattr(msg, "full_text", ""), clean_text):
+            note_decision(self.insight, self.config, msg, False, reason="image_only")
             logger.info("image_only_skip group=%s", group_id, extra={"event": "image_only_skip"})
             return
+        self._last_reply_reason = None
         should_reply = self._should_reply(msg, named=named)
-        note_decision(self.insight, self.config, msg, should_reply)
+        reply_reason = self._last_reply_reason or ("engaged" if should_reply else "policy_skipped")
         if workflow:
             workflow.trace(workflow.room(group_id), turn["relation"], "candidate" if should_reply else "listen")
         if not should_reply:
+            try:
+                msg.decision_reason = reply_reason
+            except Exception:  # noqa: BLE001
+                pass
+            note_decision(self.insight, self.config, msg, should_reply)
             return
 
         blocked = cooldown_reason(self.config, self.policy_engine, msg)
         if blocked:
+            note_decision(self.insight, self.config, msg, False, reason=blocked)
             if workflow:
                 workflow.trace(workflow.room(group_id), "reply", blocked)
             if blocked == "bot_cooldown":
@@ -399,6 +412,7 @@ class MessageRouter(ReplyDispatchMixin):
         # ---------- 调用 AI（guarded_chat 仍是唯一准入/扣减点）----------
         # 不扣预算也不发提示，避免被拒的消息白构建上下文与表情包上下文（fix.txt ③）
         if not await self.ai_gateway.precheck_allowed(group_id, user_id):
+            note_decision(self.insight, self.config, msg, False, reason="budget")
             if workflow:
                 workflow.trace(workflow.room(group_id), "reply", "budget")
             logger.info("budget_rejected group=%s user=%s", group_id, user_id, extra={"event": "budget_rejected"})
@@ -427,6 +441,7 @@ class MessageRouter(ReplyDispatchMixin):
             **({"images": tuple(images)} if images else {}),
         )
         if denied:
+            note_decision(self.insight, self.config, msg, False, reason="budget")
             if workflow:
                 workflow.trace(workflow.room(group_id), "reply", "budget")
             # 预算/限速拦截：静默跳过（不发送"喵？"兜底）
@@ -447,11 +462,16 @@ class MessageRouter(ReplyDispatchMixin):
         if reply or has_sticker:
             sent = await self._dispatch_group_reply(reply, group_id, summoned=is_mentioned or is_reply_to_bot,
                                                     request_text=clean_text)
+            note_decision(self.insight, self.config, msg, bool(sent),
+                          reason=reply_reason if sent else "send_failed",
+                          action="reply" if sent else "silent")
             # 发送期间如果有新的发言，不把交错的对话误归到本轮。
             if workflow:
                 workflow.trace(workflow.room(group_id), "reply", "sent" if sent else "unsent")
             if sent and first_text(reply):
                 mark_answer(state.context, turn, has_sticker, user_id)
+        else:
+            note_decision(self.insight, self.config, msg, False, reason="empty_reply")
 
     # ---------- 统一 AI 准入层（委托 AiGateway；防上帝类） ----------
     def _get_group_breaker(self, group_id: int) -> CircuitBreaker:

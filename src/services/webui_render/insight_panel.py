@@ -11,7 +11,6 @@ import html as _html
 import time
 
 from src.business.memory_decay import FactRef, explain
-from src.business.sticker_feedback import confidence
 
 from .graphics import icon as svg_icon
 from .platform_pages import account_page_url
@@ -42,7 +41,12 @@ REASON_WORDS = {
     "quiet_hours": "免打扰时段", "not_addressed": "没叫它", "low_signal": "没在聊它",
     "already_answered": "这个问过了", "disabled": "自动回复关着",
     "missing_field": "信息不全，先问清楚", "burst_merge": "并进上一条",
-    "single": "单独回一条",
+    "single": "单独回一条", "bot_cooldown": "刚回过，隔一会儿",
+    "user_cooldown": "同一个人发得太快", "budget": "今天的额度用完了",
+    "send_failed": "发送没成功", "empty_reply": "想好了但没内容可发",
+    "image_only": "只有图片，没有文字", "self_claim": "只是记下这句话",
+    "repeat": "跟着复读了一句", "mention_gate": "这次 @ 没被放行",
+    "ai_error": "想回的时候出错了",
 }
 STAGE_WORDS = {"gate": "要不要回", "direction": "怎么回", "content": "说多少"}
 
@@ -163,7 +167,7 @@ def render_stickers(summary):
     rows = []
     for item in summary:
         sent = int(item.get("sent") or 0)
-        enough = confidence(sent) >= 0.5
+        enough = bool(item.get("sample_ok", sent >= 5))
         rows.append([
             esc(item.get("name")),
             "%d 次" % sent,
@@ -191,14 +195,15 @@ def render_relations(room_mood, pairs, core, low_mood):
     if core:
         parts.append(_table(
             ("最活跃的人", "互动次数"),
-            [[esc(item["user"]), "%d 次" % round(float(item["weight"]))] for item in core],
+            [[esc(item["user"]), "%d 次" % int(item.get("hits", round(float(item["weight"]))))]
+             for item in core],
             "回复、@ 别人、引用别人的话都算一次。",
         ))
     if pairs:
         parts.append(_table(
             ("常来往的两个人", "次数"),
-            [[f'{esc(item["a"])} 和 {esc(item["b"])}', "%d 次" % round(float(item["weight"]))]
-             for item in pairs],
+            [[f'{esc(item["a"])} 和 {esc(item["b"])}',
+              "%d 次" % int(item.get("hits", round(float(item["weight"]))))] for item in pairs],
             "",
         ))
     if low_mood:
@@ -262,6 +267,10 @@ def render_dry_run(platform_id, account_id, text="", result=None):
         '<span class="row-title">现在是免打扰时段吗</span><span class="row-key">夜里</span></label>'
         '<div class="row-control"><input type="checkbox" id="insight-quiet" '
         'name="quiet" value="yes"></div></div>'
+        '<div class="row"><label class="row-info" for="insight-task">'
+        '<span class="row-title">这是一件要它动手做的事</span><span class="row-key">任务</span></label>'
+        '<div class="row-control"><input type="checkbox" id="insight-task" '
+        'name="has_task" value="yes"></div></div>'
         '<div class="row"><div class="row-control"><button type="submit" class="btn">试一下</button>'
         '<span class="hint">只是判断会不会回，不会真的发出去。</span></div></div>'
         "</form>"

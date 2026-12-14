@@ -167,6 +167,17 @@ class WSBindTokenService:
                     return True
             return False
 
+        def check_account(account: str, token: str) -> bool:
+            """账号级 token 校验：token 必须属于指定 account（防跨账号绑定）。"""
+            if not account or not token:
+                return False
+            ref = self._account_refs.get(str(account))
+            if not ref:
+                return False
+            value = self._resolve(ref)
+            return bool(value and secrets.compare_digest(str(value), str(token)))
+
+        resolver.check_account = check_account  # type: ignore[attr-defined]
         return resolver
 
     # ---------- 内部 ----------

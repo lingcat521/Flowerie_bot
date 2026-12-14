@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 import httpx
 
 from src.config import DEFAULT_FILE_PARSE_FORMATS, FILE_PARSE_FORMAT_NAMES, Settings
+from src.core.sanitizer import validate_mcp_resolved_ips, validate_mcp_server_url
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -156,12 +157,60 @@ class FileParser:
         return await asyncio.shield(worker)
 
     # ========== 通用：URL 下载（协议无关；Gate R 的 ResourceRef(URL) 走这里） ==========
+    async def _resolve_ips(self, host: str, port: int) -> list:
+        """解析资源主机名（可被测试覆写，避免真实 DNS）。"""
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+        return [info[4][0] for info in infos]
+
+    def _resource_allowed_hosts(self, url: str = "") -> list:
+        """文件资源下载允许的主机：仅同源 HTTP_API_BASE（NapCat 本地资源）与配置白名单。"""
+        from urllib.parse import urlsplit
+        allowed = []
+        base = str(getattr(self.config, "HTTP_API_BASE", "") or "")
+        if base and url:
+            try:
+                b = urlsplit(base)
+                u = urlsplit(str(url))
+                b_port = b.port or (443 if b.scheme == "https" else 80)
+                u_port = u.port or (443 if u.scheme == "https" else 80)
+                if (u.scheme, (u.hostname or "").lower(), u_port) == (
+                        b.scheme, (b.hostname or "").lower(), b_port):
+                    host = (b.hostname or "").strip().lower()
+                    if host:
+                        allowed.append(host)
+            except ValueError:
+                pass
+        extra = getattr(self.config, "FILE_ALLOWED_HOSTS", None)
+        if isinstance(extra, str):
+            allowed.extend(x.strip().lower() for x in extra.split(",") if x.strip())
+        elif extra:
+            allowed.extend(str(x).strip().lower() for x in extra if str(x).strip())
+        return allowed
+
     async def fetch_url_bytes(self, url: str, max_bytes: int = 2 * 1024 * 1024) -> Tuple[bytes, bool]:
-        """下载 URL 内容（流式 + 字节上限；任何异常都返回 (b"", False)，不抛给调用方）。
+        """下载 URL 内容（流式 + 字节上限 + SSRF 防护；任何异常返回 (b"", False)）。
 
         协议无关：Milky 的临时资源链接、以及未来的图片/文件直链都复用这里。
         """
         try:
+            allowed_hosts = self._resource_allowed_hosts(url)
+            ok, reason = validate_mcp_server_url(url, allowed_hosts)
+            if not ok:
+                logger.error(f"Fetch url rejected ({reason}): {str(url)[:120]}")
+                return b"", False
+            from urllib.parse import urlsplit
+            parts = urlsplit(str(url))
+            host = (parts.hostname or "").lower()
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+            try:
+                ips = await self._resolve_ips(host, port)
+            except Exception as exc:  # noqa: BLE001 - DNS 失败按拒绝处理
+                logger.error(f"Fetch url DNS failed: {type(exc).__name__}")
+                return b"", False
+            ok_dns, dns_reason = validate_mcp_resolved_ips(host, ips, allowed_hosts)
+            if not ok_dns:
+                logger.error(f"Fetch url DNS rejected ({dns_reason})")
+                return b"", False
             client = self._get_client()
             body = bytearray()
             async with client.stream("GET", url, timeout=30) as resp:

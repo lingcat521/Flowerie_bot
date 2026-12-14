@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 #: A fan is "recent" if they interacted inside this window (seconds).
 RECENT_WINDOW = 14 * 86400.0
@@ -57,14 +59,16 @@ class FanProfile:
         stamp = float(now if now is not None else time.time())
         return round(max(0.0, stamp - self.last_seen) / 86400.0, 1)
 
-    def summary(self) -> dict:
+    def summary(self, now: float | None = None) -> dict:
+        if now is None:
+            now = getattr(self, "_now", None)
         return {
             "fan": self.fan,
             "events": self.events,
             "active_hours": self.active_hours,
             "top_topics": self.top_topics,
             "kinds": dict(self.kinds),
-            "recency_days": self.recency_days(),
+            "recency_days": self.recency_days(now),
         }
 
 
@@ -76,9 +80,13 @@ def classify(text: str) -> list:
     return [name for name, keys in TOPICS.items() if any(k in body for k in keys)]
 
 
-def build(fan: str, events) -> FanProfile:
+def build(fan: str, events, tz: str = "Asia/Shanghai") -> FanProfile:
     """Fold raw events into one profile. Pure: same events give the same profile."""
     profile = FanProfile(fan=fan)
+    try:
+        zone = ZoneInfo(tz or "Asia/Shanghai")
+    except Exception:  # noqa: BLE001 - 时区数据缺失时退回进程本地时区
+        zone = None
     for event in events:
         at = float(getattr(event, "created", 0) or 0)
         if at <= 0:
@@ -86,7 +94,8 @@ def build(fan: str, events) -> FanProfile:
         profile.events += 1
         profile.first_seen = min(profile.first_seen or at, at)
         profile.last_seen = max(profile.last_seen, at)
-        hour = time.localtime(at).tm_hour
+        hour = (datetime.fromtimestamp(at, zone).hour if zone is not None
+                else time.localtime(at).tm_hour)
         profile.hours[hour] = profile.hours.get(hour, 0) + 1
         kind = str(getattr(event, "kind", "") or "message")
         profile.kinds[kind] = profile.kinds.get(kind, 0) + 1
@@ -98,10 +107,14 @@ def build(fan: str, events) -> FanProfile:
 class FanProfiles:
     """Record interaction events and rebuild profiles on demand."""
 
-    def __init__(self, store, clock=time.time):
-        self.store, self.clock = store, clock
+    def __init__(self, store, clock=time.time, tz: str = "Asia/Shanghai"):
+        self.store, self.clock, self.tz = store, clock, tz
+        statements = _SCHEMA
+        if getattr(store, "pg", False):
+            statements = tuple(s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+                               for s in statements)
         with self.store.transaction() as sql:
-            for statement in _SCHEMA:
+            for statement in statements:
                 sql(statement)
 
     def record(self, account: str, fan: str, kind: str = "message",
@@ -129,7 +142,9 @@ class FanProfiles:
         rows = self.events(account, fan)
         events = [type("E", (), {"kind": r["kind"], "text": r["text"], "created": r["created"]})
                   for r in rows]
-        return build(fan, events)
+        profile = build(fan, events, self.tz)
+        profile._now = now  # type: ignore[attr-defined] - 供 top() 传递调用方时间
+        return profile
 
     def fans(self, account: str, limit: int = 50) -> list:
         """Fan ids ordered by most recent interaction."""
@@ -147,6 +162,6 @@ class FanProfiles:
         out = []
         for row in self.fans(account, limit=200):
             profile = self.profile(account, row["fan"], now)
-            out.append(profile.summary())
+            out.append(profile.summary(now))
         out.sort(key=lambda item: (-item["events"], item["recency_days"]))
         return out[:limit]

@@ -231,74 +231,71 @@ class Sender:
         return await self._ensure_channel().recall(message_id, scope)
 
     async def get_msg(self, message_id: int) -> dict:
-        """消息详情（OneBot11 /get_msg）。裁剪为最小字段：text/user/time/segments 摘要。"""
+        """消息详情（经动作通道 /get_msg）。裁剪为最小字段：text/user/time。"""
         try:
-            async with self.session.post(
-                    f"{self.config.HTTP_API_BASE}/get_msg",
-                    json={"message_id": int(message_id)},
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                data = await resp.json()
-                d = data.get("data", {}) if data.get("retcode") == 0 else {}
-                return {"ok": bool(d), "message_id": int(message_id),
-                        "user_id": d.get("user_id"), "time": d.get("time"),
-                        "text": str(d.get("raw_message") or "")[:2000]}
+            res = await self._post("get_msg", {"message_id": int(message_id)}, timeout=10.0)
+            if not res.get("ok"):
+                return {"ok": False, "error": str(res.get("error") or "获取消息失败")}
+            d = res.get("data")
+            if not isinstance(d, dict):
+                d = {}
+            return {"ok": bool(d), "message_id": int(message_id),
+                    "user_id": d.get("user_id"), "time": d.get("time"),
+                    "text": str(d.get("raw_message") or "")[:2000]}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     async def get_group_msg_history(self, group_id: int, count: int = 15) -> dict:
-        """群最近消息（NapCat 扩展 /get_group_msg_history）。裁剪为最小字段，最多 count 条。"""
+        """群最近消息（经动作通道 /get_group_msg_history）。裁剪为最小字段，最多 count 条。"""
         count = max(1, min(int(count or 15), 20))
         try:
-            async with self.session.post(
-                    f"{self.config.HTTP_API_BASE}/get_group_msg_history",
-                    json={"group_id": int(group_id), "count": count},
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                data = await resp.json()
-                items = data.get("data", {}).get("messages") if data.get("retcode") == 0 else []
-                if not isinstance(items, list):
-                    return {"ok": False, "error": "服务端不支持 get_group_msg_history"}
-                out = [{"message_id": m.get("message_id"), "user_id": m.get("user_id"),
-                        "time": m.get("time"),
-                        "text": str(m.get("raw_message") or "")[:2000]} for m in items]
-                return {"ok": True, "messages": out[:count]}
+            res = await self._post("get_group_msg_history",
+                                   {"group_id": int(group_id), "count": count}, timeout=10.0)
+            if not res.get("ok"):
+                return {"ok": False, "error": str(res.get("error") or "服务端不支持 get_group_msg_history")}
+            payload = res.get("data")
+            items = payload.get("messages") if isinstance(payload, dict) else None
+            if not isinstance(items, list):
+                return {"ok": False, "error": "服务端不支持 get_group_msg_history"}
+            out = [{"message_id": m.get("message_id"), "user_id": m.get("user_id"),
+                    "time": m.get("time"),
+                    "text": str(m.get("raw_message") or "")[:2000]} for m in items if isinstance(m, dict)]
+            return {"ok": True, "messages": out[:count]}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     async def get_group_member_info(self, group_id: int, user_id: int) -> dict:
-        """群成员详情（OneBot11 /get_group_member_info），裁剪为角色/名片/昵称/QQ。"""
+        """群成员详情（经动作通道 /get_group_member_info），裁剪为角色/名片/昵称/QQ。"""
         try:
-            async with self.session.post(
-                    f"{self.config.HTTP_API_BASE}/get_group_member_info",
-                    json={"group_id": int(group_id), "user_id": int(user_id)},
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                data = await resp.json()
-                d = data.get("data", {}) if data.get("retcode") == 0 else {}
-                if not d:
-                    return {"ok": False, "error": "成员信息不可用"}
-                return {"ok": True, "group_id": int(group_id), "user_id": int(user_id),
-                        "role": d.get("role", "member"),            # owner/admin/member
-                        "card": str(d.get("card") or "")[:50],
-                        "nickname": str(d.get("nickname") or "")[:50],
-                        "join_time": d.get("join_time"), "last_sent_time": d.get("last_sent_time"),
-                        "title": str(d.get("title") or "")[:30]}
+            res = await self._post("get_group_member_info",
+                                   {"group_id": int(group_id), "user_id": int(user_id)}, timeout=10.0)
+            if not res.get("ok"):
+                return {"ok": False, "error": str(res.get("error") or "成员信息不可用")}
+            d = res.get("data")
+            if not isinstance(d, dict) or not d:
+                return {"ok": False, "error": "成员信息不可用"}
+            return {"ok": True, "group_id": int(group_id), "user_id": int(user_id),
+                    "role": d.get("role", "member"),
+                    "card": str(d.get("card") or "")[:50],
+                    "nickname": str(d.get("nickname") or "")[:50],
+                    "join_time": d.get("join_time"), "last_sent_time": d.get("last_sent_time"),
+                    "title": str(d.get("title") or "")[:30]}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     async def get_group_member_list(self, group_id: int) -> dict:
-        """群成员列表（OneBot11 /get_group_member_list），裁剪为最小字段。"""
+        """群成员列表（经动作通道 /get_group_member_list），裁剪为最小字段。"""
         try:
-            async with self.session.post(
-                    f"{self.config.HTTP_API_BASE}/get_group_member_list",
-                    json={"group_id": int(group_id)},
-                    timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                data = await resp.json()
-                items = data.get("data", []) if data.get("retcode") == 0 else []
-                if not isinstance(items, list) or not items:
-                    return {"ok": False, "error": "成员列表不可用（检查权限/平台支持）"}
-                out = [{"user_id": m.get("user_id"), "role": m.get("role", "member"),
-                        "card": str(m.get("card") or "")[:50], "nickname": str(m.get("nickname") or "")[:50]}
-                       for m in items]
-                return {"ok": True, "group_id": int(group_id), "members": out}
+            res = await self._post("get_group_member_list", {"group_id": int(group_id)}, timeout=15.0)
+            if not res.get("ok"):
+                return {"ok": False, "error": str(res.get("error") or "成员列表不可用（检查权限/平台支持）")}
+            items = res.get("data")
+            if not isinstance(items, list) or not items:
+                return {"ok": False, "error": "成员列表不可用（检查权限/平台支持）"}
+            out = [{"user_id": m.get("user_id"), "role": m.get("role", "member"),
+                    "card": str(m.get("card") or "")[:50], "nickname": str(m.get("nickname") or "")[:50]}
+                   for m in items if isinstance(m, dict)]
+            return {"ok": True, "group_id": int(group_id), "members": out}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
@@ -556,12 +553,6 @@ class Sender:
         if not message:
             return False
         payload = {"user_id": user_id, "message": message}
-        # 统一入口（任务书 §13）：Milky 模式映射为 send_private_message 并带 Bearer
-        res = await self._post("send_private_msg", payload, timeout=10.0)
-        if not res.get("ok"):
-            _M_SEND_FAIL.inc({"target": "private"})
-            return False
-        return True
         # 统一入口（任务书 §13）：Milky 模式映射为 send_private_message 并带 Bearer
         res = await self._post("send_private_msg", payload, timeout=10.0)
         if not res.get("ok"):

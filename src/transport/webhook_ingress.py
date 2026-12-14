@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 from typing import Any, Callable, Dict, Optional
 
@@ -45,6 +46,13 @@ _SELF_ID_KEYS = ("self_id",)
 
 # HTTP 响应语义（与 reference_gateway HTTP 端点对齐：JSON 体 + 状态码）
 _OK_BODY = json.dumps({"ok": True}).encode("utf-8")
+_MAX_BODY_BYTES = 1024 * 1024       # 单请求体上限（1 MiB）
+_MAX_HEADER_BYTES = 64 * 1024       # 头部总字节上限
+_MAX_HEADER_LINES = 100             # 头部行数上限
+
+
+class _HeaderLimitError(Exception):
+    """请求头超过字节/行数上限（431）。"""
 
 
 class WebhookIngressServer:
@@ -68,9 +76,11 @@ class WebhookIngressServer:
         host: str = "127.0.0.1",
         port: int = 0,
         request_timeout: float = 10.0,
+        required_token: str = "",
     ) -> None:
         self._manager = manager
         self._token_resolver = token_resolver
+        self._required_token = str(required_token or "")
         self._routes_by_path = dict(routes_by_path or {})
         self._host = str(host or "127.0.0.1")
         self._port = int(port or 0)
@@ -140,10 +150,12 @@ class WebhookIngressServer:
                 return account_id
         if self._token_resolver is not None:
             head = norm.split("/", 1)[0] if norm else ""
-            if head:
-                account_id = self._token_resolver(head)
-                if account_id:
-                    return account_id
+            if not head:
+                return None
+            account_id = self._token_resolver(head)
+            if account_id:
+                return account_id
+            return None  # token 绑定已启用：错 token 禁止回退 self 路由
         self_obj = payload.get("self") if isinstance(payload.get("self"), dict) else None
         if self_obj:
             platform = str(self_obj.get("platform") or "")
@@ -182,8 +194,20 @@ class WebhookIngressServer:
                 return
             path = parts[1]
             headers = await self._read_headers(reader)
-            length = _content_length(headers)
-            body = await asyncio.wait_for(reader.read(length), self._request_timeout) \
+            if not self._authorized(path, headers):
+                await self._reply(writer, 401, b'{"ok":false,"error":"unauthorized: account not routed"}')
+                self.rejected += 1
+                return
+            length, length_error = _content_length(headers)
+            if length_error:
+                await self._reply(writer, 400, b'{"ok":false,"error":"invalid content-length"}')
+                self.rejected += 1
+                return
+            if length > _MAX_BODY_BYTES:
+                await self._reply(writer, 413, b'{"ok":false,"error":"request body too large"}')
+                self.rejected += 1
+                return
+            body = await asyncio.wait_for(reader.readexactly(length), self._request_timeout) \
                 if length else b""
             payload = _parse_json(body)
             if payload is None:
@@ -192,7 +216,12 @@ class WebhookIngressServer:
                 return
             account_id = self.resolve_account(path, payload)
             if not account_id:
-                await self._reply(writer, 404, b'{"ok":false,"error":"account not routed"}')
+                auth_required = self._token_resolver is not None or bool(self._required_token)
+                status = 401 if auth_required else 404
+                await self._reply(
+                    writer, status,
+                    b'{"ok":false,"error":"unauthorized: account not routed"}'
+                    if auth_required else b'{"ok":false,"error":"account not routed"}')
                 self.rejected += 1
                 logger.warning("webhook_ingress_unrouted path=%s self=%s",
                                path, payload.get("self"))
@@ -216,6 +245,14 @@ class WebhookIngressServer:
             else:
                 self.rejected += 1
                 await self._reply(writer, 200, b'{"ok":false,"error":"ingest rejected"}')
+        except _HeaderLimitError:
+            with _suppress():
+                await self._reply(writer, 431, b'{"ok":false,"error":"headers too large"}')
+            self.rejected += 1
+        except asyncio.IncompleteReadError:
+            with _suppress():
+                await self._reply(writer, 400, b'{"ok":false,"error":"incomplete body"}')
+            self.rejected += 1
         except asyncio.TimeoutError:
             with _suppress():
                 await self._reply(writer, 408, b'{"ok":false,"error":"read timeout"}')
@@ -229,12 +266,36 @@ class WebhookIngressServer:
             logger.debug("webhook_ingress_request latency_ms=%d",
                          int((time.monotonic() - started) * 1000))
 
+    def _authorized(self, path: str, headers: Dict[str, str]) -> bool:
+        token = self._required_token
+        if not token:
+            return True
+        auth = str(headers.get("authorization", "") or "")
+        if auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), token):
+            return True
+        supplied = str(headers.get("x-webhook-token", "") or "")
+        if supplied and secrets.compare_digest(supplied, token):
+            return True
+        head = str(path or "").strip().lstrip("/").split("/", 1)[0]
+        return bool(head) and secrets.compare_digest(head, token)
+
     async def _read_headers(self, reader: asyncio.StreamReader) -> Dict[str, str]:
         out: Dict[str, str] = {}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._request_timeout
+        total = 0
+        lines = 0
         while True:
-            line = await reader.readline()
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise asyncio.TimeoutError
+            line = await asyncio.wait_for(reader.readline(), remaining)
             if not line or line in (b"\r\n", b"\n"):
                 return out
+            total += len(line)
+            lines += 1
+            if total > _MAX_HEADER_BYTES or lines > _MAX_HEADER_LINES:
+                raise _HeaderLimitError
             text = line.decode("latin-1", "replace").rstrip("\r\n")
             if ":" in text:
                 k, v = text.split(":", 1)
@@ -243,7 +304,8 @@ class WebhookIngressServer:
     async def _reply(self, writer: asyncio.StreamWriter, status: int, body: bytes) -> None:
         reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized",
                   404: "Not Found", 405: "Method Not Allowed",
-                  408: "Request Timeout"}.get(status, "OK")
+                  408: "Request Timeout", 413: "Payload Too Large",
+                  431: "Request Header Fields Too Large"}.get(status, "OK")
         head = ("HTTP/1.1 %d %s\r\nContent-Type: application/json\r\n"
                 "Content-Length: %d\r\nConnection: close\r\n\r\n" %
                 (status, reason, len(body))).encode()
@@ -262,12 +324,21 @@ class _suppress:
         return True
 
 
-def _content_length(headers: Dict[str, str]) -> int:
-    raw = headers.get("content-length", "0") or "0"
+def _content_length(headers: Dict[str, str]):
+    """返回 (length, error)；非法/负数/重复歧义（含逗号）均标记 error。"""
+    raw = headers.get("content-length")
+    if raw is None:
+        return 0, False
+    text = str(raw).strip()
+    if not text or "," in text:
+        return 0, True
     try:
-        return max(0, int(raw))
+        value = int(text)
     except ValueError:
-        return 0
+        return 0, True
+    if value < 0:
+        return 0, True
+    return value, False
 
 
 def _parse_json(body: bytes) -> Optional[Dict[str, Any]]:

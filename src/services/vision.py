@@ -7,10 +7,11 @@ import asyncio
 import base64
 import os
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 
-from src.core.sanitizer import check_image_url
+from src.core.sanitizer import _literal_ip, check_image_url, validate_mcp_resolved_ips
 from src.utils.llm_headers import auth_headers
 from src.utils.logging_setup import get_logger
 
@@ -104,6 +105,34 @@ class VisionService:
             return None
         return await self._describe_image_bytes(image_bytes, model, api_url, api_key, timeout)
 
+    async def _image_url_allowed(self, url: str) -> tuple[bool, str]:
+        """字面量校验 + 主机名 DNS 解析结果校验（配置白名单除外）。"""
+        allowed_hosts = getattr(self.config, "IMAGE_ALLOWED_HOSTS", None)
+        ok, reason = check_image_url(url, allowed_hosts)
+        if not ok:
+            return False, reason
+        if str(url).startswith("data:"):
+            return True, ""
+        try:
+            parts = urlsplit(str(url))
+            host = (parts.hostname or "").lower().rstrip(".")
+        except ValueError:
+            return False, "host_parse_failed"
+        if not host or host in ("localhost", "localhost.localdomain"):
+            return True, ""
+        if _literal_ip(host) is not None:
+            return True, ""
+        allowed = {str(h).strip().lower().rstrip(".") for h in (allowed_hosts or []) if str(h).strip()}
+        if host in allowed:
+            return True, ""
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+        except Exception as exc:  # noqa: BLE001
+            return False, "dns_failed:%s" % type(exc).__name__
+        ips = [info[4][0] for info in infos]
+        return validate_mcp_resolved_ips(host, ips, allowed_hosts)
+
     async def _download_image(self, image_url: str, timeout: float = 10.0) -> Optional[bytes]:
         """下载图片字节（http(s)/data: URI；SSRF/大小/魔数校验 + 每跳校验重定向）。"""
         self.last_error = ""
@@ -124,7 +153,7 @@ class VisionService:
                 logger.error(f"Image data: URI content is not an image: {self._url_for_log(image_url)}")
                 return None
             return image_bytes
-        ok, reason = check_image_url(image_url, getattr(self.config, "IMAGE_ALLOWED_HOSTS", None))
+        ok, reason = await self._image_url_allowed(image_url)
         if not ok:
             logger.error(f"Image url rejected ({reason}): {self._url_for_log(image_url)}")
             return None
@@ -148,8 +177,7 @@ class VisionService:
                             if not loc or redirects >= 3:
                                 return None
                             nxt = urljoin(str(current_url), loc)
-                            ok2, reason2 = check_image_url(
-                                nxt, getattr(self.config, "IMAGE_ALLOWED_HOSTS", None))
+                            ok2, reason2 = await self._image_url_allowed(nxt)
                             if not ok2:
                                 logger.error(f"Image redirect rejected ({reason2}): {self._url_for_log(nxt)}")
                                 return None

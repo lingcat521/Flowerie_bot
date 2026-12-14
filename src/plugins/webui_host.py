@@ -78,15 +78,24 @@ class PluginWebUIHost:
             f.write(data)
         return name, len(data)
 
+    def plugin_webui_file_path(self, plugin_id: str, name: str) -> str:
+        """把插件空间内的文件名校验并解析为真实路径；拒绝斜杠/穿越/符号链接越界。"""
+        if not isinstance(name, str) or not WEBUI_ALLOWED_NAME.fullmatch(name or ""):
+            raise ValueError("文件名非法")
+        root = os.path.realpath(self.plugin_webui_dir(plugin_id))
+        target = os.path.realpath(os.path.join(root, name))
+        try:
+            inside = os.path.commonpath([root, target]) == root
+        except ValueError:
+            inside = False
+        if not inside or target == root:
+            raise ValueError("路径穿越拒绝")
+        return target
+
     def webui_read_file(self, plugin_id: str, name: str,
                         max_bytes: int = 50 * 1024 * 1024) -> Tuple[bytes, str, str]:
         """带穿越防护的读取（下载）；返回 (bytes, safe_name, ext)。"""
-        if not WEBUI_ALLOWED_NAME.fullmatch(name or ""):
-            raise ValueError("文件名非法")
-        root = self.plugin_webui_dir(plugin_id)
-        target = os.path.abspath(os.path.join(root, name))
-        if not target.startswith(os.path.abspath(root) + os.sep):
-            raise ValueError("路径穿越拒绝")
+        target = self.plugin_webui_file_path(plugin_id, name)
         if not os.path.isfile(target):
             raise ValueError("文件不存在")
         if os.path.getsize(target) > max_bytes:
@@ -364,7 +373,9 @@ class PluginWebUIHost:
         from src.plugins.webui_security import render_plugin_template, sanitize_plugin_html
 
         style_prefix = "/panel/plugins/webui/%s/static/" % plugin_id
-        safe_html, dropped = sanitize_plugin_html(raw_html, style_prefix=style_prefix)
+        action_prefix = "/panel/plugins/webui/%s/" % plugin_id
+        safe_html, dropped = sanitize_plugin_html(
+            raw_html, style_prefix=style_prefix, action_prefix=action_prefix)
         html, unresolved = render_plugin_template(safe_html, context_vars)
         return {"mode": "html", "render": render_kind, "html": html, "page": page,
                 "vars": context_vars, "dropped": dropped, "unresolved": unresolved,

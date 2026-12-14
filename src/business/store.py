@@ -55,6 +55,16 @@ _SCHEMA = (
         status TEXT NOT NULL, replaced_by TEXT, event TEXT UNIQUE)""",
     "CREATE INDEX IF NOT EXISTS flowerie_facts_version ON flowerie_facts(owner,slot,status,written)",
     "CREATE UNIQUE INDEX IF NOT EXISTS flowerie_facts_live ON flowerie_facts(owner,slot) WHERE status='current'",
+    """CREATE TABLE IF NOT EXISTS flowerie_fact_access(
+        owner TEXT NOT NULL, uid TEXT NOT NULL, accessed DOUBLE PRECISION NOT NULL,
+        count INTEGER NOT NULL, PRIMARY KEY(owner,uid))""",
+    """CREATE TABLE IF NOT EXISTS flowerie_fact_sources(
+        uid TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'legacy')""",
+    """CREATE TABLE IF NOT EXISTS flowerie_mentions(
+        account TEXT NOT NULL, external_id TEXT NOT NULL, text TEXT NOT NULL,
+        created DOUBLE PRECISION NOT NULL, author TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(account,external_id))""",
+    "CREATE INDEX IF NOT EXISTS flowerie_mentions_recent ON flowerie_mentions(account,created)",
     """CREATE TABLE IF NOT EXISTS flowerie_members(
         id TEXT PRIMARY KEY, person TEXT NOT NULL, lane TEXT NOT NULL, platform TEXT NOT NULL,
         account TEXT NOT NULL, actor TEXT NOT NULL)""",
@@ -132,7 +142,8 @@ class Store:
                 if self.pg:
                     sql("SELECT pg_advisory_xact_lock(hashtext(?))", (key + kind + owner,))
                 previous = sql(
-                    f"SELECT {_FIELDS} FROM flowerie_work WHERE room=? AND source=?", (key, token)
+                    f"SELECT {_FIELDS} FROM flowerie_work WHERE room=? AND source=? AND expires>?",
+                    (key, token, now),
                 ).fetchone()
                 if previous:
                     return Item.read(previous), False
@@ -143,6 +154,9 @@ class Store:
                 ).fetchone()[0]
                 if count >= cap:
                     raise ValueError("同类未结束记录已达上限，请先清理。")
+            # 清除同一 source 的过期占位行，避免 UNIQUE(room, source) 阻止重建
+            sql("DELETE FROM flowerie_work WHERE room=? AND source=? AND expires<=?",
+                (key, token, now))
             inserted = sql(
                 f"""INSERT INTO flowerie_work({_FIELDS},source)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(room,source) DO NOTHING""",

@@ -81,7 +81,9 @@ msgstr "Réessayer"
 
 #. {n} item
 msgid "{n} item"
-msgstr "{n} élément"
+msgid_plural "{n} items"
+msgstr[0] "{n} élément"
+msgstr[1] "{n} éléments"
 
 #. greeting
 msgid "greeting"

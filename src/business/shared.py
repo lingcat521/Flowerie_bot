@@ -168,6 +168,10 @@ class SharedMemory:
                         if not allow_memory(self.config, gid) or (source and not allow_memory(self.config, source)):
                             continue
                         origin = "private" if gid < 0 or (source and source < 0) else "group"
+                        legacy_ref = (
+                            "legacy:%s:%s" % (uid, _note_id) if _note_id
+                            else "legacy:%s:%s" % (uid, fingerprint(str(gid), str(body))[:16])
+                        )
                         rows.append(
                             Fact(
                                 "QQ",
@@ -175,7 +179,7 @@ class SharedMemory:
                                 str(body)[:500],
                                 float(stamp or 0),
                                 sensitive(body),
-                                "",
+                                legacy_ref,
                                 status,
                                 slot_for(str(body)),
                             )
@@ -219,7 +223,7 @@ class SharedMemory:
             )
         return timeline
 
-    def save(self, owner, room, content, protected=False, event=None):
+    def save(self, owner, room, content, protected=False, event=None, source="user"):
         text = validate_memory_content(content)
         if not self.enabled(room) or not text:
             raise ValueError("记忆已关闭或内容不符合记忆规则。")
@@ -242,8 +246,29 @@ class SharedMemory:
             if prior and prior[1] == text and prior[2] == private and prior[4] == room.key():
                 return prior[0], private
             stamp = float(self.clock())
+            if prior and prior[1] == text:
+                # 同值但隐私级别/来源变化：不新增版本，只更新现有行。
+                if private != prior[2] or prior[4] != room.key():
+                    sql("UPDATE flowerie_facts SET protected=?,source=? WHERE uid=?",
+                        (private, room.key(), prior[0]))
+                return prior[0], private
             if prior:
                 stamp = max(stamp, prior[3] + 0.000001)
+                try:
+                    src_row = sql("SELECT source FROM flowerie_fact_sources WHERE uid=?",
+                                  (prior[0],)).fetchone()
+                    existing_source = str(src_row[0]) if src_row else "legacy"
+                except Exception:  # noqa: BLE001 - 旧库缺少来源表时按 legacy 处理
+                    existing_source = "legacy"
+                from src.business.memory_decay import arbitrate
+
+                decision = arbitrate(
+                    existing_value=str(prior[1]), existing_source=existing_source,
+                    existing_at=float(prior[3]), incoming_value=text,
+                    incoming_source=str(source or "user"), now=stamp,
+                )
+                if not decision.replaces:
+                    return prior[0], int(prior[2])
             uid = uuid.uuid4().hex[:16]
             sql(
                 """UPDATE flowerie_facts SET status='expired',replaced_by=?
@@ -255,6 +280,12 @@ class SharedMemory:
                 VALUES(?,?,?,?,?,?,?,'current',?)""",
                 (uid, key, room.key(), slot, text, private, stamp, operation),
             )
+            try:
+                sql("INSERT INTO flowerie_fact_sources(uid,source) VALUES(?,?) "
+                    "ON CONFLICT(uid) DO UPDATE SET source=excluded.source",
+                    (uid, str(source or "user")))
+            except Exception:  # noqa: BLE001 - 来源表可选，失败不影响记忆写入
+                pass
             return uid, private
 
     def remove(self, owner, uid):
@@ -358,7 +389,7 @@ class SharedMemory:
                 _, body = MemoryParser().parse_memory_update(update, owner.actor)
                 if validate_memory_content(body) and not sensitive(body):
                     try:
-                        await asyncio.to_thread(self.save, owner, room, body)
+                        await asyncio.to_thread(self.save, owner, room, body, False, None, "model")
                     except Exception as exc:
                         logger.warning("personal_note_failed error=%s", type(exc).__name__)
             return (reply, update, *response[2:])

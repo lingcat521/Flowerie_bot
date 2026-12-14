@@ -1,7 +1,42 @@
 import ipaddress
 import json
 import re
+import socket
 from typing import Any, Optional, Tuple
+from urllib.parse import urlsplit
+
+
+def _normalize_host(host: Any) -> str:
+    text = str(host or "").strip().lower().rstrip(".")
+    if not text:
+        return ""
+    if ":" not in text and not text.isascii():
+        try:
+            text = text.encode("idna").decode("ascii")
+        except Exception:  # noqa: BLE001
+            pass
+    return text
+
+
+def _literal_ip(host: str):
+    """解析标准/简写 IPv4/IPv6 字面量；简写形式用 inet_aton 覆盖 127.1/整数/十六进制等。"""
+    text = str(host or "").strip().strip("[]")
+    try:
+        return ipaddress.ip_address(text)
+    except ValueError:
+        pass
+    if ":" not in text:
+        try:
+            return ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(text)))
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _looks_numeric_hostname(host: str) -> bool:
+    """形如 127.evil.com / 10.example.com / 0x7f.x 的主机名（数字开头的域名段）。"""
+    first = str(host or "").split(".", 1)[0]
+    return bool(first) and (first.isdigit() or first.lower().startswith("0x"))
 
 
 def check_image_url(url: str, allowed_hosts: Optional[list] = None) -> Tuple[bool, str]:
@@ -20,34 +55,31 @@ def check_image_url(url: str, allowed_hosts: Optional[list] = None) -> Tuple[boo
         return True, ""
     if not re.match(r"^https?://", url, re.IGNORECASE):
         return False, f"scheme_rejected:{url[:24]}"
-    from urllib.parse import urlparse
-    host = (urlparse(url).hostname or "").lower()
-    # loopback 放行（NapCat 本地图片就是 127.0.0.1——已知信任边界）：
-    # 覆盖整个 127.0.0.0/8 与 localhost / ::1
-    loopback = host in ("localhost", "::1") or (host or "").startswith("127.")
-    allowed = []
+    try:
+        host = _normalize_host(urlsplit(url).hostname or "")
+    except ValueError:
+        return False, "host_parse_failed"
+    if not host:
+        return False, "host_missing"
+    ip = _literal_ip(host)
+    # loopback 只认精确 localhost/::1 或真正的回环 IP 字面量（NapCat 本地图片）。
+    loopback = host in ("localhost", "localhost.localdomain") or bool(ip and ip.is_loopback)
+    allowed = {_normalize_host(h) for h in (allowed_hosts or []) if str(h or "").strip()}
     if allowed_hosts:
-        allowed = [str(h).lower() for h in allowed_hosts]
-    if allowed_hosts and not loopback and host not in allowed:
+        if host in allowed or loopback:
+            return True, ""
         return False, f"host_rejected:{host}"
-    if not allowed_hosts and not loopback:
-        # 默认（无白名单）：拒绝私网/链路本地/云元数据（SSRF 防线），放行公有 IP
-        try:
-            host_pure = host.split(":")[0]
-            if host_pure in ("localhost", "::1"):
-                return True, ""
-            if any(d in host_pure for d in (".local",)):
-                return False, "host_mDNS_private"
-            ip = None
-            try:
-                ip = ipaddress.ip_address(host_pure)
-            except ValueError:
-                pass
-            if ip is not None and (ip.is_private or ip.is_loopback or ip.is_link_local
-                                   or ip.is_reserved or ip.is_multicast):
-                return False, f"host_private:{host_pure}"
-        except Exception:  # noqa: BLE001 - 解析失败按拒绝处理
-            return False, "host_parse_failed"
+    if loopback:
+        return True, ""
+    if ip is None:
+        if host.endswith(".local") or host.endswith(".localhost"):
+            return False, "host_mDNS_private"
+        if _looks_numeric_hostname(host):
+            return False, f"host_numeric_rejected:{host}"
+        return True, ""
+    if (ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+        return False, f"host_private:{host}"
     return True, ""
 
 
@@ -82,10 +114,10 @@ def validate_mcp_server_url(url: str, allowed_hosts: Optional[list] = None) -> T
         return False, f"scheme_rejected:{scheme or 'none'}"
     if parts.username is not None or parts.password is not None:
         return False, "userinfo_rejected"
-    host = (parts.hostname or "").lower()
+    host = _normalize_host(parts.hostname or "")
     if not host:
         return False, "host_missing"
-    allowed = set((h or "").strip().lower() for h in (allowed_hosts or []))
+    allowed = {_normalize_host(h) for h in (allowed_hosts or []) if str(h or "").strip()}
     # 显式白名单：用户配置放行的主机/地址直接通过（信任边界由管理员明确建立）
     if host in allowed:
         return True, ""
@@ -93,19 +125,18 @@ def validate_mcp_server_url(url: str, allowed_hosts: Optional[list] = None) -> T
         return False, "loopback_rejected"
     if host == "0.0.0.0":
         return False, "wildcard_rejected"
-    # 字面量 IP：ipaddress 统一覆盖 IPv4/IPv6 的回环/私网/链路本地/组播/保留等
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
+    # 字面量 IP：ipaddress/inet_aton 统一覆盖 IPv4/IPv6 与 127.1/整数/十六进制简写
+    ip = _literal_ip(host)
     if ip is not None:
         if ip.is_loopback or ip.is_link_local or ip.is_private or ip.is_reserved \
                 or ip.is_multicast or ip.is_unspecified:
             return False, f"ip_rejected:{host}"
     else:
-        # 主机名形态：拒绝常见内网命名域后缀（DNS rebinding 目标域）
+        # 主机名形态：拒绝常见内网命名域后缀与数字开头的伪 IP 域名
         if host.endswith(".local") or host.endswith(".localhost"):
             return False, f"host_rejected:{host}"
+        if _looks_numeric_hostname(host):
+            return False, f"host_numeric_rejected:{host}"
     return True, ""
 
 
@@ -211,19 +242,24 @@ def validate_mcp_resolved_ips(host: str, ips: list, allowed_hosts: Optional[list
     """
     if not ips:
         return False, "dns_empty"
-    allowed = set((h or "").strip().lower() for h in (allowed_hosts or []))
+    host = _normalize_host(host)
+    allowed = {_normalize_host(h) for h in (allowed_hosts or []) if str(h or "").strip()}
     if host in allowed:
         return True, ""
+    valid = 0
     for raw in ips:
         try:
             ip = ipaddress.ip_address(str(raw).split("%")[0])
         except ValueError:
-            continue  # 解析不出有效 IP 的条目跳过（getaddrinfo 已保证是 IP）
+            continue
+        valid += 1
         if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
             ip = ip.ipv4_mapped  # ::ffff:127.0.0.1 → 127.0.0.1，按 IPv4 判断
         if ip.is_loopback or ip.is_link_local or ip.is_private or ip.is_reserved \
                 or ip.is_multicast or ip.is_unspecified:
             return False, f"dns_ip_rejected:{ip}"
+    if valid == 0:
+        return False, "dns_invalid"
     return True, ""
 
 

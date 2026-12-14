@@ -31,7 +31,9 @@ def archive_message(config, group_id: int, user_id: int, text: str, raw_time: in
         msg_time = datetime.fromtimestamp(raw_time)
         filename = os.path.join(group_dir, f"{msg_time.strftime('%Y-%m-%d')}.txt")
         time_str = msg_time.strftime("%H:%M:%S")
-        line = f"[{time_str}] 用户{user_id}：{text}\n"
+        # 单条消息必须占且只占一行：转义换行防伪造存档行/回放归属错乱
+        safe_text = str(text).replace("\r\n", "\n").replace("\r", "\n").replace("\n", "⏎")
+        line = f"[{time_str}] 用户{user_id}：{safe_text}\n"
         with open(filename, "a", encoding="utf-8") as f:
             f.write(line)
         # 存档治理：保留天数 + 每群目录大小上限（隐私数据不是无限堆积）

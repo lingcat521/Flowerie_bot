@@ -14,6 +14,7 @@ import re
 
 from aiohttp import web
 
+from src.plugins.permissions import webui_permission_granted
 from src.plugins.webui_loader import PluginWebuiPathError
 
 _PID_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -33,7 +34,7 @@ class PluginWebUIStaticMixin:
             return web.Response(status=404, text="not found")
         row = self._plugin_manager.get_plugin(pid) or {}
         approved = set(row.get("approved_permissions") or [])
-        if not row.get("enabled") or "web_ui" not in approved:
+        if not row.get("enabled") or not webui_permission_granted(approved, "webui.view"):
             return web.Response(status=404, text="not found")   # 不泄露存在性
         try:
             blob, mime = self._plugin_manager.plugin_webui_static_file(pid, rel)

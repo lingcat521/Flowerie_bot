@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from src.config_store.resolution import effective_report
 from src.config_store.schema import ConfigKey
-from src.config_store.store import ConfigStore
+from src.config_store.store import ConfigStore, is_secret_key
 from src.identity.models import AccountBinding, AccountRecord, ConnectionRecord, PlatformRecord
 from src.services.webui_render.assets import render_template
 from src.services.webui_render.graphics import flower, heading_art, icon, platform_symbol
@@ -127,7 +127,8 @@ def render_platform_page(*, body_html: str, nav: Sequence[Any], msg_html: str = 
         shell_sidebar_aria=request_tr("shell.sidebar.aria", "侧栏"),
         shell_skip_to_content=request_tr("shell.skip_to_content", "跳到正文"),
         shell_mobile_nav_label=request_tr("shell.mobile_nav.label", "导航"),
-        shell_mobile_nav_current=request_tr("shell.mobile_nav.current", "当前：" + page_title, nav_current=page_title),
+        shell_mobile_nav_current=request_tr(
+            "shell.mobile_nav.current", "当前：" + _esc(page_title), nav_current=_esc(page_title)),
         shell_footer=request_tr("shell.footer", f"花璃 · 管理后台 · 面板样式 #{PANEL_ASSET_VER}", css_rev=PANEL_ASSET_VER),
         navigation=navigation, mobile_navigation=mobile_navigation,
         nav_current=_esc(page_title), page_title=_esc(page_title), page_eyebrow=str(eyebrow),
@@ -533,9 +534,19 @@ def render_account_diagnostics(account: AccountRecord, platform: PlatformRecord,
 # --- 账号配置覆盖页（五级继承 + 来源标注 + revision 冲突 409 语义） ---
 
 
+def _mask_secret(value: Any, secret: bool) -> Any:
+    if not secret:
+        return value
+    return "<redacted>" if value not in (None, "") else ""
+
+
 def _value_input(key_meta: ConfigKey, current_value: Any, account_value: Any,
                  row_id: str) -> str:
     """按值类型渲染覆盖输入框；account_value 非空时预填账号作用域已写值。"""
+    if is_secret_key(key_meta.key):
+        # 密钥不回显、不进入 HTML 源码；留空表示保持原值。
+        return (f'<input type="password" name="value" id="{row_id}" value="" '
+                'autocomplete="new-password" placeholder="留空保持不变">')
     value = account_value if account_value is not None else current_value
     name = "value"
     if key_meta.value_type == "bool":
@@ -595,13 +606,15 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
         )
         if key_meta.description:
             parts.append(f'<div class="mcp-card-meta">{_esc(key_meta.description)}</div>')
+        secret = is_secret_key(key_meta.key)
         parts.append('<div class="mcp-card-meta">当前生效值：'
-                     f'<code>{_esc(report.get("effective_value"))}</code>（类型 {_esc(report.get("value_type"))}'
+                     f'<code>{_esc(_mask_secret(report.get("effective_value"), secret))}</code>'
+                     f'（类型 {_esc(report.get("value_type"))}'
                      f'{" · 可继承" if report.get("inheritable") else " · 只对这个账号生效"}）</div>')
         for level in levels:
             parts.append(
                 f'<div class="mcp-card-meta">{_level_badge(level)}{_esc(level.get("label"))}：'
-                f'<code>{_esc(level.get("value"))}</code></div>'
+                f'<code>{_esc(_mask_secret(level.get("value"), secret))}</code></div>'
             )
         if not env_managed:
             account_value = account_level.get("value") if account_level else None

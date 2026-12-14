@@ -38,6 +38,7 @@ from src.utils.message_analysis_config import ANALYSIS_API_KEYS, is_analysis_url
 from src.utils.password import hash_password, is_hashed_password, verify_password  # noqa: F401
 
 logger = get_logger(__name__)
+_BOOTSTRAP_REGISTER_LOCK = threading.Lock()
 _ENV_PENDING_WARNING = "配置已保存到数据库，.env 待同步，将在下次保存或重启时重试"
 
 
@@ -133,39 +134,41 @@ class ConfigService:
         之后登录优先使用这里保存的账号；.env 的 WEB_UI_USERNAME / WEB_UI_PASSWORD
         仅作未注册时的兜底。安全：密码只存 scrypt 哈希，**绝不写明文**，也不写入任何日志。
         """
-        if self.admin_initialized():
-            return False, "系统已完成初始化，公开注册已关闭（请用现有账号登录后在「用户状态」页修改）"
         # **先校验输入再 CAS**：非法输入绝不能把 bootstrap 状态锁死（否则系统将无法注册任何账号）
         username = (username or "").strip()
         if not (3 <= len(username) <= 32):
             return False, "用户名长度需 3~32 字符"
         if len(password or "") < 6:
             return False, "密码至少 6 位"
-        # 原子 CAS：只有一个请求能把 uninitialized→initialized（并发注册仅一个成功）
-        if not self.repository.try_mark_bootstrap_initialized():
-            # 行已被置位：若至今无凭据 → 上次初始化中断的残留状态，重置后重试一次
-            if self.repository.get_config("WEB_UI_PASSWORD") is None \
-                    and self.repository.get_config("WEB_UI_USERNAME") is None:
+        # 整个「检查 → CAS → 写凭据」串行化，避免并发请求看到空凭据把状态回滚后双重注册。
+        with _BOOTSTRAP_REGISTER_LOCK:
+            if self.admin_initialized():
+                return False, "系统已完成初始化，公开注册已关闭（请用现有账号登录后在「用户状态」页修改）"
+            # 原子 CAS：只有一个请求能把 uninitialized→initialized（并发注册仅一个成功）
+            if not self.repository.try_mark_bootstrap_initialized():
+                # 行已被置位：若至今无凭据 → 上次初始化中断的残留状态，重置后重试一次
+                if self.repository.get_config("WEB_UI_PASSWORD") is None \
+                        and self.repository.get_config("WEB_UI_USERNAME") is None:
+                    try:
+                        self.repository.mark_bootstrap_uninitialized()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if not self.repository.try_mark_bootstrap_initialized():
+                        return False, "系统正在初始化中（并发注册冲突），请稍后再试"
+                else:
+                    return False, "系统已完成初始化，公开注册已关闭（请用现有账号登录后在「用户状态」页修改）"
+            password_hash = hash_password(password)
+            try:
+                self.repository.set_config("WEB_UI_USERNAME", username)
+                self.repository.set_config("WEB_UI_PASSWORD", password_hash)
+            except Exception:  # noqa: BLE001 - 写库失败：完整回滚（凭据 + 状态），避免锁死
                 try:
+                    self.repository.delete_config("WEB_UI_USERNAME")
+                    self.repository.delete_config("WEB_UI_PASSWORD")
                     self.repository.mark_bootstrap_uninitialized()
                 except Exception:  # noqa: BLE001
                     pass
-                if not self.repository.try_mark_bootstrap_initialized():
-                    return False, "系统正在初始化中（并发注册冲突），请稍后再试"
-            else:
-                return False, "系统已完成初始化，公开注册已关闭（请用现有账号登录后在「用户状态」页修改）"
-        password_hash = hash_password(password)
-        try:
-            self.repository.set_config("WEB_UI_USERNAME", username)
-            self.repository.set_config("WEB_UI_PASSWORD", password_hash)
-        except Exception:  # noqa: BLE001 - 写库失败：完整回滚（凭据 + 状态），避免锁死
-            try:
-                self.repository.delete_config("WEB_UI_USERNAME")
-                self.repository.delete_config("WEB_UI_PASSWORD")
-                self.repository.mark_bootstrap_uninitialized()
-            except Exception:  # noqa: BLE001
-                pass
-            raise
+                raise
         try:
             setattr(self.config, "WEB_UI_USERNAME", username)
             setattr(self.config, "WEB_UI_PASSWORD", password_hash)

@@ -146,7 +146,9 @@ class XWorkflow:
                 logger.warning("账号 %s 拉取提及失败: HTTP %s（水位保持，下轮重拉）", aid, status)
             return []
 
-        new_tweets = await self._mentions.ingest(aid, tweets)
+        # 未翻完页时沿用既有行为：已返回页面先登记 seen，靠游标续扫；
+        # 最后一页暂不登记，等水位推进成功后再登记，避免水位写入失败丢事件。
+        new_tweets = await self._mentions.ingest(aid, tweets, mark_seen=bool(token))
         newest = cursor.newest if cursor else since_id
         for tweet in tweets:
             candidate = str(tweet.get("id") or "")
@@ -158,6 +160,8 @@ class XWorkflow:
             if newest and newest != since_id:
                 await self._mentions.set_watermark(aid, newest)
             self._cursors.pop(aid, None)
+            if new_tweets:
+                await self._mentions.mark_seen(aid, [str(t.get("id") or "") for t in new_tweets])
         logger.info("账号 %s 本轮新提及 %d 条（since_id=%s → %s）",
                     aid, len(new_tweets), since_id,
                     await self._mentions.get_watermark(aid))

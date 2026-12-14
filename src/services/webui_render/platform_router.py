@@ -31,7 +31,7 @@ from aiohttp import web
 
 from src.business.desk import Desk
 from src.config_store.schema import SCOPE_ACCOUNT
-from src.config_store.store import ConfigConflictError, EnvManagedError
+from src.config_store.store import ConfigConflictError, EnvManagedError, is_secret_key
 from src.identity.models import (
     AccountBinding,
     AccountRecord,
@@ -1140,6 +1140,10 @@ async def handle_config_save(request: web.Request) -> web.Response:
     key = str(form.get("key", "")).strip()
     value = _config_value(form)
     revision = _form_revision(form)
+    if is_secret_key(key) and str(value).strip() == "":
+        raise web.HTTPFound(
+            f"{account_page_url(platform.platform_id, account.account_id)}/{ACCOUNT_PAGE_CONFIG}"
+            f"?msg={quote('未填写新值，保持原配置不变')}")
     try:
         services.config_store.set(SCOPE_ACCOUNT, account.account_id, key, value,
                                   expect_revision=revision, actor="webui")
@@ -1240,12 +1244,13 @@ async def handle_insight(request: web.Request) -> web.Response:
             mentioned=str(form.get("mentioned") or "") == "yes",
             direct=str(form.get("mentioned") or "") == "yes",
             is_question=looks_like_question(dry_text),
+            has_task=str(form.get("has_task") or "") == "yes",
             quiet=str(form.get("quiet") or "") == "yes",
         )
         result = plan(signal)
         dry_result = {"action": result.action, "reason": result.reason, "trace": result.trace()}
         try:
-            TraceLog(store).record(account.account_id, "dry-run", signal, result)
+            TraceLog(store).record("r:" + scope, "dry-run", signal, result)
         except Exception:  # noqa: BLE001 - 试算日志写失败不影响返回
             pass
         section = "replies"
@@ -1253,16 +1258,27 @@ async def handle_insight(request: web.Request) -> web.Response:
     facts = []
     if section == "memory":
         try:
+            from src.business.memory_decay import access_by_refs, rank
+            from src.business.store import Room
+
+            source_keys = {str(account.account_id)}
+            if ":" in str(scope):
+                source_keys.add(str(scope).split(":", 1)[1])
             with store.transaction(write=False) as sql:
                 rows = sql(
-                    """SELECT uid,body,written,protected,status FROM flowerie_facts
-                       WHERE source LIKE ? ORDER BY written DESC LIMIT 200""",
-                    ('%"' + account.account_id + "|%",),
+                    """SELECT uid,body,written,protected,status,source FROM flowerie_facts
+                       ORDER BY written DESC LIMIT 2000""",
                 ).fetchall()
-            try:
-                from src.business.memory_decay import access_map, rank
 
-                access = access_map(store, account.account_id)
+            def _belongs(source):
+                try:
+                    return Room.parse(str(source)).session.account_id in source_keys
+                except Exception:  # noqa: BLE001 - 兼容非 Room.key 格式的历史行
+                    return any('"' + key + "|" in str(source) for key in source_keys)
+
+            selected = [r for r in rows if _belongs(r[5]) and (r[4] or "current") == "current"]
+            try:
+                access = access_by_refs(store, [r[0] for r in selected])
             except Exception:  # noqa: BLE001 - 访问表缺失时按零次访问处理
                 access = {}
 
@@ -1276,8 +1292,23 @@ async def handle_insight(request: web.Request) -> web.Response:
                     self.accessed, self.count = at, count
                     self.summary = text[:40]
 
-            live = [_Row(r[0], str(r[1] or ""), float(r[2] or 0), bool(r[3]))
-                    for r in rows if (r[4] or "current") == "current"]
+                def baseline(self):
+                    return max(self.written or 0.0, self.accessed or 0.0)
+
+            live = [_Row(r[0], str(r[1] or ""), float(r[2] or 0), bool(r[3])) for r in selected]
+            for ref, body, written, protected in _legacy_memory_rows(request, scope, platform.platform_id):
+                live.append(_Row(ref, body, written, protected))
+            if live:
+                missing_refs = [r.ref for r in live if r.ref and r.ref not in access]
+                if missing_refs:
+                    try:
+                        access.update(access_by_refs(store, missing_refs))
+                    except Exception:  # noqa: BLE001
+                        pass
+                    for row in live:
+                        if row.ref in missing_refs:
+                            at, count = access.get(row.ref, (0.0, 0))
+                            row.accessed, row.count = at, count
             facts = rank(live, time.time())
         except Exception:  # noqa: BLE001 - 读失败按空态展示，不阻断页面
             facts = []
@@ -1285,7 +1316,7 @@ async def handle_insight(request: web.Request) -> web.Response:
     traces = []
     if section == "replies":
         try:
-            traces = TraceLog(store).recent(account.account_id)
+            traces = TraceLog(store).recent("r:" + scope)
         except Exception:  # noqa: BLE001
             traces = []
 
@@ -1315,24 +1346,70 @@ async def handle_insight(request: web.Request) -> web.Response:
         try:
             from src.business.fan_profile import FanProfiles
 
-            fans = FanProfiles(store).top(scope)
+            profiles = FanProfiles(store)
+            fans = profiles.top(scope)
+            if not fans:
+                for fallback_key in (account.account_id,
+                                     "%s:%s" % (platform.platform_id, account.account_id)):
+                    if fallback_key != scope:
+                        fans = profiles.top(fallback_key)
+                        if fans:
+                            break
         except Exception:  # noqa: BLE001
             fans = ()
 
     trends = ()
     if section == "trends":
         try:
+            import json as _json
+            from datetime import datetime as _dt
+
             from src.business.x_trend import Mention, trend
 
+            items = []
             with store.transaction(write=False) as sql:
-                rows = sql(
-                    """SELECT external_id,text,created FROM flowerie_mentions
-                       WHERE account=? ORDER BY created DESC LIMIT 500""",
-                    (scope,),
-                ).fetchall()
-            items = [Mention(tid=str(r[0]), text=str(r[1] or ""), created=float(r[2] or 0))
-                     for r in rows]
-            trends = trend(items, window_seconds=7 * 86400)
+                try:
+                    rows = sql(
+                        """SELECT external_id,text,created,author FROM flowerie_mentions
+                           WHERE account IN (?,?) ORDER BY created DESC LIMIT 500""",
+                        (scope, account.account_id),
+                    ).fetchall()
+                except Exception:  # noqa: BLE001 - 历史库缺 author 列时降级
+                    rows = sql(
+                        """SELECT external_id,text,created FROM flowerie_mentions
+                           WHERE account IN (?,?) ORDER BY created DESC LIMIT 500""",
+                        (scope, account.account_id),
+                    ).fetchall()
+                    rows = [(r[0], r[1], r[2], "") for r in rows]
+                items = [Mention(tid=str(r[0]), text=str(r[1] or ""), created=float(r[2] or 0),
+                                 author=str(r[3] or "")) for r in rows]
+                if not items and platform.platform_id == "x":
+                    try:
+                        x_rows = sql(
+                            """SELECT key_id,data,changed FROM flowerie_x
+                               WHERE account=? AND kind='post' ORDER BY changed DESC LIMIT 500""",
+                            (account.account_id,),
+                        ).fetchall()
+                    except Exception:  # noqa: BLE001 - X 尚未使用过时无该表
+                        x_rows = []
+                    for key_id, raw_data, changed in x_rows:
+                        try:
+                            data = _json.loads(raw_data or "{}")
+                        except Exception:  # noqa: BLE001
+                            continue
+                        created = 0.0
+                        created_at = str(data.get("created") or "")
+                        if created_at:
+                            try:
+                                created = _dt.fromisoformat(created_at.replace("Z", "+00:00")).timestamp()
+                            except ValueError:
+                                created = 0.0
+                        if created <= 0:
+                            created = float(changed or 0)
+                        items.append(Mention(tid=str(key_id), text=str(data.get("text") or ""),
+                                             created=created, author=str(data.get("author") or "")))
+            min_authors = 2 if any(m.author for m in items) else 1
+            trends = trend(items, window_seconds=7 * 86400, min_authors=min_authors)
         except Exception:  # noqa: BLE001 - 表缺失或无数据时按空态展示
             trends = ()
 
@@ -1368,7 +1445,8 @@ async def handle_media(request: web.Request) -> web.Response:
                      current_platform=platform.platform_id, current_account=account.account_id)
 
     library = MediaLibrary(biz.store)
-    scope = _insight_scope(services, account)
+    # 归属键用不可变的 平台:账号ID，不随 binding.self_identity 变化而漂移。
+    scope = "%s:%s" % (platform.platform_id, account.account_id)
     notice, errored = "", False
 
     if request.method == "POST":
@@ -1390,10 +1468,11 @@ async def handle_media(request: web.Request) -> web.Response:
             elif len(data) > MAX_UPLOAD:
                 notice, errored = "文件超过大小上限", True
             else:
-                name = str(form.get("name") or getattr(upload, "filename", "") or "")[:200]
+                filename = str(getattr(upload, "filename", "") or "")
+                name = str(form.get("name") or filename or "")[:200]
                 try:
                     library.register(
-                        data, kind=_guess_kind(name), origin_platform=platform.platform_id,
+                        data, kind=_guess_kind(filename or name), origin_platform=platform.platform_id,
                         origin_account=scope, origin_room="",
                         name=name or "未命名素材",
                         private=str(form.get("private") or "") == "yes",
@@ -1402,10 +1481,11 @@ async def handle_media(request: web.Request) -> web.Response:
                 except ValueError as exc:
                     notice, errored = str(exc), True
         elif action == "share":
+            room = str(form.get("room") or "")[:120]
             result = library.share(
                 str(form.get("aid") or ""), platform=platform.platform_id, account=scope,
-                room=str(form.get("room") or "")[:120],
-                private_room=str(form.get("private_room") or "") == "yes",
+                room=room,
+                private_room=_room_is_private(biz, account, room),
             )
             notice, errored = _share_notice(result.reason), result.refused
         elif action == "revoke":
@@ -1421,6 +1501,72 @@ async def handle_media(request: web.Request) -> web.Response:
                         items=_media_items(library, scope), notice=notice, errored=errored)
     return _page(request, body, page_title=_ctx().tr("nav.account_page.media"),
                  current_platform=platform.platform_id, current_account=account.account_id)
+
+
+def _legacy_memory_rows(request, scope: str, platform_id: str) -> list:
+    """旧单实例 QQ 的 MemoryManager 记忆（data/memory.db），供洞察页合并展示。"""
+    if platform_id != "qq":
+        return []
+    server = app_get(request, "webui_server")
+    config = getattr(server, "config", None)
+    bot_qq = str(getattr(config, "BOT_QQ", "") or "").strip()
+    if not bot_qq or str(scope) != "qq:" + bot_qq:
+        return []
+    manager = getattr(server, "_memory_manager", None)
+    repository = getattr(manager, "repository", None)
+    lister = getattr(repository, "iter_user_groups", None)
+    reader = getattr(repository, "personal_rows", None)
+    if not callable(lister) or not callable(reader):
+        return []
+    from src.business.privacy import sensitive
+    from src.business.store import fingerprint
+
+    out = []
+    seen_users = set()
+    try:
+        pairs = lister()
+    except Exception:  # noqa: BLE001
+        return []
+    for raw_user, _gid in pairs or ():
+        user = str(raw_user)
+        if user in seen_users:
+            continue
+        seen_users.add(user)
+        if len(seen_users) > 100:
+            break
+        try:
+            records = reader(int(raw_user) if str(raw_user).lstrip("-").isdigit() else raw_user)
+        except Exception:  # noqa: BLE001
+            continue
+        for gid, body, stamp, _source, status, _attribute, note_id in records:
+            if status != "current" or not body:
+                continue
+            ref = ("legacy:%s:%s" % (user, note_id) if note_id
+                   else "legacy:%s:%s" % (user, fingerprint(str(gid), str(body))[:16]))
+            text = str(body)
+            out.append((ref, text, float(stamp or 0), bool(sensitive(text))))
+            if len(out) >= 2000:
+                return out
+    return out
+
+
+def _room_is_private(biz, account, room: str) -> bool:
+    """服务端判定目标会话是否私聊（不信任表单 checkbox）。查不到会话一律按非私聊处理。"""
+    room = str(room or "").strip()
+    if not room:
+        return False
+    repository = getattr(biz, "repository", None)
+    lister = getattr(repository, "list_sessions_by_account", None)
+    if not callable(lister):
+        return False
+    try:
+        sessions = lister(account.account_id, limit=500)
+    except Exception:  # noqa: BLE001
+        return False
+    for session in sessions or ():
+        if str(getattr(session, "external_id", "")) == room or str(getattr(session, "session_key", "")) == room:
+            return str(getattr(session, "conversation_type", "")) == "private"
+    return False
 
 
 def _media_items(library, scope: str) -> list:

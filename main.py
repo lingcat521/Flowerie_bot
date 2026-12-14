@@ -590,6 +590,7 @@ async def main():
                 web_ui._business_runtime_resolver = _assembler.get
                 web_ui._business_store = _work_store  # 洞察页：事实/决策/表情统计同库
             message_router.insight = _insight
+            _account_router.insight = _insight
 
             # B5a：有 reverse_ws 装配账号才启动多账号服务（独立端口，与存量
             # ws_server 共存；shutdown 挂 ingress 栈，与 ws_server.shutdown
@@ -761,7 +762,9 @@ async def main():
                     _webhook_server = WebhookIngressServer(
                         _conn_manager,
                         host=str(getattr(config, "WS_HOST", "127.0.0.1") or "127.0.0.1"),
-                        port=int(getattr(config, "FLOWERIE_WEBHOOK_PORT", 0) or 0))
+                        port=int(getattr(config, "FLOWERIE_WEBHOOK_PORT", 0) or 0),
+                        routes_by_path=_assembler.webhook_routes(),
+                        required_token=str(getattr(config, "WS_TOKEN", "") or ""))
                     try:
                         await _webhook_server.start()
                         ingress.push_async_callback(_close_owned, _webhook_server.stop)

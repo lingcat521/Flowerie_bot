@@ -452,6 +452,11 @@ async def test_shared_http_pool_keeps_request_specific_timeouts():
     fp = _decoder()
     fp.config.HTTP_API_BASE = "http://127.0.0.1:3000"
     fp._client = Client()
+
+    async def _fixed_dns(host, port):
+        return ["93.184.216.34"]
+
+    fp._resolve_ips = _fixed_dns
     text, _, found = await fp.extract_forward_messages([
         {"type": "forward", "data": {"id": "forward-1"}},
     ])

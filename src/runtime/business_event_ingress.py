@@ -253,8 +253,12 @@ class BusinessEventDispatcher:
                     )
                     if recorded and self._insight is not None and runtime.platform_id == "instagram":
                         try:
+                            from src.business.insight_recorder import account_scope
+
+                            fan_scope = account_scope(
+                                runtime.platform_id, account_id, getattr(event, "self_identity", None))
                             self._insight.on_fan_event(
-                                account_id, str(getattr(event, "actor_id", "") or ""),
+                                fan_scope, str(getattr(event, "actor_id", "") or ""),
                                 session_key.conversation_type, str(getattr(event, "text", "") or ""),
                             )
                         except Exception:  # noqa: BLE001 - 统计失败不影响事件处理

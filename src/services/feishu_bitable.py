@@ -8,8 +8,10 @@ a local validation error instead of an opaque 4xx from the platform.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
+from urllib.parse import quote
 
 #: Supported field types. Anything else is rejected rather than coerced.
 FIELD_TYPES = ("text", "number", "date", "single_select", "multi_select", "checkbox")
@@ -41,18 +43,26 @@ class Field:
             return str(value)[:2000]
         if self.kind == "number":
             try:
-                return float(value)
+                number = float(value)
             except (TypeError, ValueError):
                 raise BitableError("field %s expects a number" % self.name, code="field_value") from None
+            if not math.isfinite(number):
+                raise BitableError("field %s expects a finite number" % self.name, code="field_value")
+            return number
         if self.kind == "date":
             try:
                 stamp = float(value)
             except (TypeError, ValueError):
                 raise BitableError("field %s expects a unix timestamp" % self.name,
                                    code="field_value") from None
+            if not math.isfinite(stamp):
+                raise BitableError("field %s expects a finite timestamp" % self.name, code="field_value")
             if stamp < 0:
                 raise BitableError("field %s date must be positive" % self.name, code="field_value")
-            return int(stamp * 1000)
+            try:
+                return int(stamp * 1000)
+            except (OverflowError, ValueError):
+                raise BitableError("field %s date out of range" % self.name, code="field_value") from None
         if self.kind == "single_select":
             text = str(value)
             if self.options and text not in self.options:
@@ -68,7 +78,18 @@ class Field:
                     raise BitableError("field %s options %r not allowed" % (self.name, bad),
                                        code="field_value")
             return out
-        return bool(value)
+        # checkbox：显式解析常见布尔表示，不能把字符串 "false"/"0" 当成 True。
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("true", "1", "yes", "on", "是"):
+                return True
+            if text in ("false", "0", "no", "off", "否", ""):
+                return False
+        raise BitableError("field %s expects a boolean" % self.name, code="field_value")
 
 
 @dataclass
@@ -97,7 +118,8 @@ class Bitable:
         return out
 
     async def _call(self, method: str, suffix: str, *, body=None, query=None) -> dict:
-        path = "/open-apis/bitable/v1/apps/%s/tables/%s%s" % (self.app_token, self.table_id, suffix)
+        path = "/open-apis/bitable/v1/apps/%s/tables/%s%s" % (
+            quote(str(self.app_token), safe=""), quote(str(self.table_id), safe=""), suffix)
         try:
             data = await self.transport(method, path, query, body)
         except BitableError:
@@ -109,14 +131,22 @@ class Bitable:
             raise BitableError("platform returned a non-object payload", code="platform")
         code = data.get("code", 0)
         if code not in (0, None):
+            try:
+                status = int(code)
+            except (TypeError, ValueError):
+                status = 0
             raise BitableError(str(data.get("msg") or "platform error"),
-                               code="platform", status=int(code))
+                               code="platform", status=status)
         return data
 
     async def list_records(self, *, page_size: int = 100, page_token: str = "") -> dict:
-        if not 1 <= int(page_size) <= 500:
+        try:
+            size = int(page_size)
+        except (TypeError, ValueError):
+            raise BitableError("page_size must be 1..500", code="page_size") from None
+        if not 1 <= size <= 500:
             raise BitableError("page_size must be 1..500", code="page_size")
-        query = {"page_size": int(page_size)}
+        query = {"page_size": size}
         if page_token:
             query["page_token"] = str(page_token)
         data = await self._call("GET", "/records", query=query)
@@ -136,13 +166,14 @@ class Bitable:
         if not record_id:
             raise BitableError("record_id is required", code="record_id")
         fields = self.validate_record(values)
-        data = await self._call("PUT", "/records/%s" % record_id, body={"fields": fields})
+        safe_id = quote(str(record_id), safe="")
+        data = await self._call("PUT", "/records/%s" % safe_id, body={"fields": fields})
         return (data.get("data") or {}).get("record") or {}
 
     async def delete_record(self, record_id: str) -> bool:
         if not record_id:
             raise BitableError("record_id is required", code="record_id")
-        await self._call("DELETE", "/records/%s" % record_id)
+        await self._call("DELETE", "/records/%s" % quote(str(record_id), safe=""))
         return True
 
 
@@ -178,7 +209,13 @@ def http_transport(token_provider, base: str = "https://open.feishu.cn"):
             raise BitableError(
                 "http %d: %s" % (response.status_code, response.text[:200]),
                 code="http", status=response.status_code)
-        return response.json()
+        try:
+            payload = response.json()
+        except Exception as exc:  # noqa: BLE001 - 非 JSON 响应统一转平台错误
+            raise BitableError("invalid json response: %s" % type(exc).__name__, code="http") from exc
+        if not isinstance(payload, dict):
+            raise BitableError("platform returned a non-object payload", code="platform")
+        return payload
 
     return call
 

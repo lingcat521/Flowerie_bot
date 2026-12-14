@@ -341,7 +341,11 @@ class MultiAccountWSServer:
             await self._reject(state, "token resolver unavailable")
             return False
         try:
-            ok = bool(resolver(token))
+            checker = getattr(resolver, "check_account", None)
+            if callable(checker):
+                ok = bool(checker(account, token))
+            else:
+                ok = bool(resolver(token))
         except Exception as exc:  # noqa: BLE001 - 校验器异常按拒绝处理，不拖垮连接处理
             logger.exception("auth_token_resolver 抛异常，按拒绝处理 account=%s: %s", account, exc)
             ok = False

@@ -170,10 +170,16 @@ def test_default_action_override_for_forms_and_buttons():
     out_form = render_plugin_dsl(form, default_action="/panel/plugins/webui/demo/home")
     assert 'action="/panel/plugins/webui/demo/home"' in out_form
 
-    # 节点自带 post/action 优先于默认值
-    custom = {"type": "button", "text": "跑", "action": "run", "post": "/panel/custom"}
+    # 节点自带 post/action 优先于默认值（但仍限制在本插件 WebUI 前缀内）
+    custom = {"type": "button", "text": "跑", "action": "run",
+              "post": "/panel/plugins/webui/demo/custom"}
     out_custom = render_plugin_dsl(custom, default_action="/panel/plugins/webui/demo/home")
-    assert 'action="/panel/custom"' in out_custom
+    assert 'action="/panel/plugins/webui/demo/custom"' in out_custom
+    # 跨端点（宿主管理端点）不被允许，回退到默认地址
+    evil = {"type": "button", "text": "跑", "action": "run", "post": "/panel/plugins/enable"}
+    out_evil = render_plugin_dsl(evil, default_action="/panel/plugins/webui/demo/home")
+    assert 'action="/panel/plugins/enable"' not in out_evil
+    assert 'action="/panel/plugins/webui/demo/home"' in out_evil
 
     # contextvar 必须复位：下一次不传参时仍是历史默认值
     assert 'action="/panel/plugin-actions"' in render_plugin_dsl(btn)

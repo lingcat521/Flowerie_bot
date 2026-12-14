@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+from src.plugins.permissions import webui_permission_granted
+from src.plugins.webui_host import WEBUI_MAX_UPLOAD
 from src.services.web_ui_assets import render_plugin_tab
 from src.transport.webui_lifecycle import read_upload_form
 from src.utils.logging_setup import get_logger
@@ -15,6 +17,22 @@ from src.utils.logging_setup import get_logger
 logger = get_logger(__name__)
 
 _MAX_UPLOAD_READ = 6 * 1024 * 1024  # 上传读取兜底上限（安装器内另有 ZIP 大小校验）
+_UPLOAD_CHUNK = 64 * 1024
+
+
+async def _read_part_bounded(part, limit: int):
+    """按块读取 multipart 片段；超过 limit 立即返回 None（不把整块读进内存）。"""
+    chunks = []
+    total = 0
+    while True:
+        chunk = await part.read_chunk(_UPLOAD_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 class PluginPanelMixin:
@@ -36,7 +54,7 @@ class PluginPanelMixin:
             for prow in self._plugin_manager.list_plugins():
                 if not prow.get("enabled"):
                     continue
-                if "web_ui" not in (prow.get("approved_permissions") or []):
+                if not webui_permission_granted(prow.get("approved_permissions") or [], "webui.view"):
                     continue
                 try:
                     pm = self._plugin_manager._manifest_of(prow)
@@ -69,6 +87,9 @@ class PluginPanelMixin:
         if not self._webui_files_approved(pid):
             return web.HTTPFound("/panel?tab=plugins&err=1&msg="
                                  + quote("插件未批准 web_ui.files 权限"))
+        if request.content_length and request.content_length > WEBUI_MAX_UPLOAD + 1024 * 1024:
+            return web.HTTPFound(
+                f"/panel/plugins/webui/{pid}/{page}?err=1&msg=" + quote("上传拒绝: 文件超过 10MB 上限"))
         reader = await request.multipart()
         saved = []
         try:
@@ -77,10 +98,14 @@ class PluginPanelMixin:
                 if part is None:
                     break
                 if part.name != "file":
-                    await part.read()
+                    await _read_part_bounded(part, 64 * 1024)
                     continue
                 fname = part.filename or ""
-                blob = await part.read()
+                blob = await _read_part_bounded(part, WEBUI_MAX_UPLOAD)
+                if blob is None:
+                    return web.HTTPFound(
+                        f"/panel/plugins/webui/{pid}/{page}?err=1&msg="
+                        + quote("上传拒绝: 文件超过 10MB 上限"))
                 try:
                     name, size = self._plugin_manager.webui_save_upload(pid, fname, blob)
                     saved.append(name)
@@ -154,7 +179,8 @@ class PluginPanelMixin:
                 from src.services.webui_render.plugin_dsl import render_plugin_dsl
                 content_html = render_plugin_dsl(
                     result.get("dsl"),
-                    default_action="/panel/plugins/webui/%s/%s" % (pid, page))
+                    default_action="/panel/plugins/webui/%s/%s" % (pid, page),
+                    action_prefix="/panel/plugins/webui/%s/" % pid)
         tabs = []
         try:
             manifest = self._plugin_manager._manifest_of(plugin_row)
@@ -174,7 +200,8 @@ class PluginPanelMixin:
         # 即便净化器漏掉某个构造，浏览器也不会执行它（纵深防御）。
         csp = ("default-src 'none'; style-src 'self' 'unsafe-inline'; "
                "img-src 'self' data:; font-src 'self'; "
-               "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+               "form-action /panel/plugins/webui/%s/; base-uri 'none'; frame-ancestors 'none'"
+               % pid)
         return web.Response(text=html, content_type="text/html", charset="utf-8",
                             headers={"Content-Security-Policy": csp,
                                      "X-Content-Type-Options": "nosniff",

@@ -81,7 +81,9 @@ msgstr "Tentar novamente"
 
 #. {n} item
 msgid "{n} item"
-msgstr "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} item"
+msgstr[1] "{n} itens"
 
 #. greeting
 msgid "greeting"

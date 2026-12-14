@@ -19,6 +19,58 @@ def _tail(items, count):
     return list(reversed(list(islice(reversed(items), count))))
 
 
+def build_context_text(config, msgs, digest_checkpoint=None) -> str:
+    """共享的上下文文本构建 + MAX_AI_INPUT_CHARS 预算选择（ContextManager / AccountScope 同口径）。
+
+    - 摘要 checkpoint 作为既定背景头部（清洗后）
+    - 消息逐条清洗成 `[idx] 用户/机器人: 文本`
+    - 超限时优先保留最近对话，并按关键词重合保留被刷走的旧句，同时为摘要头部留空间
+    """
+    lines = []
+    head = ""
+    if digest_checkpoint:
+        cp_text, _ = sanitize_untrusted_text(str(digest_checkpoint))
+        if cp_text.strip():
+            head = "[近期群聊摘要（既定背景，不用复述）]\n" + cp_text + "\n\n"
+    for idx, m in enumerate(msgs, 1):
+        who = "机器人(花璃)" if m.get("is_bot", False) else f"用户{m.get('user_id', 0)}"
+        msg_text, _ = sanitize_untrusted_text(str(m.get("message", "")))
+        lines.append(f"[{idx}] {who}: {msg_text}")
+    text = head + "\n".join(lines)
+    limit = max(500, int(getattr(config, "MAX_AI_INPUT_CHARS", 8000)))
+    if len(text) <= limit or not lines:
+        return text
+    query = terms(str(msgs[-1].get("message", ""))) if msgs else set()
+    author = msgs[-1].get("user_id") if msgs else None
+    prefix = head[:limit // 6].rstrip() if head else ""
+    space = limit - len(prefix) - bool(prefix)
+    selected = set()
+
+    def include(index):
+        nonlocal space
+        cost = len(lines[index]) + bool(selected)
+        if index not in selected and cost <= space:
+            selected.add(index)
+            space -= cost
+
+    for i in range(len(lines) - 1, -1, -1):
+        if space - len(lines[i]) <= limit // 3 and selected:
+            break
+        include(i)
+    if query:
+        scored = []
+        for i, msg in enumerate(msgs):
+            if i not in selected:
+                overlap = len(query & terms(str(msg.get("message", ""))))
+                if overlap:
+                    scored.append((overlap, msg.get("user_id") == author, i))
+        for _, _, i in sorted(scored, reverse=True):
+            include(i)
+    for i in range(len(lines) - 1, -1, -1):
+        include(i)
+    return "\n".join(([prefix] if prefix else []) + [lines[i] for i in sorted(selected)])
+
+
 class ContextManager:
     """群的上下文管理：GroupState 生命周期、上下文读写、崩溃备份、接话概率、重复回复过滤。"""
 
@@ -56,55 +108,8 @@ class ContextManager:
 
     def get_context_text(self, group_id: int, max_messages: int = 150) -> str:
         state = self.get_group_state(group_id)
-        msgs = list(state.context)[-max_messages:] if max_messages > 0 else []
-        lines = []
-        head = ""
-        cp = getattr(state, "digest_checkpoint", None)
-        if cp:
-            # 摘要是跨天持久内容：同样按不可信数据清洗后再进上下文
-            cp_text, _ = sanitize_untrusted_text(str(cp))
-            if cp_text.strip():
-                head = "[近期群聊摘要（既定背景，不用复述）]\n" + cp_text + "\n\n"
-
-        for idx, m in enumerate(msgs, 1):
-            who = "机器人(花璃)" if m.get("is_bot", False) else f"用户{m.get('user_id', 0)}"
-            # 代码层防注入：历史消息按不可信数据处理，清洗后再进上下文
-            msg_text, _ = sanitize_untrusted_text(str(m.get("message", "")))
-            lines.append(f"[{idx}] {who}: {msg_text}")
-        text = head + "\n".join(lines)
-        limit = max(500, int(getattr(self.config, "MAX_AI_INPUT_CHARS", 8000)))
-        if len(text) <= limit or not lines:
-            return text
-        # 热闹群里保住最近的对话，同时为被刷走的同话题原话和摘要留空间。
-        query = terms(str(msgs[-1].get("message", "")))
-        author = msgs[-1].get("user_id")
-        prefix = head[:limit // 6].rstrip() if head else ""
-        space = limit - len(prefix) - bool(prefix)
-        selected = set()
-
-        def include(index):
-            nonlocal space
-            cost = len(lines[index]) + bool(selected)
-            if index not in selected and cost <= space:
-                selected.add(index)
-                space -= cost
-
-        for i in range(len(lines) - 1, -1, -1):
-            if space - len(lines[i]) <= limit // 3 and selected:
-                break
-            include(i)
-        if query:
-            scored = []
-            for i, msg in enumerate(msgs):
-                if i not in selected:
-                    overlap = len(query & terms(str(msg.get("message", ""))))
-                    if overlap:
-                        scored.append((overlap, msg.get("user_id") == author, i))
-            for _, _, i in sorted(scored, reverse=True):
-                include(i)
-        for i in range(len(lines) - 1, -1, -1):
-            include(i)
-        return "\n".join(([prefix] if prefix else []) + [lines[i] for i in sorted(selected)])
+        msgs = _tail(state.context, max_messages) if max_messages > 0 else []
+        return build_context_text(self.config, msgs, getattr(state, "digest_checkpoint", None))
 
 
 

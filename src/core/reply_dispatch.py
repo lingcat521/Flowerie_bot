@@ -10,6 +10,7 @@ Overflow fragments are buffered and sent after a 4-6s delay each.
 """
 import asyncio
 import inspect
+import os
 import random
 import time
 from typing import Optional
@@ -71,15 +72,7 @@ class ReplyDispatchMixin:
                     self.policy_engine.add_context(group_id, 0, reply_text or "[表情包]", is_bot=True)
                     self.policy_engine.add_recent_reply(group_id, reply_text or "[表情包]")
                     logger.info("Sticker sent: %s", sticker_path, extra={"event": "sticker_selected"})
-                    insight = getattr(self, "insight", None)
-                    if insight is not None:
-                        try:
-                            import os as _os
-
-                            insight.on_sticker_sent(
-                                self._insight_scope(), _os.path.basename(str(sticker_path)) or "sticker")
-                        except Exception:  # noqa: BLE001 - 统计失败不影响发送结果
-                            pass
+                    self._record_sticker_sent(sticker_path)
                 return bool(success)
 
         success = await self._send_reply(reply, group_id=group_id)
@@ -183,6 +176,7 @@ class ReplyDispatchMixin:
         if not path:
             return
         if await self._deliver_image(group_id, None, path):
+            self._record_sticker_sent(path)
             logger.info("sticker_attached group=%s file=%s", group_id, pick["filename"],
                         extra={"event": "sticker_attached"})
 
@@ -202,6 +196,7 @@ class ReplyDispatchMixin:
                 continue
             if await self._deliver_image(group_id, None, path):
                 ok_any = True
+                self._record_sticker_sent(path)
                 try:
                     self.policy_engine.record_bot_reply(group_id)
                     self.policy_engine.add_context(group_id, 0, "[表情包]", is_bot=True)
@@ -220,11 +215,13 @@ class ReplyDispatchMixin:
             await asyncio.sleep(random.uniform(_OVERFLOW_MIN_DELAY, _OVERFLOW_MAX_DELAY))
             try:
                 _sm = getattr(self, "sticker_manager", None)
+                sticker_record = None
                 if _sm is not None and _sm.is_enabled() and "[STICKER:" in str(msg):
                     _path = _sm.extract_sticker(str(msg))
                     if _path and _sm.can_send(group_id or 0):
                         _txt = _sm.strip_sticker_marker(str(msg))
                         msg = (_txt or None, _path)  # 图片发送元组
+                        sticker_record = _path
                 if isinstance(msg, tuple):
                     ok = await self._deliver_image(group_id, msg[0], msg[1]) if group_id else False
                     msg = msg[0] or "[表情包]"
@@ -233,32 +230,58 @@ class ReplyDispatchMixin:
                 else:
                     ok = await self.sender.send_private_message(user_id, msg)
                 if ok:
+                    if sticker_record:
+                        self._record_sticker_sent(sticker_record)
                     self.policy_engine.record_bot_reply(target)
                     self.policy_engine.add_context(target, 0, msg, is_bot=True)
                     self.policy_engine.add_recent_reply(target, msg)
             except Exception:
                 logger.warning("overflow send failed: %s", str(msg)[:60])
 
-    def _should_reply(self, msg, *, named=None) -> bool:
+    def _insight_scope(self) -> str:
+        """账号作用域键（与 InsightRecorder/WebUI 的 平台:外部身份 口径一致）。"""
+        from src.business.insight_recorder import scope_of
+        return scope_of(self.config)
+
+    def _record_sticker_sent(self, sticker_path) -> None:
+        insight = getattr(self, "insight", None)
+        if insight is None:
+            return
+        try:
+            name = os.path.basename(str(sticker_path)) or "sticker"
+            insight.on_sticker_sent(self._insight_scope(), name)
+        except Exception:  # noqa: BLE001 - 统计失败不影响发送结果
+            logger.debug("sticker_insight_record_failed", exc_info=True)
+
+    def _reply_gate(self, msg, *, named=None) -> tuple[bool, str]:
+        """返回 (是否进入回复流程, 稳定原因码)；_should_reply 保持布尔兼容。"""
         if self.config.ONLY_REPLY_WHEN_AT:
             if msg.is_mentioned or msg.is_reply_to_bot:
-                return True
-            return False
-        else:
-            # 直接回复花璃消息 / 喊花璃名字 = 明确点名，必回
-            if msg.is_reply_to_bot:
-                return True
-            if named is None:
-                named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
-            if named:
-                return True
-            if msg.is_mentioned:
-                # @ 门：默认真实 @ 必回；桥接部署可开 MENTION_REPLY_GATE_ENABLED 限频
-                return mention_gate_allows(self.config)
-            if msg.has_at_others or msg.has_reply_to_other or closed_turn(msg.clean_text):
-                return False
-            state = getattr(self.policy_engine, "groups", {}).get(msg.group_id)
-            if (state is not None and getattr(self.config, "PROACTIVE_MESSAGE_MAX_PROBABILITY", 0.05) > 0
-                    and follow_up(state, msg.user_id, msg.full_text or msg.clean_text, time.time())):
-                return True
-            return self.policy_engine.should_reply_by_context(msg.group_id)
+                return True, "summoned"
+            return False, "policy_skipped"
+        # 直接回复花璃消息 / 喊花璃名字 = 明确点名，必回
+        if msg.is_reply_to_bot:
+            return True, "summoned"
+        if named is None:
+            named = _name_mention.detect(msg, self.config, getattr(self, "group_nicknames", None))
+        if named:
+            return True, "summoned"
+        if msg.is_mentioned:
+            # @ 门：默认真实 @ 必回；桥接部署可开 MENTION_REPLY_GATE_ENABLED 限频
+            if mention_gate_allows(self.config):
+                return True, "summoned"
+            return False, "mention_gate"
+        if msg.has_at_others or msg.has_reply_to_other or closed_turn(msg.clean_text):
+            return False, "not_addressed"
+        state = getattr(self.policy_engine, "groups", {}).get(msg.group_id)
+        if (state is not None and getattr(self.config, "PROACTIVE_MESSAGE_MAX_PROBABILITY", 0.05) > 0
+                and follow_up(state, msg.user_id, msg.full_text or msg.clean_text, time.time())):
+            return True, "engaged"
+        if self.policy_engine.should_reply_by_context(msg.group_id):
+            return True, "engaged"
+        return False, "low_signal"
+
+    def _should_reply(self, msg, *, named=None) -> bool:
+        ok, reason = self._reply_gate(msg, named=named)
+        self._last_reply_reason = reason
+        return ok

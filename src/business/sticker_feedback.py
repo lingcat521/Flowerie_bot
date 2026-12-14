@@ -82,7 +82,8 @@ _SCHEMA = (
         room TEXT NOT NULL, name TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0,
         replied INTEGER NOT NULL DEFAULT 0, reacted INTEGER NOT NULL DEFAULT 0,
         ignored INTEGER NOT NULL DEFAULT 0, negative INTEGER NOT NULL DEFAULT 0,
-        updated DOUBLE PRECISION NOT NULL, PRIMARY KEY(room, name))""",
+        updated DOUBLE PRECISION NOT NULL, last_sent_at DOUBLE PRECISION NOT NULL DEFAULT 0,
+        PRIMARY KEY(room, name))""",
     "CREATE INDEX IF NOT EXISTS flowerie_sticker_updated ON flowerie_sticker_stats(room, updated)",
 )
 
@@ -99,14 +100,30 @@ class StickerFeedback:
         with self.store.transaction() as sql:
             for statement in _SCHEMA:
                 sql(statement)
+            self._ensure_columns(sql)
+
+    def _ensure_columns(self, sql) -> None:
+        """旧表升级：补 last_sent_at 列（新装库由 CREATE TABLE 已包含）。"""
+        if getattr(self.store, "pg", False):
+            sql("ALTER TABLE flowerie_sticker_stats ADD COLUMN IF NOT EXISTS "
+                "last_sent_at DOUBLE PRECISION NOT NULL DEFAULT 0")
+            return
+        try:
+            cols = {row[1] for row in sql("PRAGMA table_info(flowerie_sticker_stats)").fetchall()}
+        except Exception:  # noqa: BLE001 - 纯 sqlite 方言失败时忽略（表刚建好已带列）
+            return
+        if "last_sent_at" not in cols:
+            sql("ALTER TABLE flowerie_sticker_stats ADD COLUMN last_sent_at DOUBLE PRECISION NOT NULL DEFAULT 0")
 
     def record_send(self, room: str, name: str, now: float | None = None) -> None:
         stamp = float(now if now is not None else self.clock())
         with self.store.transaction() as sql:
             sql(
-                """INSERT INTO flowerie_sticker_stats(room,name,sent,updated) VALUES(?,?,1,?)
-                   ON CONFLICT(room,name) DO UPDATE SET sent=sent+1, updated=excluded.updated""",
-                (str(room), str(name), stamp),
+                """INSERT INTO flowerie_sticker_stats(room,name,sent,last_sent_at,updated)
+                   VALUES(?,?,1,?,?)
+                   ON CONFLICT(room,name) DO UPDATE SET sent=sent+1,
+                     last_sent_at=excluded.last_sent_at, updated=excluded.updated""",
+                (str(room), str(name), stamp, stamp),
             )
 
     def record_outcome(self, room: str, name: str, outcome: str,
@@ -118,10 +135,13 @@ class StickerFeedback:
         stamp = float(now if now is not None else self.clock())
         with self.store.transaction() as sql:
             changed = sql(
-                "UPDATE flowerie_sticker_stats SET %s=%s+1, updated=? WHERE room=? AND name=?"
-                % (column, column),
+                "UPDATE flowerie_sticker_stats SET %s=%s+1, updated=?, last_sent_at=0 "
+                "WHERE room=? AND name=?" % (column, column),
                 (stamp, str(room), str(name)),
             ).rowcount
+            if changed:
+                # 一次发送只归因一次：同房间其他待归因发送不再被后续消息重复认领。
+                sql("UPDATE flowerie_sticker_stats SET last_sent_at=0 WHERE room=?", (str(room),))
         return bool(changed)
 
     def stats(self, room: str) -> list[StickerStat]:
@@ -149,16 +169,13 @@ class StickerFeedback:
         stamp = float(now if now is not None else self.clock())
         with self.store.transaction(write=False) as sql:
             row = sql(
-                """SELECT name, updated FROM flowerie_sticker_stats
-                   WHERE room=? ORDER BY updated DESC LIMIT 1""",
-                (str(room),),
+                """SELECT name FROM flowerie_sticker_stats
+                   WHERE room=? AND last_sent_at>0 AND last_sent_at<=?
+                     AND (? - last_sent_at)<=?
+                   ORDER BY last_sent_at DESC LIMIT 1""",
+                (str(room), stamp, stamp, float(within)),
             ).fetchone()
-        if not row:
-            return None
-        name, updated = str(row[0]), float(row[1] or 0.0)
-        if updated <= 0 or (stamp - updated) > float(within):
-            return None
-        return name
+        return str(row[0]) if row else None
 
     def rank(self, room: str, candidates, now: float | None = None) -> list:
         """Order candidates by learned weight, unknown stickers last but not dropped.
@@ -167,8 +184,9 @@ class StickerFeedback:
         like the previous random pick.
         """
         stamp = float(now if now is not None else self.clock())
-        known = {stat.name: stat.weight(stamp) for stat in self.stats(room)}
-        order = {name: index for index, name in enumerate(candidates)}
+        # 少于 5 次发送的比例只作参考，不参与排序（避免一次偶然样本就永久垫底/置顶）。
+        known = {stat.name: stat.weight(stamp) for stat in self.stats(room) if stat.sent >= 5}
+        order = {str(name): index for index, name in enumerate(candidates)}
         return sorted(
             candidates,
             key=lambda name: (-known.get(str(name), 0.0), order[str(name)]),

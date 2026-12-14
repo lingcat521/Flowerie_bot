@@ -21,7 +21,11 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from src.core.sanitizer import sanitize_untrusted_text, validate_mcp_server_url
+from src.core.sanitizer import (
+    sanitize_untrusted_text,
+    validate_mcp_resolved_ips,
+    validate_mcp_server_url,
+)
 from src.services.ddg_html import DuckDuckGoResults
 from src.utils.logging_setup import get_logger
 
@@ -30,6 +34,7 @@ logger = get_logger(__name__)
 #: 结果硬上限（与 mcp_tool_manager 的不可信结果边界同量级）
 _MAX_RESULTS = 10
 _MAX_RESULT_CHARS = 2000
+_MAX_FETCH_BYTES = 2 * 1024 * 1024  # 正文抓取响应体量上限（防恶意大页面耗内存）
 
 #: 回退链总预算（秒）——插件 SEARCH_BUDGET_MS
 _BUDGET_SECONDS = 30.0
@@ -362,6 +367,24 @@ class WebSearchService:
             await self._client.aclose()
         self._client = None
 
+    async def _resolve_ips(self, host: str, port: int) -> List[str]:
+        """解析主机名 → IP 列表（可被测试覆写，避免真实 DNS）。"""
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+        return [info[4][0] for info in infos]
+
+    async def _check_url_dns(self, url: str) -> Tuple[bool, str]:
+        """正文抓取 SSRF 第二道闸：URL 字面量通过后再校验全部解析 IP。"""
+        parts = urlsplit(str(url))
+        host = (parts.hostname or "").lower()
+        if not host:
+            return False, "host_missing"
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            ips = await self._resolve_ips(host, port)
+        except Exception as e:  # noqa: BLE001 - DNS 失败按拒绝处理
+            return False, "dns_resolve_failed:%s" % type(e).__name__
+        return validate_mcp_resolved_ips(host, ips, [])
+
     async def _fetch_html(self, url: str, accept_lang: Optional[str] = None) -> str:
         """GET HTML：3 次重试（间隔 1.5s），>500 字节才算成功（插件 fetchHtmlWithRetry）。"""
         headers = {"accept": "text/html,application/xhtml+xml", "accept-language": accept_lang or _ACCEPT_LANG}
@@ -369,6 +392,8 @@ class WebSearchService:
         for attempt in range(3):
             try:
                 r = await self.client.get(url, headers=headers)
+                if len(getattr(r, "content", b"") or b"") > _MAX_FETCH_BYTES:
+                    raise httpx.HTTPError("response too large")
                 if r.status_code == 200 and len(r.content) > 500:
                     return r.text
                 last = httpx.HTTPError("bad status %s or empty" % r.status_code)
@@ -737,6 +762,9 @@ class WebSearchService:
         ok_url, reason = validate_mcp_server_url(url)
         if not ok_url:
             return {"ok": False, "error": "URL 被拒绝（%s）" % reason}
+        ok_dns, dns_reason = await self._check_url_dns(url)
+        if not ok_dns:
+            return {"ok": False, "error": "URL 被拒绝（%s）" % dns_reason}
         try:
             r = await self.client.get(url, headers={
                 "user-agent": _USER_AGENT,
@@ -744,6 +772,15 @@ class WebSearchService:
             })
             if r.status_code != 200:
                 return {"ok": False, "error": "HTTP %d" % r.status_code}
+            try:
+                declared = int(r.headers.get("content-length", "") or 0)
+            except (ValueError, AttributeError):
+                declared = 0
+            raw_content = getattr(r, "content", None)
+            body_bytes = len(raw_content) if isinstance(raw_content, (bytes, bytearray)) else len(
+                str(getattr(r, "text", "") or "").encode("utf-8"))
+            if declared > _MAX_FETCH_BYTES or body_bytes > _MAX_FETCH_BYTES:
+                return {"ok": False, "error": "HTTP response too large"}
             text = _extract_main_text(r.text)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}

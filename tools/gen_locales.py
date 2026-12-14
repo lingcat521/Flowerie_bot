@@ -78,6 +78,18 @@ NAV = {
     "account_page.media": ("Medios", "Медиа", "미디어", "Mídia", "Médias", "Medien", "الوسائط", "สื่อ"),
 }
 
+#: 复数条目按语言 CLDR 形式单独生成（必须保留 msgid_plural / msgstr[N]）。
+PLURAL_ITEM = {
+    "es-ES": ("{n} elemento", "{n} elementos"),
+    "ru-RU": ("{n} элемент", "{n} элемента", "{n} элементов"),
+    "ko-KR": ("{n}개 항목",),
+    "pt-BR": ("{n} item", "{n} itens"),
+    "fr-FR": ("{n} élément", "{n} éléments"),
+    "de-DE": ("{n} Element", "{n} Elemente"),
+    "ar": ("{n} عنصر", "{n} عنصر", "{n} عنصر", "{n} عناصر", "{n} عنصر", "{n} عنصر"),
+    "th-TH": ("{n} รายการ",),
+}
+
 COMMON = {
     "save": ("Guardar", "Сохранить", "저장", "Salvar", "Enregistrer", "Speichern", "حفظ", "บันทึก"),
     "delete": ("Eliminar", "Удалить", "삭제", "Excluir", "Supprimer", "Löschen", "حذف", "ลบ"),
@@ -112,6 +124,12 @@ def dump(namespace, table, lang, index):
     for msgid, values in table.items():
         lines.append("#. %s" % ("generated" if False else msgid))
         lines.append('msgid "%s"' % msgid)
+        if msgid == "{n} item":
+            lines.append('msgid_plural "{n} items"')
+            for plural_index, form in enumerate(PLURAL_ITEM[lang]):
+                lines.append('msgstr[%d] "%s"' % (plural_index, form))
+            lines.append("")
+            continue
         lines.append('msgstr "%s"' % values[index])
         lines.append("")
     path = os.path.join(BASE, namespace, lang + ".po")

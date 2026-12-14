@@ -81,7 +81,8 @@ msgstr "ลองใหม่"
 
 #. {n} item
 msgid "{n} item"
-msgstr "{n} รายการ"
+msgid_plural "{n} items"
+msgstr[0] "{n} รายการ"
 
 #. greeting
 msgid "greeting"

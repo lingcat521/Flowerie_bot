@@ -131,11 +131,13 @@ class XMentions:
         logger.info("账号 %s 拉取提及 %d 条（since_id=%s）", aid, len(tweets), since_id)
         return tweets, token
 
-    async def ingest(self, account: Any, tweets: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-        """按 seen-store 去重并登记，返回**新事件**（保持原顺序）。
+    async def ingest(self, account: Any, tweets: Sequence[dict[str, Any]],
+                     *, mark_seen: bool = True) -> list[dict[str, Any]]:
+        """按 seen-store 去重并返回**新事件**（保持原顺序）。
 
-        去重先于高水位推进：本方法**不推进水位**——调用方处理完分页结果后再调
-        ``set_watermark``，保证处理失败时事件不丢。重复调用对同一批 tweet 幂等。
+        ``mark_seen=False`` 时只去重不改 seen（供调用方在推进水位成功后统一登记，
+        避免水位写入失败时事件被 seen 永久吞掉）；默认 True 保持既有语义。
+        重复调用对同一批 tweet 幂等。
         """
         aid = account_id_of(account)
         new_tweets: list[dict[str, Any]] = []
@@ -146,10 +148,16 @@ class XMentions:
                 continue
             batch_ids.add(tweet_id)
             new_tweets.append(tweet)
-        if new_tweets:
+        if mark_seen and new_tweets:
             await _coerce(self._store.mark_seen(aid, [str(t["id"]) for t in new_tweets]))
         logger.info("账号 %s 提及去重后新事件 %d 条", aid, len(new_tweets))
         return new_tweets
+
+    async def mark_seen(self, account: Any, tweet_ids: Sequence[str]) -> None:
+        """登记已处理（由调用方在业务处理/水位推进成功后调用）。"""
+        ids = [str(x) for x in tweet_ids if str(x)]
+        if ids:
+            await _coerce(self._store.mark_seen(account_id_of(account), ids))
 
     async def get_watermark(self, account: Any) -> str | None:
         """读高水位（最新已处理 tweet id）。"""

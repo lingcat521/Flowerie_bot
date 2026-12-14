@@ -255,22 +255,10 @@ class ScopedPolicyState:
                          max_messages: int = DEFAULT_MAX_CONTEXT_MESSAGES) -> str:
         """组装上下文文本：与 ContextManager.get_context_text 逐句对齐
         （摘要 checkpoint 头部 + 历史消息按不可信数据清洗 + ``[idx] 用户/机器人: 文本``）。"""
+        from src.core.context_manager import build_context_text, _tail
         state = self.get_session_state(session_key)
-        msgs = list(state.context)[-max_messages:] if max_messages > 0 else []
-        lines: List[str] = []
-        head = ""
-        cp = getattr(state, "digest_checkpoint", None)
-        if cp:
-            # 摘要是跨天持久内容：同样按不可信数据清洗后再进上下文
-            cp_text, _ = sanitize_untrusted_text(str(cp))
-            if cp_text.strip():
-                head = "[近期群聊摘要（既定背景，不用复述）]\n" + cp_text + "\n\n"
-        for idx, m in enumerate(msgs, 1):
-            who = "机器人(花璃)" if m.get("is_bot", False) else f"用户{m.get('user_id', 0)}"
-            # 代码层防注入：历史消息按不可信数据处理，清洗后再进上下文
-            msg_text, _ = sanitize_untrusted_text(str(m.get("message", "")))
-            lines.append(f"[{idx}] {who}: {msg_text}")
-        return head + "\n".join(lines)
+        msgs = _tail(state.context, max_messages) if max_messages > 0 else []
+        return build_context_text(self.config, msgs, getattr(state, "digest_checkpoint", None))
 
     def set_digest_checkpoint(self, session_key: SessionKey, checkpoint: str) -> None:
         """覆盖式写入本会话摘要（与 ContextManager.set_digest_checkpoint 同语义）。"""
@@ -542,12 +530,14 @@ class AccountRouter:
 
         # 上下文写入（工作上下文存截断文本，摘要口径对齐 ContextManager）
         policy.add_context(session_key, user_id, text[:200], is_bot=False, digest_text=text)
+        insight_scope = self._record_inbound(scope, event, session_key, text)
 
         private_allowed = getattr(self, "private_allowed", None)
         personal = (session_key.conversation_type == "private" and event.scene not in ("stranger", "temp")
                     and callable(private_allowed) and private_allowed(session_key))
         if not (summoned or name_hit or personal):
             logger.debug("not_summoned account=%s session=%s", scope.account_id, composite)
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "not_addressed")
             return self._receipt(scope, composite, "not_summoned")
 
         # 冷却闸门（ANTI_SPAM_ENABLED=false 时豁免，但用户时间仍记录，与 message_router 一致）
@@ -556,11 +546,13 @@ class AccountRouter:
             if not summoned and not policy.can_bot_reply(session_key):
                 logger.info("bot_cooldown_skip account=%s session=%s", scope.account_id, composite,
                             extra={"event": "bot_cooldown_skip"})
+                self._note_account_decision(scope, insight_scope, event, text, "silent", "bot_cooldown")
                 return self._receipt(scope, composite, "bot_cooldown")
             if not (is_mentioned or is_reply_to_bot):
                 if not policy.can_user_reply(session_key, user_id):
                     logger.debug("user_cooldown account=%s session=%s user=%s",
                                  scope.account_id, composite, user_id)
+                    self._note_account_decision(scope, insight_scope, event, text, "silent", "user_cooldown")
                     return self._receipt(scope, composite, "user_cooldown")
         policy.update_user_time(session_key, user_id)
 
@@ -570,12 +562,14 @@ class AccountRouter:
             logger.info("budget_rejected account=%s session=%s user=%s reason=%s",
                         scope.account_id, composite, user_id, budget_reason,
                         extra={"event": "budget_rejected"})
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "budget")
             return self._receipt(scope, composite, f"budget:{budget_reason}")
 
         context_text = policy.get_context_text(session_key)
         user_message = text.strip() or ("用户刚刚@了你，但没有说话。" if summoned else "")
         if not user_message:
             policy.budget.refund(session_key, user_id)
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "empty_reply")
             return self._receipt(scope, composite, "empty_message")
 
         try:
@@ -586,6 +580,7 @@ class AccountRouter:
                          extra={"event": "ai_call_failed", "account_id": scope.account_id,
                                 "session_key": composite})
             policy.budget.refund(session_key, user_id)
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "ai_error")
             return self._receipt(scope, composite, "ai_error")
 
         # first_text 兼容 str / None / 多条 list（与 message_router 兜底同源）
@@ -593,11 +588,13 @@ class AccountRouter:
         if not reply_text:
             policy.budget.refund(session_key, user_id)
             logger.debug("empty_reply account=%s session=%s", scope.account_id, composite)
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "empty_reply")
             return self._receipt(scope, composite, "empty_reply")
 
         # 出站：沿原账号
         sent = await scope.send(session_key, reply_text)
         if not sent:
+            self._note_account_decision(scope, insight_scope, event, text, "silent", "send_failed")
             return self._receipt(scope, composite, "send_failed")
 
         # 记账：bot 冷却 + 连续回复惩罚 + 上下文 + 最近回复去重
@@ -607,7 +604,52 @@ class AccountRouter:
         logger.info("reply_sent account=%s session=%s", scope.account_id, composite,
                     extra={"event": "reply_sent", "account_id": scope.account_id,
                            "session_key": composite})
+        self._note_account_decision(scope, insight_scope, event, text, "reply",
+                                    "summoned" if (summoned or name_hit) else "engaged")
         return self._receipt(scope, composite, "", ok=True, reply=reply_text)
+
+    def _record_inbound(self, scope: AccountScope, event: Any, session_key: SessionKey,
+                        text: str) -> str:
+        """记录账号作用域入站信号（关系/情绪/决策）；失败不影响主流程。"""
+        from src.business.insight_recorder import Inbound, account_scope
+        insight_scope = account_scope(
+            scope.platform_id, scope.account_id, getattr(event, "self_identity", None))
+        insight = getattr(self, "insight", None)
+        if insight is None:
+            return insight_scope
+        try:
+            self_id = str((getattr(event, "self_identity", None) or {}).get("user_id") or "")
+            targets = [str(m) for m in (getattr(event, "mentions", None) or [])
+                       if str(m) not in ("", "all", self_id)]
+            group_id = str(event.group_id) if session_key.conversation_type == "group" and event.group_id else ""
+            insight.on_inbound(Inbound(
+                room=insight_scope, user=str(event.actor_id or ""), text=text,
+                mentioned=bool(event.is_mentioned), reply_to_bot=bool(event.is_reply_to_bot),
+                has_reply_to_other=bool(getattr(event, "has_reply_to_other", False)),
+                has_at_others=bool(getattr(event, "has_at_others", False)),
+                now=float(event.timestamp or 0) or 0.0,
+                group_id=group_id, at_targets=tuple(targets),
+            ))
+        except Exception:  # noqa: BLE001
+            pass
+        return insight_scope
+
+    def _note_account_decision(self, scope: AccountScope, insight_scope: str, event: Any,
+                               text: str, action: str, reason: str) -> None:
+        insight = getattr(self, "insight", None)
+        if insight is None:
+            return
+        try:
+            from src.business.insight_recorder import note_decision
+
+            msg = _MentionShim(clean_text=text)
+            msg.is_mentioned = bool(event.is_mentioned)
+            msg.is_reply_to_bot = bool(event.is_reply_to_bot)
+            note_decision(insight, getattr(scope, "config", None), msg,
+                          action in ("reply", "ask"), reason=reason, action=action,
+                          scope=insight_scope)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _name_mentioned(self, scope: AccountScope, event: Any, config: Any) -> bool:
         """名字唤起检测（复用 src/core/name_mention，account scope 版注解见 _MentionShim）。"""

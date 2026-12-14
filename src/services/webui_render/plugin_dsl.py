@@ -28,24 +28,59 @@ _on_attr = re.compile(r"^on[a-z]+$", re.I)
 
 _DEFAULT_ACTION: "contextvars.ContextVar[str]" = contextvars.ContextVar(
     "flowerie_plugin_dsl_default_action", default="/panel/plugin-actions")
+_ACTION_PREFIX: "contextvars.ContextVar[str]" = contextvars.ContextVar(
+    "flowerie_plugin_dsl_action_prefix", default="")
 
 
-def render_plugin_dsl(dsl: Any, *, default_action: str = "/panel/plugin-actions") -> str:
+def _derive_action_prefix(default_action: str) -> str:
+    action = str(default_action or "")
+    if action.startswith("/panel/plugins/webui/"):
+        parts = action.split("/")
+        if len(parts) >= 5 and parts[4]:
+            return "/".join(parts[:5]) + "/"
+    return action
+
+
+def _safe_form_action(value: Any, default_action: str) -> str:
+    """表单/动作按钮提交地址：必须落在本插件 WebUI 前缀内，否则回退 default_action。"""
+    raw = html.unescape(str(value or "")).strip()
+    default = str(default_action or "")
+    prefix = _ACTION_PREFIX.get() or _derive_action_prefix(default)
+    if not raw:
+        return default
+    safe = safe_url(raw, allow_relative=True)
+    if not safe or safe.startswith(("http:", "https:", "mailto:")):
+        return default
+    path = raw.split("#", 1)[0].split("?", 1)[0]
+    from urllib.parse import unquote
+    decoded = unquote(path)
+    if "\\" in decoded or ".." in decoded.split("/"):
+        return default
+    if prefix.startswith("/panel/plugins/webui/"):
+        return safe if decoded.startswith(prefix) else default
+    return safe if decoded == default else default
+
+
+def render_plugin_dsl(dsl: Any, *, default_action: str = "/panel/plugin-actions",
+                      action_prefix: str = "") -> str:
     """渲染插件返回的 DSL（页面/组件树）→ HTML；任何非法/危险输入转为安全文本。
 
     default_action：DSL 里表单/按钮**没写 post/action** 时的默认提交地址。
     插件面板会传真实页面路径（/panel/plugins/webui/<pid>/<page>）；不传则保持历史默认值
     （/panel/plugin-actions，仅供旧的直接调用兼容 —— 那条路径没有路由，插件面板必须显式传）。
+    action_prefix：允许表单提交的站内路径前缀；未传时从 default_action 推导插件前缀。
     """
     if dsl is None:
         return ""
     if not isinstance(dsl, dict):
         return f"<p class=\"hint\">{html.escape(str(dsl))}</p>"
     token = _DEFAULT_ACTION.set(default_action)
+    prefix_token = _ACTION_PREFIX.set(str(action_prefix or ""))
     try:
         return _render_node(dsl, depth=0)
     finally:
         _DEFAULT_ACTION.reset(token)
+        _ACTION_PREFIX.reset(prefix_token)
 
 
 def _render_node(node: dict, depth: int) -> str:
@@ -162,7 +197,7 @@ def _button(node: dict, depth: int) -> str:
     confirm = str(node.get("confirm", "") or "")
     if confirm:
         kw = f' title="{esc(confirm)}"'
-    post = safe_url(node.get("post", _DEFAULT_ACTION.get()), allow_relative=True) or _DEFAULT_ACTION.get()
+    post = _safe_form_action(node.get("post", _DEFAULT_ACTION.get()), _DEFAULT_ACTION.get())
     return (f'<form method="post" action="{esc(post)}" '
             f'class="inline-form"{kw}>'
             f'<input type="hidden" name="plugin_action" value="{action}">'
@@ -266,7 +301,7 @@ def _form_field(node: dict, depth: int = 0) -> str:
 
 def _form(node: dict, depth: int) -> str:
     fields = node.get("fields") or []
-    action = safe_url(node.get("action", _DEFAULT_ACTION.get()), allow_relative=True) or _DEFAULT_ACTION.get()
+    action = _safe_form_action(node.get("action", _DEFAULT_ACTION.get()), _DEFAULT_ACTION.get())
     method = "post" if str(node.get("method", "post")).lower() == "post" else "get"
     body = "".join(_form_field(f, depth + 1) for f in fields if isinstance(f, dict))
     buttons = ""

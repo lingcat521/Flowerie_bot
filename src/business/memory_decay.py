@@ -43,8 +43,8 @@ class DecayParams:
     def __post_init__(self):
         if not self.half_life_days > 0:
             raise ValueError("half_life_days must be positive")
-        if not 0 <= self.floor < 1:
-            raise ValueError("floor must be in [0, 1)")
+        if not 0 < self.floor < 1:
+            raise ValueError("floor must be in (0, 1)")
         if self.access_boost < 0 or self.max_boost < 1:
             raise ValueError("access_boost must be >= 0 and max_boost >= 1")
 
@@ -74,10 +74,14 @@ def decay_factor(age_seconds: float, params: DecayParams) -> float:
 
 
 def access_multiplier(count: int, params: DecayParams) -> float:
-    """Diminishing returns on reads: 1 + boost * ln(1 + count), capped."""
+    """Diminishing returns on reads: 1 + boost * log2(1 + count), capped.
+
+    log2(1 + count) gives the documented +access_boost on the first read
+    (count=1 -> log2(2)=1) while still diminishing and respecting max_boost.
+    """
     if count <= 0:
         return 1.0
-    boost = 1.0 + params.access_boost * math.log1p(count)
+    boost = 1.0 + params.access_boost * math.log1p(count) / math.log(2.0)
     return min(params.max_boost, boost)
 
 
@@ -93,7 +97,7 @@ def rank(facts, now: float, params: DecayParams | None = None):
     params = params or DecayParams()
     return sorted(
         facts,
-        key=lambda f: (score(f, now, params), f.written),
+        key=lambda f: (score(f, now, params), float(getattr(f, "written", 0) or 0.0)),
         reverse=True,
     )
 
@@ -117,6 +121,27 @@ def access_map(store, owner_key: str) -> dict[str, tuple[float, int]]:
             (owner_key,),
         ).fetchall()
     return {str(ref): (float(at or 0), int(count or 0)) for ref, at, count in rows}
+
+
+def access_by_refs(store, refs) -> dict[str, tuple[float, int]]:
+    """Load access counters by fact ref across owners (uid is globally unique)."""
+    keys = [str(ref) for ref in dict.fromkeys(refs or ()) if ref]
+    if not keys:
+        return {}
+    # 保持 SQL 参数个数可控；分批查询避免 SQLite 变量上限。
+    out: dict[str, tuple[float, int]] = {}
+    for start in range(0, len(keys), 200):
+        chunk = keys[start:start + 200]
+        placeholders = ",".join("?" for _ in chunk)
+        with store.transaction(write=False) as sql:
+            rows = sql(
+                "SELECT uid,MAX(accessed),SUM(count) FROM flowerie_fact_access "
+                "WHERE uid IN (" + placeholders + ") GROUP BY uid",
+                tuple(chunk),
+            ).fetchall()
+        for ref, at, count in rows:
+            out[str(ref)] = (float(at or 0), int(count or 0))
+    return out
 
 
 @dataclass(frozen=True)

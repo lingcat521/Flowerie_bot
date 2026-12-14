@@ -81,7 +81,10 @@ msgstr "Повторить"
 
 #. {n} item
 msgid "{n} item"
-msgstr "{n} элемент"
+msgid_plural "{n} items"
+msgstr[0] "{n} элемент"
+msgstr[1] "{n} элемента"
+msgstr[2] "{n} элементов"
 
 #. greeting
 msgid "greeting"

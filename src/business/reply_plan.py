@@ -255,8 +255,12 @@ class TraceLog:
     limit: int = 200
 
     def __post_init__(self):
+        statements = _TRACE_SCHEMA
+        if getattr(self.store, "pg", False):
+            statements = tuple(s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+                               for s in statements)
         with self.store.transaction() as sql:
-            for statement in _TRACE_SCHEMA:
+            for statement in statements:
                 sql(statement)
 
     def record(self, owner: str, room: str, signal: Signal, result: Plan,

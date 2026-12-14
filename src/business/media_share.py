@@ -11,6 +11,7 @@ so the UI can explain the refusal instead of silently hiding a button.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import time
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ _SCHEMA = (
         aid TEXT PRIMARY KEY, digest TEXT NOT NULL, kind TEXT NOT NULL,
         origin_platform TEXT NOT NULL, origin_account TEXT NOT NULL,
         origin_room TEXT NOT NULL, name TEXT NOT NULL, private INTEGER NOT NULL,
-        created DOUBLE PRECISION NOT NULL)""",
+        created DOUBLE PRECISION NOT NULL, content TEXT NOT NULL DEFAULT '')""",
     "CREATE INDEX IF NOT EXISTS flowerie_media_digest ON flowerie_media(digest)",
     """CREATE TABLE IF NOT EXISTS flowerie_media_shares(
         aid TEXT NOT NULL, platform TEXT NOT NULL, account TEXT NOT NULL,
@@ -65,6 +66,25 @@ class MediaLibrary:
         with self.store.transaction() as sql:
             for statement in _SCHEMA:
                 sql(statement)
+            self._ensure_content_column(sql)
+
+    def _ensure_content_column(self, sql) -> None:
+        """升级旧库：补 content 列（新库 CREATE TABLE 已含）。"""
+        if getattr(self.store, "pg", False):
+            sql("ALTER TABLE flowerie_media ADD COLUMN IF NOT EXISTS content TEXT NOT NULL DEFAULT ''")
+            return
+        try:
+            cols = {row[1] for row in sql("PRAGMA table_info(flowerie_media)").fetchall()}
+        except Exception:  # noqa: BLE001
+            return
+        if "content" not in cols:
+            sql("ALTER TABLE flowerie_media ADD COLUMN content TEXT NOT NULL DEFAULT ''")
+
+    @staticmethod
+    def _media_from_row(row) -> Media:
+        return Media(aid=row[0], digest=row[1], kind=row[2], origin_platform=row[3],
+                     origin_account=row[4], origin_room=row[5], name=row[6],
+                     private=bool(row[7]), created=float(row[8] or 0))
 
     def register(self, data: bytes, *, kind: str, origin_platform: str,
                  origin_account: str, origin_room: str, name: str = "",
@@ -79,14 +99,36 @@ class MediaLibrary:
             origin_room=str(origin_room), name=str(name or "")[:200],
             private=bool(private), created=stamp,
         )
+        content = base64.b64encode(data).decode("ascii")
         with self.store.transaction() as sql:
+            existing = sql(
+                """SELECT aid,digest,kind,origin_platform,origin_account,origin_room,
+                          name,private,created FROM flowerie_media WHERE aid=?""",
+                (record.aid,),
+            ).fetchone()
+            if existing:
+                old = self._media_from_row(existing)
+                # 同内容再登记绝不能覆盖别人的归属或把私密降级成普通。
+                if (old.origin_platform, old.origin_account) != (
+                        record.origin_platform, record.origin_account):
+                    return old
+                keep_private = bool(old.private or record.private)
+                sql(
+                    "UPDATE flowerie_media SET digest=?,kind=?,name=?,private=?,content=? WHERE aid=?",
+                    (record.digest, record.kind, record.name or old.name,
+                     1 if keep_private else 0, content, old.aid),
+                )
+                return Media(aid=old.aid, digest=record.digest, kind=record.kind,
+                             origin_platform=old.origin_platform, origin_account=old.origin_account,
+                             origin_room=old.origin_room, name=record.name or old.name,
+                             private=keep_private, created=old.created)
             sql(
-                """INSERT OR REPLACE INTO flowerie_media
-                   (aid,digest,kind,origin_platform,origin_account,origin_room,name,private,created)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO flowerie_media
+                   (aid,digest,kind,origin_platform,origin_account,origin_room,name,private,created,content)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (record.aid, record.digest, record.kind, record.origin_platform,
                  record.origin_account, record.origin_room, record.name,
-                 int(record.private), record.created),
+                 int(record.private), record.created, content),
             )
         return record
 
@@ -97,11 +139,18 @@ class MediaLibrary:
                           name,private,created FROM flowerie_media WHERE aid=?""",
                 (str(aid),),
             ).fetchone()
-        if not row:
+        return self._media_from_row(row) if row else None
+
+    def content(self, aid: str) -> bytes | None:
+        """Return stored bytes for one asset (None if absent)."""
+        with self.store.transaction(write=False) as sql:
+            row = sql("SELECT content FROM flowerie_media WHERE aid=?", (str(aid),)).fetchone()
+        if not row or not row[0]:
             return None
-        return Media(aid=row[0], digest=row[1], kind=row[2], origin_platform=row[3],
-                     origin_account=row[4], origin_room=row[5], name=row[6],
-                     private=bool(row[7]), created=float(row[8] or 0))
+        try:
+            return base64.b64decode(str(row[0]))
+        except Exception:  # noqa: BLE001
+            return None
 
     def share(self, aid: str, *, platform: str, account: str, room: str,
               private_room: bool) -> ShareResult:
@@ -111,13 +160,16 @@ class MediaLibrary:
             return ShareResult(False, "unknown_asset")
         if media.private and not private_room:
             return ShareResult(False, "private_asset_needs_private_room")
-        if media.private and str(account) != media.origin_account:
+        if media.private and (str(account) != media.origin_account
+                              or str(platform) != media.origin_platform):
             return ShareResult(False, "private_asset_cross_account")
         stamp = float(self.clock())
         with self.store.transaction() as sql:
             sql(
-                """INSERT OR REPLACE INTO flowerie_media_shares
-                   (aid,platform,account,room,private_room,created) VALUES(?,?,?,?,?,?)""",
+                """INSERT INTO flowerie_media_shares
+                   (aid,platform,account,room,private_room,created) VALUES(?,?,?,?,?,?)
+                   ON CONFLICT(aid,platform,account,room) DO UPDATE SET
+                     private_room=excluded.private_room, created=excluded.created""",
                 (media.aid, str(platform), str(account), str(room),
                  int(bool(private_room)), stamp),
             )

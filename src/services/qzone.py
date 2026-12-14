@@ -168,8 +168,18 @@ class QzoneService:
         data = result.get("data")
         tid = result.get("tid") or (data.get("tid") if isinstance(data, dict) else None)
         if tid:
-            self._record(str(tid), str(payload.get("content") or "").strip(),
-                         int(payload.get("ugc_right") or 1), len(payload.get("images") or []))
+            try:
+                right = int(payload.get("ugc_right") or 1)
+            except (TypeError, ValueError):
+                right = 1
+            if right not in UGC_RIGHTS:
+                right = 1
+            images = payload.get("images") or []
+            try:
+                image_count = len(images)
+            except TypeError:
+                image_count = 0
+            self._record(str(tid), str(payload.get("content") or "").strip(), right, image_count)
 
     def history(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -184,14 +194,23 @@ class QzoneService:
         items: List[Dict[str, Any]] = []
         if isinstance(raw, list):
             for item in raw:
-                if isinstance(item, dict) and str(item.get("tid") or "").strip():
-                    items.append({
-                        "tid": str(item["tid"]).strip(),
-                        "content": str(item.get("content") or "")[:80],
-                        "ugc_right": int(item.get("ugc_right") or 1),
-                        "images": int(item.get("images") or 0),
-                        "ts": float(item.get("ts") or 0),
-                    })
+                if not isinstance(item, dict) or not str(item.get("tid") or "").strip():
+                    continue
+                try:
+                    right = int(item.get("ugc_right") or 1)
+                    images = int(item.get("images") or 0)
+                    ts = float(item.get("ts") or 0)
+                except (TypeError, ValueError):
+                    continue  # 坏条目丢弃，不拖垮整个历史加载
+                if right not in UGC_RIGHTS:
+                    right = 1
+                items.append({
+                    "tid": str(item["tid"]).strip(),
+                    "content": str(item.get("content") or "")[:80],
+                    "ugc_right": right,
+                    "images": max(0, images),
+                    "ts": ts,
+                })
         self._items = items[: self._max]
 
     def _persist(self) -> None:

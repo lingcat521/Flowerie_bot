@@ -35,6 +35,8 @@ class Inbound:
     has_reply_to_other: bool = False
     has_at_others: bool = False
     now: float = 0.0
+    group_id: str = ""
+    at_targets: tuple = ()
 
 
 class InsightRecorder:
@@ -62,14 +64,19 @@ class InsightRecorder:
         if not self._on:
             return
         stamp = float(item.now or self.clock())
+        room_key = ("%s|group:%s" % (item.room, item.group_id)) if item.group_id else item.room
         try:
             if item.mentioned or item.reply_to_bot:
-                self.relations.record(item.room, item.user, "bot", "reply", 1.0, stamp)
+                self.relations.record(room_key, item.user, "bot", "reply", 1.0, stamp)
             if item.has_reply_to_other:
-                self.relations.record(item.room, item.user, "room", "reply", 0.5, stamp)
-            if item.has_at_others:
-                self.relations.record(item.room, item.user, "room", "mention", 0.5, stamp)
-            self.relations.record_mood(item.room, item.user, item.text, stamp)
+                self.relations.record(room_key, item.user, "room", "reply", 0.5, stamp)
+            targets = tuple(str(t) for t in (item.at_targets or ()) if str(t))
+            if targets:
+                for target in targets:
+                    self.relations.record(room_key, item.user, target, "mention", 0.5, stamp)
+            elif item.has_at_others:
+                self.relations.record(room_key, item.user, "room", "mention", 0.5, stamp)
+            self.relations.record_mood(room_key, item.user, item.text, stamp)
         except Exception as exc:  # noqa: BLE001
             logger.debug("insight_inbound_failed err=%s", type(exc).__name__)
             return
@@ -99,6 +106,16 @@ class InsightRecorder:
         except Exception as exc:  # noqa: BLE001
             logger.debug("insight_sticker_send_failed err=%s", type(exc).__name__)
 
+    def on_sticker_outcome(self, room: str, name: str, outcome: str,
+                           now: float | None = None) -> bool:
+        if not self._on:
+            return False
+        try:
+            return bool(self.stickers.record_outcome(room, name, outcome, now))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("insight_sticker_outcome_record_failed err=%s", type(exc).__name__)
+            return False
+
     # ---------- 粉丝 ----------
     def on_fan_event(self, account: str, fan: str, kind: str, text: str,
                      now: float | None = None) -> None:
@@ -115,6 +132,16 @@ def scope_of(config) -> str:
     return "qq:%s" % (getattr(config, "BOT_QQ", 0),)
 
 
+def account_scope(platform_id: str, account_id: str, self_identity: dict | None = None) -> str:
+    """统一「平台:外部身份」作用域；无身份时退回 平台:账号ID。"""
+    ident = self_identity or {}
+    user_id = str(ident.get("user_id") or "").strip()
+    platform = str(ident.get("platform") or platform_id or "").strip()
+    if user_id and platform:
+        return "%s:%s" % (platform, user_id)
+    return "%s:%s" % (platform_id, account_id)
+
+
 def note_inbound(recorder, config, msg, raw_time=0.0) -> None:
     """供 MessageRouter 调用的一行接线；recorder 为 None 时直接返回。
 
@@ -122,6 +149,15 @@ def note_inbound(recorder, config, msg, raw_time=0.0) -> None:
     """
     if recorder is None:
         return
+    targets = []
+    bot_qq = str(getattr(config, "BOT_QQ", "") or "").strip()
+    for segment in getattr(msg, "message_array", None) or []:
+        if not isinstance(segment, dict) or segment.get("type") != "at":
+            continue
+        data = segment.get("data") if isinstance(segment.get("data"), dict) else {}
+        target = str(data.get("qq") or data.get("user_id") or "").strip()
+        if target and target != "all" and (not bot_qq or target != bot_qq) and target not in targets:
+            targets.append(target)
     recorder.on_inbound(Inbound(
         room=scope_of(config),
         user=str(getattr(msg, "user_id", "") or ""),
@@ -131,23 +167,38 @@ def note_inbound(recorder, config, msg, raw_time=0.0) -> None:
         has_reply_to_other=bool(getattr(msg, "has_reply_to_other", False)),
         has_at_others=bool(getattr(msg, "has_at_others", False)),
         now=float(raw_time or 0) or 0.0,
+        group_id=str(getattr(msg, "group_id", "") or ""),
+        at_targets=tuple(targets),
     ))
 
 
-def note_decision(recorder, config, msg, should_reply) -> None:
-    """把策略层结论写成三阶段轨迹；只是记录，不参与是否回复。"""
+def note_decision(recorder, config, msg, should_reply, *,
+                  reason: str | None = None, action: str | None = None,
+                  scope: str | None = None) -> None:
+    """把策略层结论写成三阶段轨迹；只是记录，不参与是否回复。
+
+    reason/action 由调用方传入真实拦截原因（冷却/预算/发送失败等），避免页面
+    把被拦截的消息显示成「回了」。
+    """
     if recorder is None:
         return
     try:
         text = str(getattr(msg, "clean_text", "") or "")
+        if reason is None:
+            reason = getattr(msg, "decision_reason", None)
         summoned = bool(getattr(msg, "is_mentioned", False)) or bool(getattr(msg, "is_reply_to_bot", False))
         signal = Signal(text=text, mentioned=summoned, direct=summoned,
                         is_question=looks_like_question(text), enabled=True)
         result = plan(signal)
-        if should_reply:
-            result.stages = [Stage("gate", "reply", "summoned" if summoned else "engaged", 1.0)]                 + list(result.stages[1:])
+        effective_action = action or ("reply" if should_reply else "silent")
+        if effective_action in ("reply", "ask"):
+            gate_reason = reason or ("summoned" if summoned else "engaged")
+            result.stages = [Stage("gate", "reply", gate_reason, 1.0)] + list(result.stages[1:])
+            if effective_action == "ask" and result.stages:
+                result.stages.append(Stage("direction", "ask", "missing_field", 0.6))
+                result.stages.append(Stage("content", "ask", "missing_field", 0.6))
         else:
-            result.stages = [Stage("gate", "silent", "policy_skipped", 0.0)]
-        recorder.on_decision(scope_of(config), signal, result)
+            result.stages = [Stage("gate", "silent", reason or "policy_skipped", 0.0)]
+        recorder.on_decision(scope if scope is not None else scope_of(config), signal, result)
     except Exception as exc:  # noqa: BLE001 - 记录失败不影响回复
         logger.debug("insight_decision_record_failed err=%s", type(exc).__name__)

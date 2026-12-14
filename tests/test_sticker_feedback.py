@@ -107,16 +107,24 @@ def test_unknown_time_does_not_decay():
 
 
 def test_rank_keeps_unknown_candidates_in_original_order(feedback):
-    feedback.record_send("r1", "dog.png")
-    feedback.record_outcome("r1", "dog.png", "negative")
+    for _ in range(5):
+        feedback.record_send("r1", "dog.png")
+        feedback.record_outcome("r1", "dog.png", "negative")
     ranked = feedback.rank("r1", ["dog.png", "new1.png", "new2.png"])
     assert ranked == ["new1.png", "new2.png", "dog.png"]
 
 
+def test_rank_ignores_small_samples(feedback):
+    feedback.record_send("r1", "dog.png")
+    feedback.record_outcome("r1", "dog.png", "negative")
+    assert feedback.rank("r1", ["dog.png", "new1.png", "new2.png"]) == ["dog.png", "new1.png", "new2.png"]
+
+
 def test_rank_prefers_positive_feedback(feedback):
     for name, outcome in (("good.png", "replied"), ("meh.png", "ignored")):
-        feedback.record_send("r1", name)
-        feedback.record_outcome("r1", name, outcome)
+        for _ in range(5):
+            feedback.record_send("r1", name)
+            feedback.record_outcome("r1", name, outcome)
     assert feedback.rank("r1", ["meh.png", "good.png"])[0] == "good.png"
 
 
