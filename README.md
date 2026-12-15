@@ -1,6 +1,6 @@
 # 花璃 · 多平台账号 × 跨语言插件平台
 
-> **Flowerie v4.1.0**　[4.1 进度与未完成项](docs/4.1/PROGRESS.md) · [4.0 发布说明](docs/4.0/RELEASE.md) · [3.0 发行说明](docs/3.0/RELEASE_NOTES.md) · [文档中心](docs/README.md)
+> **Flowerie v4.1.1**　[4.1 发行说明](docs/4.1/RELEASE.md) · [4.1 进度与未完成项](docs/4.1/PROGRESS.md) · [4.0 发布说明](docs/4.0/RELEASE.md) · [3.0 发行说明](docs/3.0/RELEASE_NOTES.md) · [文档中心](docs/README.md)
 > 以下历史版本信息、旧截图及 3.x 交接说明保留供查阅。当前版本以发布说明为准。
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 [![GitHub Tag](https://img.shields.io/github/v/tag/lingcat521/Flowerie_bot)](https://github.com/lingcat521/Flowerie_bot) [![Build Flowerie_bot](https://github.com/lingcat521/Flowerie_bot/actions/workflows/compiler.yml/badge.svg)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/compiler.yml)
 [![Acceptance](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml/badge.svg)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml)
-[![Tests](https://img.shields.io/badge/tests-pytest%20suite%20(see%20CI)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-4586%20passed%20(CI%2C%20Python%203.14)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/ci.yml)
 [![Acceptance Tests](https://img.shields.io/badge/acceptance-37%2F37%20passed%20(CI)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml)
 
 </div>
@@ -24,7 +24,7 @@
 ---
 ## 这是什么
 
-**花璃（Flowerie）是一个以 QQ Bot 为起点、可同时接多个平台的跨语言插件平台**（当前版本 **v4.1.0**）。
+**花璃（Flowerie）是一个以 QQ Bot 为起点、可同时接多个平台的跨语言插件平台**（当前版本 **v4.1.1**）。
 
 - **多平台多账号（v3.0）**：软件（QQ / 微信 / Instagram / 飞书 / X）→ 账号 → 连接 → 会话
   四层身份；外部 ID 一律按不透明字符串处理（保留前导零与超长数字）；一个账号掉线不影响

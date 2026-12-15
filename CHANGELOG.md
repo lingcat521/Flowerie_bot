@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.1.1] - 2026-12-16
+
+全仓深度审计修复 + 三处 CI 回归修复。4.1.0 的功能范围不变。
+
+### 全仓深度审计修复
+
+- 完成四批全仓只读审计（源码、插件/SDK、WebUI、文档与 pytest 测试自身），修复约 300 项缺陷：插件运行时死锁/权限/沙箱、传输与 webhook 鉴权、WebUI XSS/CSRF/SSRF/密钥脱敏、核心重放与预算、配置/迁移、服务层与测试自身的假通过/资源泄漏，并补充回归测试与文档同步。
+- 详见 [docs/4.1/RELEASE.md](docs/4.1/RELEASE.md) 与 [docs/4.1/PROGRESS.md](docs/4.1/PROGRESS.md)。
+
+### CI 回归修复
+
+- `tests/test_storage_backend.py` 改用固定参数构造 Settings，不再依赖本机 `.env`（CI 无 `.env` 时不再校验失败）。
+- 插件页 CSP `form-action` 恢复为 `'self'`（path-only 的 CSP source 无效，Chromium 会阻止表单提交）。
+- `tests/acceptance_check.py` 的 Cookie 写请求补 `Origin` 与 `Sec-Fetch-Site: same-origin`，通过 CSRF 中间件。
+
 ## [4.1.0] - 2026-12-14
 
 业务深度：记忆会变淡、回复会先想、表情会记账，后台第一次能回答「它为什么没回」。
@@ -51,11 +66,6 @@
 
 - 新增测试 128 条；全量 4289 passed / 91 skipped / 0 failed。
 - ruff 全过；架构门禁 message_router.py 650 行上限内（当前 627）。
-
-### 全仓深度审计修复
-
-- 完成四批全仓只读审计（源码、插件/SDK、WebUI、文档与 pytest 测试自身），修复约 300 项缺陷：插件运行时死锁/权限/沙箱、传输与 webhook 鉴权、WebUI XSS/CSRF/SSRF/密钥脱敏、核心重放与预算、配置/迁移、服务层与测试自身的假通过/资源泄漏，并补充回归测试与文档同步。
-- 详见 [docs/4.1/RELEASE.md](docs/4.1/RELEASE.md) 与 [docs/4.1/PROGRESS.md](docs/4.1/PROGRESS.md)。
 
 ## [4.0.0] - 2026-12-13
 

@@ -120,3 +120,14 @@ es-ES / ru-RU / ko-KR / pt-BR / fr-FR / de-DE / ar / th-TH。
 
 其余 8 个语言（hi-IN / id-ID / it-IT / nl-NL / pl-PL / tr-TR / uk-UA / vi-VN）
 仍未交付，i18n 门禁继续如实报错（936 条空译文），不掩盖。
+
+## 七、4.1.1：全仓深度审计修复
+
+- 四批只读审计：覆盖源码（核心 / 运行时 / 适配器 / 传输 / 服务 / 插件 / SDK）、WebUI 与文档、pytest 测试自身；
+  修复约 300 项缺陷，新增 11 个回归测试文件（`tests/test_41_fixes.py`、`test_41_deep_fixes.py`、
+  `test_41_third_fixes.py`、`test_41_batch4_*.py`）。
+- 三处 CI 回归修复：
+  - `tests/test_storage_backend.py` 不再依赖本机 `.env`；
+  - 插件页 CSP `form-action` 恢复 `'self'`；
+  - `tests/acceptance_check.py` 的 Cookie 写请求补 `Origin` / `Sec-Fetch-Site: same-origin`（过 CSRF 中间件）。
+- 版本号：`pyproject.toml` 4.1.0 → 4.1.1；README / 文档中心 / 各指南的「当前版本」同步；CHANGELOG 新增 `[4.1.1]`。

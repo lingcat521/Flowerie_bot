@@ -1,9 +1,20 @@
-# Flowerie v4.1.0
+# Flowerie v4.1.1
 
-> 版本：**4.1.0**（单一版本源 `pyproject.toml`；启动横幅显示 `v4.1.0`）。
+> 版本：**4.1.1**（单一版本源 `pyproject.toml`；启动横幅显示 `v4.1.1`）。
+> 4.1.0 的功能范围不变；4.1.1 是 4.1.0 之后的**全仓深度审计修复**版本。
 > 进度与未完成项见 [PROGRESS.md](PROGRESS.md)。
 
-## 这一期做了什么
+## 4.1.1：全仓深度审计修复
+
+- 完成四批全仓只读审计（源码、插件/SDK、WebUI、文档与 pytest 测试自身），修复约 300 项缺陷：
+  插件运行时死锁/权限/沙箱、传输与 webhook 鉴权、WebUI XSS/CSRF/SSRF/密钥脱敏、
+  核心重放与预算、配置/迁移、服务层与测试自身的假通过/资源泄漏，并补充回归测试与文档同步。
+- **CI 回归修复**：
+  - `tests/test_storage_backend.py` 不再依赖本机 `.env`（固定传入 `DEEPSEEK_API_KEY` / `BOT_QQ`）；
+  - 插件页 CSP `form-action` 恢复为 `'self'`（此前是 path-only 的无效 CSP source，Chromium 会阻止所有表单提交）；
+  - `tests/acceptance_check.py` 的 Cookie 写请求补 `Origin` 与 `Sec-Fetch-Site: same-origin`，通过 CSRF 中间件。
+
+## 4.1.0：这一期做了什么
 
 在 4.0 的业务工作台之上，补齐「它到底在想什么」：
 
@@ -17,8 +28,10 @@
 
 ## 升级
 
-从 4.0.0 升级无需迁移：新表都是 `CREATE TABLE IF NOT EXISTS`，旧数据（`flowerie_facts` / `flowerie_work` 等）不动。
-升级后首次运行 `python main.py`，确认横幅为 `v4.1.0`；在 Web UI 账号工作区可看到新增的「洞察」「媒体库」两页。
+**4.1.0 → 4.1.1**：无需迁移，也没有数据变更；更新后首次运行 `python main.py`，确认横幅为 `v4.1.1`。
+
+**4.0.0 → 4.1.x**：无需迁移，新表都是 `CREATE TABLE IF NOT EXISTS`，旧数据（`flowerie_facts` / `flowerie_work` 等）不动。
+升级后可在 Web UI 账号工作区看到新增的「洞察」「媒体库」两页。
 
 ## 兼容性
 
@@ -30,7 +43,7 @@
 
 - 本地：`pytest -n 2`（通过/跳过数以当次运行日志为准）；`ruff check .` 全过
 - CI：ruff + SDK 矩阵 + Plugin WebUI + 全量 pytest（通过/跳过数见当次 CI 日志）
-- Acceptance：37 PASS / 0 FAIL
+- Acceptance：以当次 CI 日志为准
 - 架构门禁：`message_router.py` 在上限 650 行内（当前实测 649 行，以 `wc -l` 为准）
 
 ## 支持边界（如实登记）
