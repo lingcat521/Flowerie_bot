@@ -45,21 +45,27 @@ def _as_event(data):
                      "segments": data.get("segments") or data.get("message") or []}}
 
 
-async def _send_and_fetch(env, segments, marker):
-    sent = await _call("send_group_message", {"group_id": env["group"], "message": segments}, env)
-    assert sent.get("ok") is True, sent
-    seq = (sent.get("data") or {}).get("message_seq") or (sent.get("data") or {}).get("message_id")
+async def _fetch_by_seq(env, seq, marker):
+    assert seq is not None, "发送成功但响应缺少 message_seq/message_id：marker=%s" % marker
     history = await _call("get_history_messages", {"message_scene": "group", "peer_id": env["group"],
                                                   "limit": 5}, env)
+    assert history.get("ok") is True, "get_history_messages 失败：%r" % history
     messages = (history.get("data") or {}).get("messages") or []
     target = None
     for item in messages:
         if str(item.get("message_seq") or item.get("message_id")) == str(seq):
             target = item
             break
-    if target is None:
-        pytest.skip("取回消息失败（客户端 history API 未实现或字段不同）：marker=%s" % marker)
+    assert target is not None, (
+        "取回消息失败：marker=%s seq=%r history=%r" % (marker, seq, history))
     return MilkyEventParser(bot_qq=BOT_QQ).parse(_as_event(target))
+
+
+async def _send_and_fetch(env, segments, marker):
+    sent = await _call("send_group_message", {"group_id": env["group"], "message": segments}, env)
+    assert sent.get("ok") is True, sent
+    seq = (sent.get("data") or {}).get("message_seq") or (sent.get("data") or {}).get("message_id")
+    return await _fetch_by_seq(env, seq, marker)
 
 
 @pytest.mark.asyncio
@@ -138,13 +144,11 @@ async def test_07_file_send():
 async def test_08_file_receive():
     env = _env()
     res = await _call("get_group_files", {"group_id": env["group"]}, env)
-    if not res.get("ok"):
-        pytest.skip("该实现不支持 get_group_files：%s" % res.get("error"))
+    assert res.get("ok") is True, "get_group_files 失败：%r" % res
     from src.adapters.resource import ResourceRef
 
     files = ((res.get("data") or {}).get("files") or []) if isinstance(res.get("data"), dict) else []
-    if not files:
-        pytest.skip("测试群里还没有文件（先跑 test_07_file_send）")
+    assert files, "测试群里还没有文件（先跑 test_07_file_send）：%r" % res
     ref = ResourceRef.from_protocol_id(str(files[0].get("file_id") or ""), origin="milky")
     assert ref.is_protocol_id and ref.ref
 
@@ -156,10 +160,10 @@ async def test_09_forward_receive():
                       {"group_id": env["group"], "messages": [{"sender_name": "test",
                                                                "segments": [{"type": "text",
                                                                              "data": {"text": "fwd"}}]}]}, env)
-    if not res.get("ok"):
-        pytest.skip("该实现不支持合并转发发送：%s" % res.get("error"))
-    event = await _send_and_fetch(env, [], "forward")
-    assert event is not None
+    assert res.get("ok") is True, "合并转发发送失败：%r" % res
+    seq = (res.get("data") or {}).get("message_seq") or (res.get("data") or {}).get("message_id")
+    event = await _fetch_by_seq(env, seq, "forward")
+    assert event.forwards, "合并转发未被解析为 forwards：%r" % event.message_segments
 
 
 @pytest.mark.asyncio
@@ -168,7 +172,8 @@ async def test_10_reply():
     first = await _call("send_group_message", {"group_id": env["group"],
                                               "message": [{"type": "text", "data": {"text": "base"}}]}, env)
     assert first.get("ok") is True, first
-    seq = (first.get("data") or {}).get("message_seq")
+    seq = (first.get("data") or {}).get("message_seq") or (first.get("data") or {}).get("message_id")
+    assert seq is not None, "首条消息响应缺少 message_seq/message_id：%r" % first
     res = await _call("send_group_message",
                       {"group_id": env["group"],
                        "message": [{"type": "reply", "data": {"message_seq": seq}},
@@ -177,6 +182,9 @@ async def test_10_reply():
     event = await _send_and_fetch(env, [{"type": "reply", "data": {"message_seq": seq}},
                                         {"type": "text", "data": {"text": "flowerie-real-reply"}}], "reply")
     assert event.text.strip() == "flowerie-real-reply"
+    assert event.reply_id is not None and str(event.reply_id) == str(seq), (
+        "reply 段未解析出被引用 message_seq：%r != %r" % (event.reply_id, seq))
+    assert str(event.reply_ref.get("id")) == str(seq), event.reply_ref
 
 
 @pytest.mark.asyncio

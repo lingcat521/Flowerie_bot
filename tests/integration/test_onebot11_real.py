@@ -138,9 +138,10 @@ async def test_07_forward_receive():
                                                                         "content": [{"type": "text",
                                                                                      "data": {"text": "fwd"}}]}}]},
                       env)
-    if not res.get("ok"):
-        pytest.skip("该客户端不支持 send_group_forward_msg：%s" % res.get("error"))
+    assert res.get("ok") is True, "send_group_forward_msg 失败：%r" % res
+    assert isinstance(res.get("data"), dict) and res["data"].get("message_id") is not None, res
     msg = await _call("get_msg", {"message_id": res["data"]["message_id"]}, env)
+    assert msg.get("ok") is True, "get_msg 失败：%r" % msg
     event = OneBotEventParser(bot_qq=BOT_QQ).parse(_as_event(msg.get("data") or {}))
     assert event.forwards, event.message_segments
 

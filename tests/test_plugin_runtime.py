@@ -8,6 +8,7 @@
 import asyncio
 import gc
 import json
+import logging
 import os
 import shutil
 import time
@@ -28,6 +29,7 @@ def _deploy(tmp_path, name: str):
 
 
 def _make_runtime(plugin_dir: str, event_timeout: float = 5.0) -> PluginRuntime:
+    plugin_dir = str(plugin_dir)
     manifest = PluginManifest.load(os.path.join(plugin_dir, "manifest.json"))
     rt = PluginRuntime(manifest.id, manifest, plugin_dir, protection="normal")
     rt._limits["event_timeout"] = event_timeout
@@ -200,23 +202,31 @@ async def test_plugin_noisy_output_ignored(tmp_path):
 
 # ---------- 输出超限：插件疯狂输出 → 被终止隔离 ----------
 @pytest.mark.asyncio
-async def test_plugin_output_overflow_killed(tmp_path):
+async def test_plugin_output_overflow_killed(tmp_path, caplog):
     sp_dir = tmp_path / "flood_plugin"
     sp_dir.mkdir()
     (sp_dir / "manifest.json").write_text(json.dumps({
         "id": "flood_plugin", "name": "Flood", "version": "1.0.0", "runtime": "python",
         "entry": "plugin.py", "api_version": "1", "permissions": ["read_message"]}), encoding="utf-8")
     (sp_dir / "plugin.py").write_text(
-        "print('x' * 4096, flush=True)\n"  # on 启动即刷屏
+        "print('x' * 4096, flush=True)\n"  # on 启动即刷屏（单行 4KiB）
         "def on_message(event, api=None):\n    return {'type': 'test'}\n", encoding="utf-8")
-    rt = _make_runtime(sp_dir)
+    # 明确传入 str（PluginRuntime 期望 str，Path 会在 JSON 序列化 context 时抛 TypeError），
+    # 并把输出预算调低到 2KiB，让 4KiB 刷屏真正触发 output_overflow 而非“启动即异常”。
+    rt = _make_runtime(str(sp_dir))
+    rt._limits["max_output_bytes"] = 2048
     rt.set_action_handler(lambda pid, action, payload: {"ok": True})
-    try:
-        with pytest.raises(Exception):  # noqa: B017 - 启动失败（输出溢出/连接断）均属预期
+    exits = []
+    rt._on_exit = lambda pid, reason, code: exits.append((pid, reason, code))
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(ConnectionError, match="process exited"):
             await rt.start()
-    finally:
-        await rt.shutdown()
-    assert rt.status in ("crashed",)
+    await rt.shutdown()
+    assert rt.status == "crashed"
+    assert rt.proc is None, "输出超限后必须清理子进程"
+    assert getattr(rt, "_reader_task", None) is None
+    assert exits and exits[0][0] == "flood_plugin" and exits[0][1] == "output_overflow", exits
+    assert any("plugin_output_overflow" in rec.message for rec in caplog.records), caplog.text
 
 
 # ---------- exec runtime（任意语言插件，端到端） ----------

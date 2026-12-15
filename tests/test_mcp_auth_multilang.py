@@ -1,12 +1,13 @@
 """MCP 认证的五语言 SDK 验收（任务书 §七 / §九）：真插件进程 -> 真 Core -> 假 MCP server。
 
 五种语言的示例插件都注册了**同名同义**的 mcp_demo 控制面 hook（否则无法用真进程驱动 SDK）。
-测试侧不当假引擎：插件的 action 请求交给真实 Core（PluginManager._run_action -> _ext_mcp）
-与真实权限门（PermissionManager），所以断言到的请求头是插件进程一路走到 HTTP 服务端的
-真实结果，而不是测试自己拼的字典。
+测试侧不当假引擎：插件的 action 请求交给真实 Core（PluginManager._handle_action ->
+_execute_action 权限门 -> _run_action -> _ext_mcp），所以断言到的请求头与拒绝结果
+都是插件进程一路走到 HTTP 服务端的真实结果，而不是测试自己拼的字典。
 
 安全边界不放松：SSRF 仍要操作员白名单才放行回环（MCP_ALLOWED_HOSTS）；mcp_* 仍要
-http_request 权限。本机缺工具链的语言 skip 并打印原因（CI 上五种语言全跑）。
+http_request 权限（在测试侧不自行包 PermissionManager）。本机缺工具链的语言 skip
+并打印原因（CI 上五种语言全跑）。
 """
 import asyncio
 import json
@@ -17,8 +18,8 @@ from typing import Any, Dict, Tuple
 import pytest
 
 from src.plugins.manager import PluginManager
-from src.plugins.permissions import PermissionManager
-from tests.test_mcp_auth_e2e import TOKEN, _assert_no_secret, _CoreShim, _FakeMcp, _settings
+from src.repositories.settings_repository import SettingsRepository
+from tests.test_mcp_auth_e2e import TOKEN, _assert_no_secret, _FakeMcp, _settings
 from tests.test_plugin_sdk_contract import LANGUAGES, ROOT, _missing_reason, _Peer
 
 LANG_PARAMS = sorted(LANGUAGES)
@@ -45,38 +46,56 @@ def _bundle_python_sdk(peer) -> None:
                         ignore=shutil.ignore_patterns("__pycache__"))
 
 
-def _core_action_handler(settings, approved: Tuple[str, ...] = ("http_request",)):
-    """插件 action -> 真实权限门 -> 真实 Core 动作实现（这里一行业务逻辑都不复制）。"""
-    gate = PermissionManager(list(approved))
+def _core_action_handler(settings, approved: Tuple[str, ...], db_path: str):
+    """插件 action -> 真实 PluginManager._handle_action（含 _execute_action 权限门）。"""
+    repo = SettingsRepository(db_path)
+    plugin_id = "multilang_demo"
+    manifest = json.dumps({
+        "id": plugin_id, "name": "Multilang Demo", "version": "1.0.0",
+        "runtime": "python", "entry": "plugin.py", "api_version": "1",
+    })
+    repo.upsert_plugin({
+        "id": plugin_id, "manifest_json": manifest, "enabled": True,
+        "approved_permissions": list(approved), "protection": "normal",
+        "status": "enabled",
+    })
+    manager = PluginManager(settings, repo)
 
     def handle(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        if not gate.check(action):
-            return {"ok": False, "error": gate.denied_reason(action)}
-        return asyncio.run(
-            PluginManager._run_action(_CoreShim(settings), "multilang_demo", action, payload))
+        return asyncio.run(manager._handle_action(plugin_id, action, payload))
 
-    return handle
+    return handle, repo
 
 
 @pytest.fixture
-def make_peer(fake_mcp):
-    """按语言起真示例进程；引擎面接真 Core。"""
+def make_peer(fake_mcp, tmp_path):
+    """按语言起真示例进程；引擎面接真 Core（生产权限门）。"""
     created = []
+    repos = []
 
     def _make(lang: str, approved: Tuple[str, ...] = ("http_request",)):
         reason = _missing_reason(lang)
         if reason:
             pytest.skip(reason)
-        peer = _Peer(lang)
+        index = len(created)
+        peer = _Peer(lang, tmp_path / f"peer_{index}")
         _bundle_python_sdk(peer)
-        peer.action_handler = _core_action_handler(_settings(fake_mcp.url), approved)
+        handler, repo = _core_action_handler(
+            _settings(fake_mcp.url, PLUGIN_DIR=str(tmp_path / f"plugins_{index}")),
+            approved,
+            str(tmp_path / f"settings_{index}.db"),
+        )
+        peer.action_handler = handler
         peer.init_result = peer.initialize()["result"]
         created.append(peer)
+        repos.append(repo)
         return peer
 
     yield _make
     for peer in created:
         peer.close()
+    for repo in repos:
+        repo.close()
 
 
 def _hook(peer, *args) -> Dict[str, Any]:

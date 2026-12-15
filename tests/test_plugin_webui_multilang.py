@@ -27,12 +27,12 @@ PAGE = {"id": "dynamic", "title": "插件渲染页"}
 
 
 @pytest.fixture
-def peer(request):
+def peer(request, tmp_path):
     lang = request.param
     reason = _missing_reason(lang)
     if reason:
         pytest.skip(reason)
-    p = _Peer(lang)
+    p = _Peer(lang, tmp_path)
     p.init_result = p.initialize()["result"]
     try:
         yield p

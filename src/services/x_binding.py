@@ -269,7 +269,7 @@ class BindResult:
     user: dict[str, Any] | None = None
     scopes: list[str] = field(default_factory=list)
     error: str = ""
-    revoked: bool = False  # 授权失效（401/400），需人工重绑
+    revoked: bool = False  # 本次操作导致授权失效（有效→失效翻转），需人工重绑
 
 
 class XBinding:
@@ -317,18 +317,23 @@ class XBinding:
         if self._vault is not None:
             self._vault.claim_connection(aid, connection_id)
 
+        was_authorized = self._oauth.is_authorized(aid)
         token = await self._oauth.exchange_code(aid, code, redirect_uri, code_verifier)
         if not token.ok:
+            # 仅在本次失败真正把有效授权翻转为失效时 revoked=True（exchange 400 不代表失效）
+            revoked = bool(token.revoked and was_authorized and not self._oauth.is_authorized(aid))
             logger.warning("账号 %s 绑定失败（换 token）: %s", aid, token.error)
-            return BindResult(ok=False, account_id=aid, error=token.error, revoked=token.revoked)
+            return BindResult(ok=False, account_id=aid, error=token.error, revoked=revoked)
 
+        token_authorized = self._oauth.is_authorized(aid)
         me = await self._oauth.users_me(aid)
         if not me.ok or not me.user or not me.user.get("id"):
             if me.revoked:
                 self._oauth.mark_invalid(aid)
+            revoked = bool(me.revoked and token_authorized and not self._oauth.is_authorized(aid))
             logger.warning("账号 %s 绑定失败（users/me）: %s", aid, me.error)
             return BindResult(ok=False, account_id=aid, error=me.error or "users/me 未返回用户信息",
-                              revoked=me.revoked)
+                              revoked=revoked)
 
         user_id = str(me.user["id"])
         username = str(me.user.get("username") or me.user.get("name") or "")

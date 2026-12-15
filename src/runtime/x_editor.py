@@ -263,9 +263,9 @@ class Editor(Gateway):
         return self.record(aid, a["draft"], attempt, "sent", remote)
 
     def matches(self, aid, draft):
-        for profile in self.repo.list("x"):
-            for other in self.db.rows(profile.account_id, "draft", 60):
-                if other["state"] in {"approved", "sent", "scheduled", "partial"} and other["key"] != draft["key"]:
-                    if similar(" ".join(draft["parts"]), " ".join(other["parts"])):
-                        return True
+        # 只比较当前账号自己的草稿：跨账号相似度会泄漏其他账号的草稿内容（布尔预言机）
+        for other in self.db.rows(aid, "draft", 60):
+            if other["state"] in {"approved", "sent", "scheduled", "partial"} and other["key"] != draft["key"]:
+                if similar(" ".join(draft["parts"]), " ".join(other["parts"])):
+                    return True
         return False

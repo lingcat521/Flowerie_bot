@@ -5,25 +5,35 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin_sdk"))
-
-from flowerie_sdk.gap_sdk import (
-    Conversation,
-    FriendContext,
-    HttpMiddleware,
-    I18n,
-    MessageFilter,
-    MessageSegment,
-    PluginFeatureError,
-    SessionContext,
-    SseServer,
-    TaskManager,
-    WebSocketServer,
-    build_sdk,
-)
-from flowerie_sdk.matcher import rule_all, rule_not, rule_or
-
 from src.plugins.manager import PluginManager
+
+_SDK_ROOT = str(Path(__file__).resolve().parents[1] / "plugin_sdk")
+_saved_path = list(sys.path)
+_saved_sdk_mods = {n: m for n, m in sys.modules.items()
+                   if n == "flowerie_sdk" or n.startswith("flowerie_sdk.")}
+sys.path.insert(0, _SDK_ROOT)
+try:
+    from flowerie_sdk.gap_sdk import (
+        Conversation,
+        FriendContext,
+        HttpMiddleware,
+        I18n,
+        MessageFilter,
+        MessageSegment,
+        PluginFeatureError,
+        SessionContext,
+        SseServer,
+        TaskManager,
+        WebSocketServer,
+        build_sdk,
+    )
+    from flowerie_sdk.matcher import rule_all, rule_not, rule_or
+finally:
+    sys.path[:] = _saved_path
+    for _name in list(sys.modules):
+        if _name == "flowerie_sdk" or _name.startswith("flowerie_sdk."):
+            del sys.modules[_name]
+    sys.modules.update(_saved_sdk_mods)
 
 
 def test_message_segment_and_filter():

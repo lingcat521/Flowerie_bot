@@ -7,9 +7,38 @@
 #      新老 tsc 的 module/moduleResolution 组合不同，先试新规范（node16），失败再退回 commonjs。
 #      编译时统一使用 SDK 自带的最小宿主类型声明（shims/node.d.ts）——
 #      SDK 零 npm 依赖，不该为了编译它而要求装 @types/node。
+#
+# SDK 定位顺序：
+#   1. 环境变量 FLOWERIE_SDK_TS（指向 sdk/typescript 目录或其中的 flowerie_sdk.ts）；
+#   2. 仓库布局 examples/typescript-plugin ../../sdk/typescript；
+#   3. 插件目录内自带副本 <plugin>/sdk/typescript（按 README 复制时使用）。
 set -e
 EX_DIR="$(cd "$(dirname "$0")" && pwd)"
-SDK_DIR="$EX_DIR/../../sdk/typescript"
+SDK_DIR="${FLOWERIE_SDK_TS:-}"
+if [ -n "$SDK_DIR" ]; then
+  if [ -d "$SDK_DIR" ]; then
+    SDK_CAND="$SDK_DIR"
+  else
+    SDK_CAND="$(dirname "$SDK_DIR")"
+  fi
+  if [ ! -f "$SDK_CAND/flowerie_sdk.ts" ]; then
+    echo "[flowerie] FLOWERIE_SDK_TS 无效：找不到 $SDK_CAND/flowerie_sdk.ts" >&2
+    exit 1
+  fi
+  SDK_DIR="$SDK_CAND"
+else
+  SDK_DIR=""
+  for cand in "$EX_DIR/../../sdk/typescript" "$EX_DIR/../sdk/typescript" "$EX_DIR/sdk/typescript"; do
+    if [ -f "$cand/flowerie_sdk.ts" ]; then
+      SDK_DIR="$cand"
+      break
+    fi
+  done
+  if [ -z "$SDK_DIR" ]; then
+    echo "[flowerie] 找不到 TypeScript SDK（flowerie_sdk.ts）。请设置 FLOWERIE_SDK_TS=/path/to/sdk/typescript（或直接指向 flowerie_sdk.ts），或按 README 把 sdk/typescript 复制到插件目录的 sdk/typescript/ 下。" >&2
+    exit 1
+  fi
+fi
 BUILD_DIR="${FLOWERIE_TS_BUILD_DIR:-$(mktemp -d)}"
 mkdir -p "$BUILD_DIR"
 cp "$SDK_DIR/flowerie_sdk.ts" "$BUILD_DIR/flowerie_sdk.ts"

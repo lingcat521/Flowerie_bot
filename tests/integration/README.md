@@ -38,12 +38,12 @@ python3 -m pytest tests/integration -q -rs
 未配置环境变量时全部用例 skip，并打印 **缺失条件**（§8.3 要求：阻塞原因 / 已验证的源码证据 /
 已尝试步骤 / 缺失条件）。
 
-## 覆盖情况（§8.3：OneBot11 10/10 + Milky 12/12 = 22/22）
+## 覆盖情况（§8.3：OneBot11 10/10 + Milky 12/12 = 22 项，其中 21 项自动 + 1 项固定 manual skip）
 
 | 协议 | 用例 | 数量 | 自动/手工 |
 | :--- | :--- | :--- | :--- |
 | OneBot 11 | text send/receive、image send/receive、file send/receive、forward receive、JSON/Ark receive、poke、recall | 10 | 自动（poke 的**接收**侧需事件流 → §manual） |
-| Milky | text send/receive、image send/receive、record send/receive、file send/receive、forward receive、reply、poke、request event | 12 | 自动；`request event` 为 §manual |
+| Milky | text send/receive、image send/receive、record send/receive、file send/receive、forward receive、reply、poke、request event | 12 | 11 自动 + 1 固定 manual skip（`test_12_request_event` 只做前置校验并 skip，人工步骤见 §manual） |
 
 ## 证据格式（§14）
 

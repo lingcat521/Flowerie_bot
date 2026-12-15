@@ -4,7 +4,12 @@
 等价基准：file_parser.extract_mention_and_text + message_assembler._scan_reply_and_at
 （同一判定规则逐项对照）。
 """
+from types import SimpleNamespace
+
 from src.adapters import OneBotEventParser
+from src.core.context_manager import ContextManager
+from src.models import GlobalState
+from src.services.prompt_builder import build_system_prompt
 
 BOT_QQ = 10001
 PARSER = OneBotEventParser(bot_qq=BOT_QQ)
@@ -174,8 +179,32 @@ def test_raw_data_boundary():
 # ---------- 冻结业务层验证：人格/记忆/AI 只接文本字段（已审计零 OneBot），
 # 此处以事件→下游常用形态再确认：无 raw 键、字段均领域。 ----------
 def test_frozen_layers_see_only_domain_fields():
-    ev = PARSER.parse(_message_payload())
+    """事件真实进入 ContextManager + PromptBuilder 后，冻结层只见领域字段，无 OneBot 原始键。"""
+    import json
+
+    raw = _message_payload(extra={"raw_message": "RAW_ONE_BOT_SENTINEL", "sub_type": "normal"})
+    ev = PARSER.parse(raw)
     assert isinstance(ev.text, str) and isinstance(ev.group_id, int)
-    # 冻结层接收形态（context_manager 的 add_context 派生态）仅含语义字段
-    ctx_entry = {"user_id": ev.actor_id, "message": ev.text, "is_bot": False, "time": ev.timestamp}
-    assert set(ctx_entry.keys()) == {"user_id", "message", "is_bot", "time"}
+    config = SimpleNamespace(
+        CONTEXT_SIZE=10, CONTEXT_BACKUP_PATH="", MAX_AI_INPUT_CHARS=8000,
+        MEMORY_ENABLED=False, SPLIT_REPLY_ENABLED=False,
+    )
+    cm = ContextManager(config, {}, GlobalState())
+    cm.add_context(ev.group_id, ev.actor_id, ev.text, is_bot=False)
+    entries = list(cm.get_group_state(ev.group_id).context)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert set(entry.keys()) == {"user_id", "message", "is_bot", "time"}
+    assert entry["user_id"] == ev.actor_id and entry["message"] == ev.text
+    context_text = cm.get_context_text(ev.group_id)
+    assert "[1] 用户9: 你好" in context_text
+    user_message, system_prompt = build_system_prompt(
+        config, None, ev.text, context_text, ev.actor_id, ev.group_id,
+        custom_prompt="", is_mentioned=False,
+    )
+    assert user_message == "你好"
+    assert "[1] 用户9: 你好" in system_prompt
+    combined = json.dumps(entry, default=str) + context_text + system_prompt
+    for token in ("post_type", "sub_type", "message_type", "self_id", "raw_message",
+                  "RAW_ONE_BOT_SENTINEL", "raw_data"):
+        assert token not in combined, f"OneBot 原始字段 {token} 泄漏到冻结层"

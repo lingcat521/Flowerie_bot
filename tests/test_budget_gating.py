@@ -3,6 +3,7 @@
 覆盖：摘要/画像提取的预算闸门与计入、画像注入按记忆做矛盾过滤、
 存档日界与 raw_time 同源、AiGateway nicknames provider 缺陷修复。
 """
+import asyncio
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -65,7 +66,7 @@ def _digest(tmp_path, budget=None, ai=None):
 def test_digest_budget_exhausted_skips_and_keeps_buffer(tmp_path):
     budget = _FakeBudget(count=10)  # 全局预算已满
     svc = _digest(tmp_path, budget=budget)
-    result = pytest.importorskip('asyncio').run(svc.run_once())
+    result = asyncio.run(svc.run_once())
     assert result['groups_skipped'] == 1 and result['groups_processed'] == 0
     assert svc.buffered_count(100) == 5  # 缓冲保留，下轮再试
     assert budget.global_state.ai_budget_count == 10  # 没有计入
@@ -74,14 +75,14 @@ def test_digest_budget_exhausted_skips_and_keeps_buffer(tmp_path):
 def test_digest_group_budget_exhausted_skips(tmp_path):
     budget = _FakeBudget(count=3, gcount=5)  # 群级预算已满
     svc = _digest(tmp_path, budget=budget)
-    result = pytest.importorskip('asyncio').run(svc.run_once())
+    result = asyncio.run(svc.run_once())
     assert result['groups_skipped'] == 1
 
 
 def test_digest_counts_into_shared_budget(tmp_path):
     budget = _FakeBudget(count=0)
     svc = _digest(tmp_path, budget=budget)
-    result = pytest.importorskip('asyncio').run(svc.run_once())
+    result = asyncio.run(svc.run_once())
     assert result['groups_processed'] == 1
     assert budget.global_state.ai_budget_count == 1  # 摘要计入共享预算
     assert budget.global_state.group_ai_budget_count[100] == 1
@@ -89,7 +90,7 @@ def test_digest_counts_into_shared_budget(tmp_path):
 
 def test_digest_no_budget_still_works(tmp_path):
     svc = _digest(tmp_path, budget=None)
-    result = pytest.importorskip('asyncio').run(svc.run_once())
+    result = asyncio.run(svc.run_once())
     assert result['groups_processed'] == 1
 
 
@@ -174,10 +175,13 @@ def test_profile_block_no_user_id_no_filter(tmp_path):
 
 # ---------- 存档日界 ----------
 def test_archive_uses_raw_time_for_day_boundary(tmp_path):
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo('Asia/Shanghai')
     cfg = SimpleNamespace(ARCHIVE_ENABLED=True, ARCHIVE_BASE_DIR=str(tmp_path / 'ar'),
-                          ARCHIVE_RETENTION_DAYS=0, ARCHIVE_MAX_SIZE_MB=0)
-    # 2026-10-24 23:59:59 本地时间（raw_time 落在 24 日）
-    ts = time.mktime(datetime(2026, 10, 24, 23, 59, 59).timetuple())
+                          ARCHIVE_RETENTION_DAYS=0, ARCHIVE_MAX_SIZE_MB=0,
+                          DIGEST_TIMEZONE='Asia/Shanghai')
+    # 2026-10-24 23:59:59（DIGEST_TIMEZONE，raw_time 落在 24 日）
+    ts = datetime(2026, 10, 24, 23, 59, 59, tzinfo=tz).timestamp()
     archive_message(cfg, 100, 123, '深夜消息', int(ts))
     day_file = tmp_path / 'ar' / '100' / '2026-10-24.txt'
     assert day_file.exists(), '消息应落在 raw_time 对应的日期文件'

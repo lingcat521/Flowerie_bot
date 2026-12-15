@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 from typing import Optional
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import websockets
 
@@ -27,28 +28,35 @@ class MilkyClient:
     def _event_url(self) -> str:
         url = str(getattr(self.config, "MILKY_EVENT_URL", "") or "")
         tok = str(getattr(self.config, "MILKY_ACCESS_TOKEN", "") or "")
-        if tok and "access_token" not in url:
-            sep = "&" if "?" in url else "?"
-            url = f"{url}{sep}access_token={tok}"
-        return url
+        if not tok:
+            return url
+        parts = urlparse(url)
+        query = parse_qsl(parts.query, keep_blank_values=True)
+        if any(key == "access_token" for key, _value in query):
+            return url
+        query.append(("access_token", tok))
+        return urlunparse((parts.scheme, parts.netloc, parts.path, parts.params,
+                           urlencode(query), parts.fragment))
 
     async def run(self):
-        """启动连接循环（自动重连；退避 5→10→20→40→60）。"""
+        """启动连接循环（自动重连；退避 5→10→20→40→60；正常关闭也走退避）。"""
         self._running = True
         backoff = [5, 10, 20, 40, 60]
         idx = 0
         while self._running:
+            error = None
             try:
                 url = self._event_url()
                 logger.info("Connecting to Milky event: %s", url.split("?")[0])
                 async with websockets.connect(url, ping_interval=30, ping_timeout=20,
                                               close_timeout=10) as ws:
                     self._ws = ws
-                    idx = 0
                     logger.info("Milky event connected", extra={"event": "milky_connected"})
                     async for message in ws:
                         if not self._running:
                             break
+                        # 收到过消息说明连接确实稳定，才把退避档位归零
+                        idx = 0
                         try:
                             if isinstance(message, bytes):
                                 message = message.decode("utf-8")
@@ -69,10 +77,17 @@ class MilkyClient:
             except asyncio.CancelledError:
                 break
             except Exception as e:  # noqa: BLE001
-                logger.warning("Milky event 连接异常，%ss 后重连: %s",
-                               backoff[idx] if idx < len(backoff) else 60, e)
-                await asyncio.sleep(backoff[idx] if idx < len(backoff) else 60)
-                idx = min(idx + 1, len(backoff) - 1)
+                error = e
+            if not self._running:
+                break
+            # 无论异常断开还是对端正常关闭，都按档退避，避免紧密重连风暴
+            delay = backoff[min(idx, len(backoff) - 1)]
+            idx = min(idx + 1, len(backoff) - 1)
+            if error is not None:
+                logger.warning("Milky event 连接异常，%ss 后重连: %s", delay, error)
+            else:
+                logger.warning("Milky event 连接关闭，%ss 后重连", delay)
+            await asyncio.sleep(delay)
         if self._ws is not None:
             try:
                 await self._ws.close()

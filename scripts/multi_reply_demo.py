@@ -1,54 +1,43 @@
 #!/usr/bin/env python3
 
 # ruff: noqa: E402, I001  —— 本脚本需要先注入仓库根目录到 sys.path 再导入项目模块，属有意为之
-"""Multi-Reply 本地预演：不需要 QQ、不需要网络，验证「一次回复拆成多条」的全过程。
+"""分句回复（SPLIT_REPLY_*）本地预演：不需要 QQ、不需要网络，验证一次回复拆成多条的全过程。
 
-它用的是**真实模块**：ReplyPlan / plan_from_config / send_plan / ReplyDispatchMixin，
+它用的是**真实模块**：parse_reply_content / plan_from_config / send_plan / ReplyDispatchMixin，
 只把「发送」和「策略记录」换成会打印的假实现 —— 于是你能直接看到：
 
-  1. AI/插件给出的原始输出 → 解析成几条
-  2. 配置（开关 / 条数上限 / 间隔模式）如何影响计划
-  3. 逐条发送的顺序与每次的等待时间
-  4. 每条如何进历史（上下文 / 最近回复 / 连续回复计数）
+  1. 原始回复文本 → 按 SPLIT_REPLY_* 规则解析成几条（含长度/开关规则）
+  2. 配置（开关 / 条数上限 / 分句阈值）如何影响 ReplyPlan
+  3. 逐条发送的顺序与结果；超过上限的片段进入溢出缓存（真实运行时隔 4~6 秒补发）
+  4. 拆出的多条作为同一轮逻辑发言如何进历史（连续回复只计一次，上下文合并记录）
+
+旧的 MULTI_REPLY_* / STREAM_REPLY_* 已在 v2.18.0 删除；当前 AIClient.extract_multi_messages()
+的多条 JSON 结构不再由 Core 展开，统一走本地分句规则。
 
 用法（在仓库根目录）：
-    python3 scripts/multi_reply_demo.py                       # 默认：开启 + 随机间隔
-    python3 scripts/multi_reply_demo.py --disabled            # 关闭：只发第一条
-    python3 scripts/multi_reply_demo.py --mode fixed --min 2  # 固定间隔 2s
-    python3 scripts/multi_reply_demo.py --max-messages 2      # 上限 2 条
-    python3 scripts/multi_reply_demo.py --fast                # 不真的等待，只显示等待时长
-    python3 scripts/multi_reply_demo.py --raw '纯文本回复'      # 模拟解析失败 → 降级单条
+    python3 scripts/multi_reply_demo.py                       # 默认：开启分句 + 上限 3 条
+    python3 scripts/multi_reply_demo.py --disabled            # 关闭分句：整条发送
+    python3 scripts/multi_reply_demo.py --max-messages 2      # 上限 2 条，验证溢出补发
+    python3 scripts/multi_reply_demo.py --lower 10            # 仅低于 10 字才尝试分句
+    python3 scripts/multi_reply_demo.py --disable-at 20       # 高于 20 字整条发送
+    python3 scripts/multi_reply_demo.py --fast                # 不真的等待（溢出立即发完）
+    python3 scripts/multi_reply_demo.py --raw '纯文本回复'      # 自定义输入
 """
 import argparse
 import asyncio
-import json
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.core.reply_dispatch import ReplyDispatchMixin          # noqa: E402
-from src.core.reply_plan import INTERVAL_FIXED, INTERVAL_NONE, INTERVAL_RANDOM  # noqa: E402
+from src.core.reply_plan import plan_from_config                 # noqa: E402
+from src.services.reply_parser import parse_reply_content        # noqa: E402
 
-DEFAULT_RAW = '{"messages": ["你好呀", "今天怎么样", "感觉你今天有点不对劲喵"]}'
-
-
-def parse_reply(raw: str):
-    """优先用真实解析器（与线上同源）；缺依赖时退化为纯 JSON 解析并说明。"""
-    try:
-        from src.services.ai_client import AIClient
-        result = AIClient.extract_multi_messages(raw)
-        return result, "AIClient.extract_multi_messages（与线上同一实现）"
-    except Exception as exc:  # noqa: BLE001 - 本地缺 httpx/pydantic 时退化
-        try:
-            data = json.loads(raw)
-            msgs = data.get("messages") if isinstance(data, dict) else None
-            if isinstance(msgs, list):
-                return [str(m) for m in msgs if str(m).strip()] or None, \
-                       "纯 JSON 解析（本地缺依赖：%s）" % type(exc).__name__
-            return None, "纯 JSON 解析（本地缺依赖：%s）" % type(exc).__name__
-        except Exception:  # noqa: BLE001
-            return None, "纯 JSON 解析（本地缺依赖：%s）" % type(exc).__name__
+DEFAULT_RAW = "你好呀 今天怎么样 感觉你今天有点不对劲喵"
+OVERFLOW_MIN_DELAY = 4.0
+OVERFLOW_MAX_DELAY = 6.0
 
 
 class PrintSender:
@@ -94,80 +83,97 @@ class DemoHost(ReplyDispatchMixin):
         self.sender = sender
         self.policy_engine = policy
 
+    async def _send_overflow(self, messages, *, group_id=None, user_id=None, record_key=None):
+        """演示用溢出补发：真实运行隔 4~6 秒；--fast 注入 sleep(0) 立即完成。"""
+        target = record_key if record_key is not None else (group_id if group_id else user_id)
+        for msg in messages:
+            if self.sender.fast:
+                await asyncio.sleep(0)          # 注入 sleep=lambda _: asyncio.sleep(0)
+            else:
+                delay = random.uniform(OVERFLOW_MIN_DELAY, OVERFLOW_MAX_DELAY)
+                print("    溢出等待 %.2fs → %s" % (delay, msg))
+                await asyncio.sleep(delay)
+            ok = (await self.sender.send_group_message(group_id, msg) if group_id
+                  else await self.sender.send_private_message(user_id, msg))
+            if ok:
+                self.policy_engine.record_bot_reply(target)
+                self.policy_engine.add_context(target, 0, msg, is_bot=True)
+                self.policy_engine.add_recent_reply(target, msg)
+
 
 class DemoConfig:
     def __init__(self, args):
-        self.MULTI_REPLY_ENABLED = not args.disabled
-        self.MULTI_REPLY_MAX_MESSAGES = args.max_messages
-        self.MULTI_REPLY_INTERVAL_MODE = args.mode
-        self.MULTI_REPLY_MIN_INTERVAL = args.min
-        self.MULTI_REPLY_MAX_INTERVAL = args.max
-        self.MAX_REPLY_LENGTH = 200
+        self.SPLIT_REPLY_ENABLED = not args.disabled
+        self.SPLIT_REPLY_LOWER = args.lower
+        self.SPLIT_REPLY_DISABLE_AT = args.disable_at
+        self.SPLIT_REPLY_MAX_MESSAGES = args.max_messages
+        self.MAX_REPLY_LENGTH = 40
         self.MAX_CONSECUTIVE_REPLIES = args.consecutive
+        self.STICKER_MARKER_ENABLED = True
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Multi-Reply 本地预演（不需要 QQ）")
-    ap.add_argument("--raw", default=DEFAULT_RAW, help="模拟 AI/插件给出的原始输出")
-    ap.add_argument("--disabled", action="store_true", help="关闭 MULTI_REPLY_ENABLED")
-    ap.add_argument("--max-messages", type=int, default=3)
-    ap.add_argument("--mode", default=INTERVAL_RANDOM,
-                    choices=[INTERVAL_RANDOM, INTERVAL_FIXED, INTERVAL_NONE])
-    ap.add_argument("--min", type=float, default=1.5)
-    ap.add_argument("--max", type=float, default=4.0)
+    ap = argparse.ArgumentParser(description="分句回复（SPLIT_REPLY_*）本地预演（不需要 QQ）")
+    ap.add_argument("--raw", default=DEFAULT_RAW, help="模拟 AI 给出的原始回复文本")
+    ap.add_argument("--disabled", action="store_true", help="关闭 SPLIT_REPLY_ENABLED（整条发送）")
+    ap.add_argument("--max-messages", type=int, default=3, help="SPLIT_REPLY_MAX_MESSAGES")
+    ap.add_argument("--lower", type=int, default=40, help="SPLIT_REPLY_LOWER（低于此长度才分句）")
+    ap.add_argument("--disable-at", type=int, default=100,
+                    help="SPLIT_REPLY_DISABLE_AT（高于此长度整条发送）")
     ap.add_argument("--consecutive", type=int, default=3, help="MAX_CONSECUTIVE_REPLIES")
-    ap.add_argument("--fast", action="store_true", help="不真的等待，只显示等待时长")
+    ap.add_argument("--fast", action="store_true", help="不真的等待（溢出补发也立即执行）")
     args = ap.parse_args()
 
-    print("=" * 68)
-    print("Multi-Reply 本地预演（真实模块 + 假发送器，无需 QQ / 网络）")
-    print("=" * 68)
+    print("=" * 72)
+    print("分句回复（SPLIT_REPLY_*）本地预演（真实解析/计划/分发模块 + 假发送器）")
+    print("=" * 72)
     print("[1] 原始输出（模拟 AI）:")
     print("    %s" % args.raw)
-
-    messages, how = parse_reply(args.raw)
-    print("[2] 解析结果: %s" % ("%d 条 → %s" % (len(messages), messages) if messages
-                              else "没解析出多条 → 降级为单条字符串"))
-    print("    解析器: %s" % how)
+    print("    长度: %d 字符" % len(args.raw))
 
     cfg = DemoConfig(args)
-    print("[3] 配置: 开关=%s 上限=%d 间隔=%s(%s~%ss) MAX_CONSECUTIVE_REPLIES=%d" % (
-        "开" if cfg.MULTI_REPLY_ENABLED else "关", cfg.MULTI_REPLY_MAX_MESSAGES,
-        cfg.MULTI_REPLY_INTERVAL_MODE, cfg.MULTI_REPLY_MIN_INTERVAL,
-        cfg.MULTI_REPLY_MAX_INTERVAL, cfg.MAX_CONSECUTIVE_REPLIES))
+    reply, memory_update = parse_reply_content(args.raw, cfg)
+    if reply is None:
+        print("[2] 解析结果: 空回复（不发任何消息）")
+    elif isinstance(reply, list):
+        print("[2] 解析结果: SplitSegments，共 %d 条 → %s" % (len(reply), list(reply)))
+    else:
+        print("[2] 解析结果: 单条字符串 → %r" % reply)
+    if memory_update:
+        print("    附带记忆指令（已从回复中剥离）: %s" % memory_update)
 
-    reply = messages if messages else args.raw
+    print("[3] 配置: SPLIT_REPLY_ENABLED=%s LOWER=%d DISABLE_AT=%d MAX_MESSAGES=%d "
+          "MAX_CONSECUTIVE_REPLIES=%d 规则=低于 LOWER 且不超过 DISABLE_AT 才分句" % (
+              cfg.SPLIT_REPLY_ENABLED, cfg.SPLIT_REPLY_LOWER, cfg.SPLIT_REPLY_DISABLE_AT,
+              cfg.SPLIT_REPLY_MAX_MESSAGES, cfg.MAX_CONSECUTIVE_REPLIES))
 
     async def run():
-        from src.core.reply_plan import plan_from_config
-        plan = plan_from_config(reply, cfg, from_ai=bool(messages))
-        print("[4] 计划: 共 %d 条（配置上限 %d）%s" % (
-            len(plan), cfg.MULTI_REPLY_MAX_MESSAGES,
-            "，多余已被裁掉" if messages and len(messages) > len(plan) else ""))
+        plan = plan_from_config(reply, cfg)
+        total = len(reply) if isinstance(reply, list) else (1 if reply else 0)
+        overflow = max(0, total - len(plan)) if isinstance(reply, list) else 0
+        print("[4] 计划: 共 %d 条（上限 %d，解析共 %d 条，溢出待补发 %d 条）" % (
+            len(plan), cfg.SPLIT_REPLY_MAX_MESSAGES, total, overflow))
         if not plan:
             print("    空计划 → 不发送")
             return
-        policy = PrintPolicy(cfg.MAX_CONSECUTIVE_REPLIES)
-        host = DemoHost(cfg, PrintSender(args.fast), policy)
-
-        rng = __import__("random").Random(20260918)   # 固定种子：演示可复现
-        delays = [plan.delay_before(i, rng) for i in range(len(plan))]
+        delays = [plan.delay_before(i, random.Random(20260918)) for i in range(len(plan))]
         print("[5] 计划间隔（第 1 条不等）: %s" % (
-            ", ".join("%.2fs" % d for d in delays) if any(delays) else "无间隔（none）"))
-        print("[6] 逐条发送:")
-        if args.fast:
-            ok = await host._send_reply(reply, group_id=10001)
-        else:
-            print("    （真实运行会按上表等待；此处为演示直接连发）")
-            ok = await host._send_reply(reply, group_id=10001)
-
-        print("[7] 结果: 成功=%s 实际发出 %d 条" % (ok, len(host.sender.sent)))
+            ", ".join("%.2fs" % d for d in delays) if any(delays) else "无间隔（分句计划立即连发）"))
+        policy = PrintPolicy(cfg.MAX_CONSECUTIVE_REPLIES)
+        sender = PrintSender(args.fast)
+        host = DemoHost(cfg, sender, policy)
+        print("[6] 逐条发送%s:" % ("（--fast：跳过等待）" if args.fast else ":"))
+        ok = await host._send_reply(reply, group_id=10001)
+        if overflow:
+            await host._drain_overflow(timeout=1.0 if args.fast else 20.0)
+        print("[7] 结果: 成功=%s 实际发出 %d 条（计划 %d + 溢出补发 %d）" % (
+            ok, len(sender.sent), len(plan), overflow))
         print("    历史: 上下文 %d 条 / 最近回复 %d 条 / 连续回复计数 %d" % (
             len(policy.context), len(policy.recent), policy.count))
 
     asyncio.run(run())
     print()
-    print("提示：这就是线上同一条链路（AI → ReplyPlan → send_plan → sender）。")
+    print("提示：这就是线上同一条链路（AI 文本 → parse_reply_content → ReplyPlan → send_plan → sender）。")
     print("      真实运行时 sender 换成 Sender，协议由适配层决定（OneBot / Milky 共用）。")
     return 0
 

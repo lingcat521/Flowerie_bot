@@ -61,7 +61,7 @@ def test_all_rpcs_carry_auth_headers():
     _run(cli.list_tools())
     _run(cli.call_tool("t1", {"a": 1}))
     methods = [c["body"]["method"] for c in fake.calls]
-    assert methods == ["initialize", "tools/list", "tools/call"]
+    assert methods == ["initialize", "notifications/initialized", "tools/list", "tools/call"]
     for call in fake.calls:
         assert call["headers"]["Authorization"] == "Bearer tok-abc"
 
@@ -70,8 +70,11 @@ def test_session_followup_requests_keep_auth():
     cli, fake = _client(BearerAuth("tok-abc"))
     _run(cli.list_tools())
     _run(cli.list_tools())                   # 第二次：应带 session id 且认证仍在
-    assert fake.calls[1]["headers"]["mcp-session-id"] == "sess-1"
-    assert fake.calls[1]["headers"]["Authorization"] == "Bearer tok-abc"
+    methods = [c["body"]["method"] for c in fake.calls]
+    assert methods == ["initialize", "notifications/initialized", "tools/list", "tools/list"]
+    for idx in (2, 3):                       # 后续 tools/list（含第二次会话复用）
+        assert fake.calls[idx]["headers"]["mcp-session-id"] == "sess-1"
+        assert fake.calls[idx]["headers"]["Authorization"] == "Bearer tok-abc"
     assert fake.calls[0]["headers"].get("mcp-session-id") is None
 
 

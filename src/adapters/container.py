@@ -33,7 +33,8 @@ class Adapters:
     descriptor: Optional[Any] = None
 
 
-def make_instance_registry(config: Any, *, parser: Any, instance_id: str = "primary"):
+def make_instance_registry(config: Any, *, parser: Any, instance_id: str = "primary",
+                           sender: Any = None):
     """生产装配层（road.txt §三）：把当前配置装成 InstanceRegistry（当前 = 单实例）。
 
     约束（与任务书的非目标一致）：
@@ -42,7 +43,9 @@ def make_instance_registry(config: Any, *, parser: Any, instance_id: str = "prim
       InternalEvent 一字不变，本层不重复解析、不复制发送逻辑；
     - registry 由**组合根持有**，不是全局单例；生命周期由组合根显式 connect_all/disconnect_all；
     - 将来加第二个实例 = 再注册一个 AdapterInstance（各自的 parser/描述符/配置），
-      Core 仍然只见 InternalEvent / MessageSender，不需要任何改动。
+      Core 仍然只见 InternalEvent / MessageSender，不需要任何改动；
+    - 可选 `sender` 注入共享 Sender：AdapterInstance.send() 在无独立 channel 时回退到
+      `sender.call_api`/`sender.send_msg_raw`（不再永久「未接线发送出口」）。
     """
     from src.adapters.capabilities import get_descriptor
     from src.adapters.instance import AdapterInstance, InstanceRegistry
@@ -57,8 +60,10 @@ def make_instance_registry(config: Any, *, parser: Any, instance_id: str = "prim
         descriptor=get_descriptor("milky" if protocol == "milky" else "onebot11"),
         config=config,
         bot_qq=getattr(config, "BOT_QQ", None),
-        # 发送出口仍是组合根共享的那个 Sender：本层不构造通道、不复制发送逻辑
+        # 发送出口仍是组合根共享的那个 Sender：本层不构造通道、不复制发送逻辑；
+        # sender 注入后 instance.send() 无 channel 时回退到共享 Sender（不借用别的实例通道）
         channel=None,
+        sender=sender,
     ))
     return registry
 

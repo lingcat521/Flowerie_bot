@@ -6,6 +6,7 @@ persistence / retrieval / injection / sanitization / confidence）。
 """
 import asyncio
 import tempfile
+import threading
 
 import pytest
 
@@ -100,24 +101,36 @@ def test_meme_dedup_normalized_case(stack):
 
 
 def test_meme_concurrent_duplicate_race(stack):
-    """两个任务同时发现同一个梗 → 不能产生无限重复记录（UNIQUE 兜底）。"""
+    """两个线程/连接同时写同一词条 → UNIQUE 兜底只产生一条且无异常。"""
+    _mgr, repo, tmp = stack
+    extra = [MemeKnowledgeRepository(f"{tmp.name}/knowledge.db") for _ in range(2)]
+    barrier = threading.Barrier(2)
+    errors = []
 
-    async def _race():
-        mgr, repo, _ = stack
+    def worker(conn, meaning):
+        try:
+            barrier.wait(timeout=5)
+            conn.insert_knowledge(100, "新梗", meaning, source="summary", confidence="medium")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
 
-        async def one():
-            for _ in range(10):
-                repo.insert_knowledge(100, "新梗", "含义", source="summary", confidence="medium")
-
-        async def two():
-            for _ in range(10):
-                repo.insert_knowledge(100, "新梗", "含义2", source="summary", confidence="high")
-
-        await asyncio.gather(one(), two())
-        assert repo.count_by_group(100) == 1  # 只允许一条
-        mgr.close()
-
-    run(_race())
+    try:
+        threads = [
+            threading.Thread(target=worker, args=(extra[i], f"含义{i}"))
+            for i in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert all(not thread.is_alive() for thread in threads), "并发写入线程未结束（可能死锁）"
+        assert not errors, f"并发写入抛异常: {errors!r}"
+        assert repo.count_by_group(100) == 1, "并发重复写入产生了多条记录"
+        row = repo.get_by_term(100, "新梗")
+        assert row is not None and row["meaning"] in ("含义0", "含义1")
+    finally:
+        for conn in extra:
+            conn.close()
 
 
 # ---------- 18. 上限治理 ----------
@@ -180,9 +193,21 @@ def test_meme_retrieval_updates_last_seen(stack):
     mgr, repo, _ = stack
     mgr.add_knowledge(100, "梗", "含义")
     rid = repo.get_by_term(100, "梗")["id"]
-    old = repo.get_by_id(rid, 100)["last_seen_at"]
-    mgr.build_context_block(100, "这个梗好好笑")
-    assert repo.get_by_id(rid, 100)["last_seen_at"] >= old
+    sentinel = 1000.0
+    repo.touch_last_seen(rid, now=sentinel)
+    calls = []
+    original = repo.touch_last_seen
+
+    def spy(knowledge_id, now=None):
+        calls.append(knowledge_id)
+        return original(knowledge_id, now=now)
+
+    repo.touch_last_seen = spy
+    block = mgr.build_context_block(100, "这个梗好好笑")
+    assert "梗" in block
+    assert calls == [rid], "检索命中必须调用 touch_last_seen 且参数为目标记录 id"
+    new = repo.get_by_id(rid, 100)["last_seen_at"]
+    assert new > sentinel, "检索命中必须刷新 last_seen_at（大于旧值）"
 
 
 def test_meme_inactive_not_retrieved(stack):

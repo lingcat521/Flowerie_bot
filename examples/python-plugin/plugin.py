@@ -143,30 +143,70 @@ def webui_asset(path):
 # ---------------- MCP facade（任务书《MCP 认证》§七 / §九） ----------------
 # 与其它四语言示例**同名同义**：引擎/测试用 hook 真实驱动本插件的 MCP facade。
 # 返回结构逐项同形；认证状态只有 type + configured，**绝不含 token / password**。
+# 直接经插件 API（mcp_server / mcp_tools / mcp_call）调用：示例目录单独复制后
+# 不需要额外携带 flowerie_sdk 包即可运行。
+
+def _mcp_api_call(method, payload=None):
+    api = API.get("api")
+    if api is None:
+        return {"ok": False, "error": "SDK 未接线（无 API 通道）"}
+    fn = getattr(api, method, None)
+    if fn is None:
+        return {"ok": False, "error": "引擎不支持 %s" % method}
+    try:
+        out = fn(payload or {})
+    except Exception as exc:  # noqa: BLE001 - 引擎/传输异常折叠成结果
+        return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
+    return out if isinstance(out, dict) else {"ok": False, "error": "引擎返回非法结构"}
+
+
+def _mcp_servers():
+    out = _mcp_api_call("mcp_server")
+    rows = out.get("servers") if out.get("ok") else None
+    result = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        auth = row.get("auth")
+        auth = auth if isinstance(auth, dict) else {}
+        result.append({"name": str(row.get("name") or ""),
+                       "url": str(row.get("url") or ""),
+                       "auth": {"type": str(auth.get("type") or "none"),
+                                "configured": bool(auth.get("configured"))}})
+    return result
 
 
 def mcp_demo(op, server=None, tool=None):
     """ops: servers / tools / auth / call（args=[op, server, tool]），失败折叠成结构化错误。"""
-    from flowerie_sdk.mcp import McpFacade
-
-    facade = McpFacade(API["api"])
     try:
         if op == "servers":
-            return {"ok": True, "servers": [
-                {"name": s.name, "url": s.url,
-                 "auth": {"type": s.auth.type, "configured": bool(s.auth.configured)}}
-                for s in facade.servers()]}
+            return {"ok": True, "servers": _mcp_servers()}
         if op == "tools":
-            return {"ok": True, "tools": [
-                {"server": t.server, "allowed_tools": list(t.allowed_tools)}
-                for t in facade.tools("")]}
+            out = _mcp_api_call("mcp_tools")
+            rows = out.get("tools") if out.get("ok") else None
+            tools = []
+            for row in rows or []:
+                if not isinstance(row, dict):
+                    continue
+                tools.append({"server": str(row.get("server") or ""),
+                              "allowed_tools": [str(t) for t in (row.get("allowed_tools") or [])]})
+            return {"ok": True, "tools": tools}
         if op == "auth":
-            info = facade.auth(str(server or ""))
-            return {"ok": True, "auth": {"type": info.type, "configured": bool(info.configured)}}
+            target = str(server or "")
+            info = {"type": "none", "configured": False}
+            for item in _mcp_servers():
+                if item["name"] == target:
+                    info = item["auth"]
+                    break
+            return {"ok": True, "auth": info}
         if op == "call":
-            res = facade.call(str(server or ""), str(tool or ""), {})
-            return {"ok": True, "call": {"ok": bool(res.ok), "result": res.result,
-                                         "error": str(res.error or "")}}
+            out = _mcp_api_call("mcp_call", {"server": str(server or ""),
+                                             "tool": str(tool or ""), "arguments": {}})
+            if out.get("ok"):
+                result = out.get("result", out.get("data", out.get("content")))
+                return {"ok": True, "call": {"ok": True, "result": result, "error": ""}}
+            return {"ok": True, "call": {"ok": False, "result": None,
+                                         "error": str(out.get("error") or "调用失败")}}
     except Exception as e:  # noqa: BLE001 - 与其它 hook 一致：不让异常打断协议主循环
         return {"ok": False, "error": type(e).__name__ + ": " + str(e)}
     return {"ok": False, "error": "unknown op: " + str(op)}

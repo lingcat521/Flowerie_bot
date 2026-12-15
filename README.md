@@ -16,7 +16,7 @@
 
 [![GitHub Tag](https://img.shields.io/github/v/tag/lingcat521/Flowerie_bot)](https://github.com/lingcat521/Flowerie_bot) [![Build Flowerie_bot](https://github.com/lingcat521/Flowerie_bot/actions/workflows/compiler.yml/badge.svg)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/compiler.yml)
 [![Acceptance](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml/badge.svg)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml)
-[![Tests](https://img.shields.io/badge/tests-4289%20passed%20(local%2C%20Python%203.14)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-pytest%20suite%20(see%20CI)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/ci.yml)
 [![Acceptance Tests](https://img.shields.io/badge/acceptance-37%2F37%20passed%20(CI)-2ea043)](https://github.com/lingcat521/Flowerie_bot/actions/workflows/acceptance.yml)
 
 </div>
@@ -166,7 +166,7 @@ python main.py
 | `NAPCAT_WS_MODE` / `NAPCAT_WS_URL` / `NAPCAT_ACCESS_TOKEN` | NapCat WS 模式（`reverse`/`forward`）/ forward 地址 / forward 鉴权 token | `reverse` / 空 / 空 | · `NAPCAT_WS_AUTH_MODE`（header/query 互斥鉴权）
 | `PLUGIN_DIR` / `PLUGIN_PROTECTION` / `PLUGIN_MAX_COUNT` / `PLUGIN_URL_MAX_BYTES` / `PLUGIN_URL_TIMEOUT` / `PLUGIN_ZIP_MAX_UNZIPPED_BYTES` / `PLUGIN_ZIP_MAX_FILES` | 插件系统：目录 / 保护级别 / 总数上限 / URL 下载大小上限 / 超时 / 解压后总大小上限 / 文件数上限 | `./plugins` / `normal` / `100` / `5242880` / `15` / `52428800` / `200` |
 | `MEME_LEARNING_ENABLED` / `MEME_SUMMARY_INTERVAL_HOURS` / `MAX_GROUP_MEMES` | 群聊梗知识学习开关 / 总结周期（小时）/ 每群知识条数上限 | `false` / `24` / `500` |
-| `WEB_UI_ENABLED` / `WEB_UI_PORT` / `WEB_UI_USERNAME` / `WEB_UI_PASSWORD` | Web UI 开关 / 端口 / 登录账号 / 密码 | `false` / `8080` / `admin` / 空 |
+| `WEB_UI_ENABLED` / `WEB_UI_PORT` / `WEB_UI_USERNAME` / `WEB_UI_PASSWORD` | Web UI 开关 / 端口 / 登录账号 / 密码 | `true` / `8080` / `admin` / 空 |
 | `LOG_FORMAT` | 日志格式 `text`/`json` | `text` |
 
 > ⚠️ `WEB_UI_PORT` 不能与 `WS_PORT` 相同（端口冲突时启动会报错）。
@@ -252,7 +252,7 @@ Web UI「群聊知识」页管理；详细设计见 [记忆与知识](docs/featu
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                      # 本地 4289 passed / 91 skipped（-n 2，Python 3.14）
+pytest                      # 运行主套件（通过/skip 数见当次输出；建议 -n 2，Python 3.14）
 pytest -q -s tests/sdk/     # 多语言 SDK 最小插件实测（CI 84 passed）
 pytest -q -s tests/webui/   # Plugin WebUI 真服务器黑盒（CI 104 passed）
 pytest -q -s tests/e2e/     # 真浏览器 E2E（需 playwright install chromium）
@@ -260,7 +260,7 @@ python tests/acceptance_check.py   # 37 项黑盒验收（起服务 + HTTP + 重
 ruff check .                # 代码检查
 ```
 
-CI：GitHub Actions 跑 Python 3.14 的 ruff + SDK 矩阵 + Plugin WebUI + 全量 pytest（CI 口径 4367 passed）；
+CI：GitHub Actions 跑 Python 3.14 的 ruff + SDK 矩阵 + Plugin WebUI + 全量 pytest（通过/skip 数见当次 CI 日志）；
 另有 Acceptance 与 Release 资产构建（Linux / Windows / macOS × x64 / arm64 + Termux 源码）。
 
 更多工程细节：架构审计见 [架构审计](docs/archive/architecture-audit.md)（历史快照），表情包见 [表情包](docs/features/stickers.md)，

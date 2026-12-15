@@ -311,6 +311,8 @@ def test_composition_root_wires_the_instance_registry():
     from pathlib import Path
 
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
-    assert "make_instance_registry(config, parser=adapters.parser)" in source
+    assert "make_instance_registry(" in source
+    assert "parser=adapters.parser" in source
+    assert "sender=sender" in source
     assert "await instance_registry.connect_all()" in source
     assert "workers.push_async_callback(_close_owned, instance_registry.disconnect_all)" in source

@@ -13,18 +13,38 @@ import os
 import tempfile
 import threading
 
+import pytest
+
 from src.config import Settings
 from src.repositories.env_store import EnvFileStore
 from src.repositories.settings_repository import SettingsRepository
 from src.services.config_service import ConfigService
 from tests.test_config_service import FakeSettings, _FakeRepo
 
+_CREATED_REPOS = []
+
 
 def _service(tmp: str, **cfg_overrides):
     repo = SettingsRepository(os.path.join(tmp, "settings.db"))
+    _CREATED_REPOS.append(repo)
     config = FakeSettings(**cfg_overrides)
     svc = ConfigService(config, repo, env_path=os.path.join(tmp, ".env"))
     return config, repo, svc
+
+
+@pytest.fixture(autouse=True)
+def _close_created_repos():
+    """无论断言成功/失败，都关闭本测试通过 _service 打开的 SQLite 连接。"""
+    _CREATED_REPOS.clear()
+    try:
+        yield
+    finally:
+        while _CREATED_REPOS:
+            repo = _CREATED_REPOS.pop()
+            try:
+                repo.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _env(tmp: str) -> EnvFileStore:

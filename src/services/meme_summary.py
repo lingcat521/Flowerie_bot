@@ -191,6 +191,9 @@ class MemeSummaryService:
         try:
             content = await self.ai_client.chat_with_messages(
                 payload_messages, tools=tools_payload, tool_caller=tool_caller, tool_quota=tool_quota)
+            if self.budget is not None:
+                # 后台批量任务约定：先闸门 → 成功后记账 → 计入共享预算（不通知）
+                self.budget.spend(group_id)
         except Exception as e:  # noqa: BLE001 - AI/网络异常按失败降级
             logger.error("meme_summary_ai_error group=%s err=%s", group_id, e,
                          extra={"event": "meme_summary_failed"})

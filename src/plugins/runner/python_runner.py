@@ -84,6 +84,32 @@ MAX_CONFIG_KEYS = 64
 MAX_CONFIG_VALUE_BYTES = 8 * 1024
 
 
+def normalize_capabilities(raw) -> List[str]:
+    """把插件声明的能力归一成协议里的可选方法名（与 src/plugins/protocol.py 同语义）。
+
+    支持三种写法：方法名列表、能力组名列表、dict 开关（{"storage": true}）。
+    未知项丢弃，不报错。
+    """
+    if isinstance(raw, dict):
+        items = [k for k, v in raw.items() if v]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        return []
+    out: List[str] = []
+    for item in items:
+        name = str(item or "").strip()
+        if name in OPTIONAL_METHODS:
+            out.append(name)
+        elif name in CAPABILITY_GROUPS:
+            out.extend(CAPABILITY_GROUPS[name])
+    seen: List[str] = []
+    for name in out:
+        if name not in seen:
+            seen.append(name)
+    return sorted(seen)
+
+
 class PluginCommError(Exception):
     """插件间通信失败（任务书第 4 份 §二十一）：Python 侧的原生异常形态。
 
@@ -1145,6 +1171,11 @@ class PluginRunner:
         self._inbound: List[Dict[str, Any]] = []
         #: 已被取消的 request_id（§十八）
         self._cancelled: set = set()
+        #: 等待响应期间原地处理嵌套引擎请求的重入深度（防退化递归）
+        self._pump_depth = 0
+        #: 正在等待响应的请求 id（嵌套等待时，别的响应行先缓存而不是丢弃）
+        self._waiting_ids: set = set()
+        self._pending_responses: Dict[int, Dict[str, Any]] = {}
         self.api = PluginApi(self._send_action_inner, plugin_id, self)
 
     # ---------- 基础 ----------
@@ -1169,19 +1200,42 @@ class PluginRunner:
         """发 action 请求并阻塞等待对应响应（同步 API 的底层实现）。"""
         self._req_id += 1
         my_id = self._ACTION_ID_BASE + self._req_id
-        self._emit({"id": my_id, "method": "action",
-                    "params": {"action": action, "payload": payload or {}}})
+        self._waiting_ids.add(my_id)
+        try:
+            self._emit({"id": my_id, "method": "action",
+                        "params": {"action": action, "payload": payload or {}}})
+            msg = self._wait_for_response(my_id)
+            if msg is None:
+                return {"ok": False, "error": "connection closed"}
+            return msg.get("result") or {"ok": False, "error": "empty result"}
+        finally:
+            self._waiting_ids.discard(my_id)
+
+    def _wait_for_response(self, my_id: int) -> Optional[Dict[str, Any]]:
+        """读行直到拿到 my_id 的响应；别的等待中响应先缓存，请求行原地分派。"""
+        cached = self._pending_responses.pop(my_id, None)
+        if cached is not None:
+            return cached
         while True:
             line = self._readline()
             if line is None:
-                return {"ok": False, "error": "connection closed"}
+                return None
             try:
                 msg = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(msg, dict):
+                continue
             if msg.get("id") == my_id:
-                return msg.get("result") or {"ok": False, "error": "empty result"}
-            # 不是我在等的那条：可能是引擎投递进来的 plugin.call / plugin.event / plugin.cancel
+                return msg
+            mid = msg.get("id")
+            if (isinstance(mid, int) and mid in self._waiting_ids
+                    and "method" not in msg):
+                self._pending_responses[mid] = msg
+                if len(self._pending_responses) > 64:
+                    self._pending_responses.pop(next(iter(self._pending_responses)), None)
+                continue
+            # 不是我在等的那条：可能是引擎投递进来的 event / plugin.call / plugin.event / ...
             self._pump_nested(msg)
 
     # ---------- 模块加载 ----------
@@ -1241,22 +1295,19 @@ class PluginRunner:
         """反向通道：向引擎发 engine op 并等响应（与 action 同一套 id 命名空间）。"""
         self._req_id += 1
         my_id = self._ACTION_ID_BASE + self._req_id
-        self._emit({"id": my_id, "method": "engine",
-                    "params": {"op": op, "args": dict(args or {})}})
-        while True:
-            line = self._readline()
-            if line is None:
+        self._waiting_ids.add(my_id)
+        try:
+            self._emit({"id": my_id, "method": "engine",
+                        "params": {"op": op, "args": dict(args or {})}})
+            msg = self._wait_for_response(my_id)
+            if msg is None:
                 return {"ok": False, "error": "connection closed"}
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if msg.get("id") == my_id:
-                if msg.get("error"):
-                    return {"ok": False, "error": str(msg["error"])}
-                result = msg.get("result")
-                return result if isinstance(result, dict) else {"ok": False, "error": "empty result"}
-            self._pump_nested(msg)
+            if msg.get("error"):
+                return {"ok": False, "error": str(msg["error"])}
+            result = msg.get("result")
+            return result if isinstance(result, dict) else {"ok": False, "error": "empty result"}
+        finally:
+            self._waiting_ids.discard(my_id)
 
     # ---------- Plugin-to-Plugin 通信（任务书第 4 份 §五/§九/§十八/§二十二） ----------
     @staticmethod
@@ -1337,11 +1388,19 @@ class PluginRunner:
         插件是单线程的（读写 stdio 的循环）。若这里把消息丢掉，A 调用 B、B 又回调 A 时
         A 永远收不到回调 —— 任务书 §二十二 的环保护也就没有真实链路可观察了。
         """
-        if len(self._inbound) > 16:            # 防退化递归（正常链路远小于此）
+        if len(self._inbound) > 16 or self._pump_depth > 32:
+            return
+        if not isinstance(msg, dict):
             return
         method = str(msg.get("method") or "")
-        if method in PLUGIN_METHODS or method in ("hook", "health"):
-            self.handle(msg)
+        if method in PLUGIN_METHODS or method in (
+                "hook", "health", "event", "shutdown", "initialize",
+                "webui.page", "webui.action", "webui.asset"):
+            self._pump_depth += 1
+            try:
+                self.handle(msg)
+            finally:
+                self._pump_depth -= 1
 
     def _handle_plugin_comm(self, req_id, method: str, params: Dict[str, Any]) -> None:
         if method == "plugin.call":
@@ -1666,19 +1725,21 @@ class PluginRunner:
                 if isinstance(hook_err, dict) and "__error__" in hook_err:
                     self._error(req_id, f"on_startup 异常: {hook_err['__error__']}")
                     return
-                caps = []
                 declared = getattr(self.module, "PLUGIN_CAPABILITIES", None)
-                for group in (declared if isinstance(declared, (list, tuple)) else
-                              ("context", "config", "permission", "storage", "webui", "plugin")):
-                    caps.extend(CAPABILITY_GROUPS.get(str(group), ()))
+                caps = normalize_capabilities(
+                    OPTIONAL_METHODS if declared is None else declared)
                 self._emit({"id": req_id, "result": {
                     "ok": True, "api_version": "1", "protocol_version": PROTOCOL_VERSION,
-                    "capabilities": sorted(set(caps)),
+                    "capabilities": caps,
                 }})
             elif method == "event":
                 event = params.get("event", "")
                 payload = params.get("payload", {})
-                self._emit({"id": req_id, "result": {"actions": self._dispatch_event(event, payload)}})
+                actions, dispatch_error = self._dispatch_event_ex(event, payload)
+                result = {"actions": actions}
+                if dispatch_error:
+                    result["error"] = dispatch_error
+                self._emit({"id": req_id, "result": result})
             elif method in PLUGIN_METHODS:
                 self._handle_plugin_comm(req_id, method, params)
             elif method in OPTIONAL_METHODS:
@@ -1709,6 +1770,10 @@ class PluginRunner:
             self._error(req_id, f"runner 异常: {type(e).__name__}: {e}")
 
     def _dispatch_event(self, event: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+        actions, _error = self._dispatch_event_ex(event, payload)
+        return actions
+
+    def _dispatch_event_ex(self, event: str, payload: Dict[str, Any]):
         event_obj = {"event": event, "plugin_id": self.plugin_id, **payload}
         hook_name = None
         if event == "message":
@@ -1731,9 +1796,21 @@ class PluginRunner:
             generic = self._call_hook(derived, event_obj, self.api)
             if generic is None:
                 generic = self._call_hook("on_event", event_obj, self.api)
-            return self._normalize_actions(generic)
+            return self._normalize_actions_ex(generic)
         result = self._call_hook(hook_name, event_obj, self.api)
-        return self._normalize_actions(result)
+        return self._normalize_actions_ex(result)
+
+    @classmethod
+    def _normalize_actions_ex(cls, result):
+        error = ""
+        if isinstance(result, dict) and "__error__" in result:
+            error = str(result.get("__error__") or "")
+        elif isinstance(result, list):
+            for item in result:
+                if isinstance(item, dict) and "__error__" in item:
+                    error = str(item.get("__error__") or "")
+                    break
+        return cls._normalize_actions(result), error
 
     @staticmethod
     def _normalize_actions(result) -> List[Dict[str, Any]]:

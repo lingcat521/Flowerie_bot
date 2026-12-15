@@ -173,8 +173,18 @@ class GroupAdminService:
         return await self._run("set_admin", self._adapter.set_group_admin(group_id, user_id, bool(enable)))
 
     async def ban(self, group_id: int, user_id: int, duration: int = 0) -> Dict[str, Any]:
-        """群禁言（秒；0=解除）。"""
-        dur = max(0, int(duration or 0))
+        """群禁言（秒；0=解除）。参数非法返回 ok=False，不向上抛异常。"""
+        if duration is None or (isinstance(duration, str) and not duration.strip()):
+            dur = 0
+        else:
+            try:
+                if isinstance(duration, float) and not duration.is_integer():
+                    raise ValueError("non-integer seconds")
+                dur = int(duration)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "禁言时长必须是整数秒"}
+            if dur < 0:
+                return {"ok": False, "error": "禁言时长不能为负数"}
         return await self._run("ban", self._adapter.mute(group_id, user_id, dur))
 
     async def kick(self, group_id: int, user_id: int, reject: bool = False) -> Dict[str, Any]:

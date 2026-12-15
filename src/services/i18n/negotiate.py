@@ -150,16 +150,13 @@ def normalize_tag(raw: str) -> Optional[str]:
     return out
 
 
-def parse_accept_language(header: Optional[str]) -> List[Tuple[str, float]]:
-    """解析 Accept-Language：返回 (标签, q) 列表，按 q 降序、原序保持稳定。
-
-    - 缺省 q 视为 1.0；``q=0`` 表示明确排除（RFC 4647），不进入结果；
-    - ``*`` 通配单独保留（标签为 ``"*"``），由协商函数解释；
-    - 畸形条目（无标签、q 非法）整条丢弃，不抛异常。
-    """
+def _parse_accept_language_parts(
+        header: Optional[str]) -> Tuple[List[Tuple[str, float]], List[str]]:
+    """解析 Accept-Language，返回 (正 q 候选列表, q=0 排除标签集合)。"""
     if not header:
-        return []
+        return [], []
     items: List[Tuple[str, float, int]] = []
+    excluded: List[str] = []
     for pos, chunk in enumerate(str(header).split(",")):
         chunk = chunk.strip()
         if not chunk:
@@ -178,8 +175,51 @@ def parse_accept_language(header: Optional[str]) -> List[Tuple[str, float]]:
             continue
         if q > 0:
             items.append((tag, q, pos))
+        elif tag == "*":
+            excluded.append("*")
+        else:
+            norm = normalize_tag(tag)
+            if norm is not None:
+                excluded.append(norm)
     items.sort(key=lambda item: (-item[1], item[2]))
-    return [(tag, q) for tag, q, _ in items]
+    return [(tag, q) for tag, q, _ in items], excluded
+
+
+def parse_accept_language(header: Optional[str]) -> List[Tuple[str, float]]:
+    """解析 Accept-Language：返回 (标签, q) 列表，按 q 降序、原序保持稳定。
+
+    - 缺省 q 视为 1.0；``q=0`` 表示明确排除（RFC 4647），不进入结果
+      （排除集合由 negotiate 内部读取，用于通配/系统/默认回退时跳过）；
+    - ``*`` 通配单独保留（标签为 ``"*"``），由协商函数解释；
+    - 畸形条目（无标签、q 非法）整条丢弃，不抛异常。
+    """
+    entries, _excluded = _parse_accept_language_parts(header)
+    return entries
+
+
+def _is_excluded(
+    tag: Optional[str],
+    excluded: Iterable[str],
+    supported: Iterable[str] = SUPPORTED_LOCALES,
+    variant_map: Mapping[str, str] = DEFAULT_VARIANT_MAP,
+) -> bool:
+    """标签是否被 q=0 排除：支持精确匹配、前缀匹配（en 排除 en-US）与变体映射结果。"""
+    excluded_list = tuple(excluded)
+    if not excluded_list:
+        return False
+    if "*" in excluded_list:
+        return True
+    norm = normalize_tag(tag)
+    if norm is None:
+        return False
+    mapped = match_language(norm, supported, variant_map)
+    for candidate in (norm, mapped):
+        if not candidate:
+            continue
+        for ex in excluded_list:
+            if candidate == ex or candidate.startswith(ex + "-"):
+                return True
+    return False
 
 
 def match_language(
@@ -245,30 +285,40 @@ def negotiate(
         if matched:
             return matched
     # 2. Accept-Language
-    entries = parse_accept_language(header)
+    entries, excluded = _parse_accept_language_parts(header)
     if entries:
         system_matched = None
         for tag, _q in entries:
             if tag == "*":
-                # 通配：匹配系统语言（未配置则落到最终默认）
+                # 通配：匹配系统语言（未配置则落到最终默认），但不能选中被 q=0 排除的标签
                 system_matched = system_matched or (
                     match_language(system_lang, supported, variant_map)
                     if system_lang
                     else system_language(supported=supported, variant_map=variant_map)
                 )
-                if system_matched:
+                if system_matched and not _is_excluded(
+                        system_matched, excluded, supported, variant_map):
                     return system_matched
                 continue
+            if _is_excluded(tag, excluded, supported, variant_map):
+                continue
             matched = match_language(tag, supported, variant_map)
-            if matched:
+            if matched and not _is_excluded(matched, excluded, supported, variant_map):
                 return matched
-    # 3. 系统语言（显式参数优先，再读环境）
+    # 3. 系统语言（显式参数优先，再读环境）；被 q=0 排除时跳过
     if system_lang:
         matched = match_language(system_lang, supported, variant_map)
-        if matched:
+        if matched and not _is_excluded(matched, excluded, supported, variant_map):
             return matched
     matched = system_language(supported=supported, variant_map=variant_map)
-    if matched:
+    if matched and not _is_excluded(matched, excluded, supported, variant_map):
         return matched
-    # 4. 最终回退
+    # 4. 最终回退：默认语言被排除时取第一个未被排除的受支持语言；
+    #    若全部被排除则仍返回默认（协商结果必须是一个可用 locale）
+    if not _is_excluded(DEFAULT_LOCALE, excluded, supported, variant_map):
+        return DEFAULT_LOCALE
+    for candidate in supported:
+        norm = normalize_tag(candidate)
+        if norm and not _is_excluded(norm, excluded, supported, variant_map):
+            return norm
     return DEFAULT_LOCALE

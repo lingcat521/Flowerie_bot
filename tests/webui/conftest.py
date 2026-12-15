@@ -37,12 +37,16 @@ SRC_B = os.path.join(EXAMPLES, "multilang-sdk", "python")
 ADMIN_USER = "webui_admin"
 ADMIN_PASSWORD = "webui-test-pass"
 
-#: Secret 泄漏扫描用的哨兵值（写进服务器进程环境；任何 WebUI 响应都不得出现）
+#: Secret 泄漏扫描用的哨兵值：真正注入 Settings 的敏感配置键（旧的 TEST_* 环境变量
+#: 应用根本不读取，不能证明配置页/接口不会泄漏真实密钥）。任何 WebUI 响应都不得出现
+#: 完整哨兵值，也不得出现哨兵中段标记 DO-NOT-LEAK（掩码仅保留前后 4 位，不能泄漏中段）。
 SECRETS = {
-    "TEST_SECRET": "TEST_SECRET-sentinel-9f3a-DO-NOT-LEAK",
-    "TEST_API_KEY": "TEST_API_KEY-sentinel-77c1-DO-NOT-LEAK",
-    "TEST_TOKEN": "TEST_TOKEN-sentinel-b41e-DO-NOT-LEAK",
+    "DEEPSEEK_API_KEY": "sk-webui-DO-NOT-LEAK-9f3a-0000",
+    "SEARCH_DEEPSEEK_API_KEY": "sk-search-DO-NOT-LEAK-77c1-1111",
+    "MCP_AUTH_TOKEN": "mcp-token-DO-NOT-LEAK-b41e",
+    "NAPCAT_ACCESS_TOKEN": "napcat-token-DO-NOT-LEAK-5e2c",
 }
+SECRET_MARKER = "DO-NOT-LEAK"
 
 #: 路径穿越用例（§18）：原样发送，不做任何归一化
 TRAVERSAL_PATHS = (
@@ -128,50 +132,96 @@ class WebUIStack:
         self._thread = None
         self._ready = threading.Event()
         self._error = None
+        self._shutdown_done = False
+        self._env_backup = {}
 
     # ---------------------------------------------------------------- 生命周期
 
     def start(self, timeout=180.0):
         self._thread = threading.Thread(target=self._thread_main, name="webui-stack", daemon=True)
         self._thread.start()
-        if not self._ready.wait(timeout):
-            raise RuntimeError("WebUI 夹具启动超时（%ss）：%s" % (timeout, self.root))
-        if self._error is not None:
-            raise self._error
-        # 就绪探测必须在主线程（事件循环线程里同步发 HTTP 会把服务器自己堵死）
-        self._wait_until_serving()
+        try:
+            if not self._ready.wait(timeout):
+                raise RuntimeError("WebUI 夹具启动超时（%ss）：%s" % (timeout, self.root))
+            if self._error is not None:
+                raise self._error
+            # 就绪探测必须在主线程（事件循环线程里同步发 HTTP 会把服务器自己堵死）
+            self._wait_until_serving()
+        except BaseException:
+            self.close()
+            raise
 
     def _thread_main(self):
         loop = asyncio.new_event_loop()
         self.loop = loop
         asyncio.set_event_loop(loop)
         try:
-            loop.run_until_complete(self._boot())
-        except BaseException as exc:  # noqa: BLE001 - 启动失败要原样带回主线程
-            self._error = exc
+            try:
+                loop.run_until_complete(self._boot())
+            except BaseException as exc:  # noqa: BLE001 - 启动失败要原样带回主线程
+                self._error = exc
+                try:
+                    loop.run_until_complete(self._shutdown())
+                except Exception:  # noqa: BLE001 - 启动失败后的清理不掩盖原始错误
+                    pass
+                self._ready.set()
+                return
             self._ready.set()
-            return
-        self._ready.set()
-        try:
-            loop.run_forever()
+            try:
+                loop.run_forever()
+            finally:
+                try:
+                    loop.run_until_complete(self._shutdown())
+                except Exception:  # noqa: BLE001
+                    pass
         finally:
             try:
-                loop.run_until_complete(self._shutdown())
+                pending = [t for t in asyncio.all_tasks(loop) if not t.done()]
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            except Exception:  # noqa: BLE001 - 循环已停滞时不阻塞关闭
+                pass
+            try:
+                loop.close()
             except Exception:  # noqa: BLE001
                 pass
-            loop.close()
 
     def close(self):
-        if self.loop is not None and not self.loop.is_closed():
-            try:
-                fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self.loop)
-                fut.result(60)
-            except Exception:  # noqa: BLE001 - 关停失败不阻塞收尾
-                pass
-            self.loop.call_soon_threadsafe(self.loop.stop)
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            if loop.is_running():
+                try:
+                    fut = asyncio.run_coroutine_threadsafe(self._shutdown(), loop)
+                    fut.result(60)
+                except Exception:  # noqa: BLE001 - 关停失败不阻塞收尾
+                    pass
+                try:
+                    loop.call_soon_threadsafe(loop.stop)
+                except RuntimeError:
+                    pass
+            else:
+                try:
+                    loop.run_until_complete(self._shutdown())
+                except Exception:  # noqa: BLE001
+                    pass
         if self._thread is not None:
             self._thread.join(timeout=30)
+        self._restore_env()
         shutil.rmtree(self.root, ignore_errors=True)
+
+    def _restore_env(self):
+        backup = self._env_backup
+        self._env_backup = {}
+        for key, old in backup.items():
+            try:
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
+            except Exception:  # noqa: BLE001 - 收尾不抛
+                pass
 
     # ---------------------------------------------------------------- 启动
 
@@ -182,7 +232,8 @@ class WebUIStack:
         from src.services.config_service import ConfigService
         from src.services.web_ui import WebUIServer
 
-        # Secret 哨兵：真的放进服务器进程环境（§20：响应里不得出现）
+        # Secret 哨兵：同时写进环境与 Settings 敏感字段（§20：响应里不得出现）
+        self._env_backup = {key: os.environ.get(key) for key in SECRETS}
         for key, value in SECRETS.items():
             os.environ[key] = value
 
@@ -198,7 +249,9 @@ class WebUIStack:
         self._deploy(SRC_B, self.plugin_c)          # §22：三插件隔离
 
         # Settings 的两个必填字段（真 pydantic 校验；本机 pydantic 是 stub，CI 才是真闸门）
-        cfg = Settings(DEEPSEEK_API_KEY="sk-webui-test-000000", BOT_QQ=10001)
+        secret_fields = {k: v for k, v in SECRETS.items()
+                         if k in getattr(Settings, "model_fields", {})}
+        cfg = Settings(**secret_fields, BOT_QQ=10001)
         cfg.PLUGIN_DIR = self.plugin_dir
         cfg.SETTINGS_DB_PATH = os.path.join(self.root, "settings.db")
         cfg.WEB_UI_ENABLED = True
@@ -227,19 +280,39 @@ class WebUIStack:
         self.port = self.webui._site._server.sockets[0].getsockname()[1]
 
     async def _shutdown(self):
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
         try:
-            await self.webui.stop()
+            webui = getattr(self, "webui", None)
+            if webui is not None:
+                try:
+                    await webui.stop()
+                except Exception:  # noqa: BLE001 - 关停路径不抛
+                    pass
+            manager = getattr(self, "manager", None)
+            if manager is not None:
+                try:
+                    await manager.shutdown()
+                except Exception:  # noqa: BLE001 - 关停路径不抛
+                    pass
+            # 兜底：把本循环里仍未结束的任务收干净。loop.close() 时 asyncio 会对残留任务打印
+            # "Task was destroyed but it is pending!"（本机实测 6 条，来自模块级重启插件派出的
+            # 即发即忘 shutdown），任务被 destroy 意味着它自己的清理逻辑没跑完。
+            current = asyncio.current_task()
+            leftover = [t for t in asyncio.all_tasks() if t is not current and not t.done()]
+            for task in leftover:
+                task.cancel()
+            if leftover:
+                await asyncio.gather(*leftover, return_exceptions=True)
+            repo = getattr(self, "repo", None)
+            if repo is not None:
+                try:
+                    repo.close()
+                except Exception:  # noqa: BLE001
+                    pass
         finally:
-            await self.manager.shutdown()
-        # 兜底：把本循环里仍未结束的任务收干净。loop.close() 时 asyncio 会对残留任务打印
-        # "Task was destroyed but it is pending!"（本机实测 6 条，来自模块级重启插件派出的
-        # 即发即忘 shutdown），任务被 destroy 意味着它自己的清理逻辑没跑完。
-        current = asyncio.current_task()
-        leftover = [t for t in asyncio.all_tasks() if t is not current and not t.done()]
-        for task in leftover:
-            task.cancel()
-        if leftover:
-            await asyncio.gather(*leftover, return_exceptions=True)
+            self._restore_env()
 
     def _wait_until_serving(self, timeout=30.0):
         deadline = time.time() + timeout
@@ -446,8 +519,8 @@ def stack():
     if missing:
         pytest.skip("BLOCKED BY DEPENDENCY：示例插件尚未落地/不完整 → %s" % ", ".join(missing))
     s = WebUIStack()
-    s.start()
     try:
+        s.start()
         yield s
     finally:
         s.close()

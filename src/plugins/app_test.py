@@ -192,9 +192,14 @@ def _load_manifests(app_dir: str, spec: ParsedAppSpec
     for name in sorted(names):
         path = os.path.join(app_dir, "components", name, "manifest.json")
         try:
-            out[name] = (PluginManifest.load(path), "")
+            manifest = PluginManifest.load(path)
         except (PluginManifestError, OSError) as e:
             out[name] = (None, "%s" % e)
+            continue
+        if manifest.id != name:
+            out[name] = (None, "manifest.id=%r 与组件名 %r 不一致" % (manifest.id, name))
+            continue
+        out[name] = (manifest, "")
     return out
 
 
@@ -218,8 +223,12 @@ async def _run_case(rig: AppTestRig, spec: ParsedAppSpec,
         result.kind = "call"
 
     target_component = str((call or {}).get("target") or "") or component
-    # call 用例：目标组件（被调方）与归属组件（调用方）都要启动
-    need = [target_component] + ([component] if component != target_component else [])
+    # call 用例：目标组件（被调方）与归属组件（调用方）都要启动；
+    # event 用例：事件钩子可能经绑定/plugin.call 调其它组件，启动全部声明组件以消除顺序依赖。
+    if call:
+        need = [target_component] + ([component] if component != target_component else [])
+    else:
+        need = [component] + [c for c in sorted(spec.components.keys()) if c != component]
     for cname in need:
         if cname not in spec.components:
             result.outcome = OUT_ERROR
@@ -229,6 +238,8 @@ async def _run_case(rig: AppTestRig, spec: ParsedAppSpec,
             return result
         manifest, err = manifests.get(cname, (None, "未知组件"))
         if manifest is None:
+            if not call and cname != component:
+                continue  # 非事件归属组件的清单问题不阻断当前用例
             result.outcome = OUT_ERROR
             result.error_code = "BAD_MANIFEST"
             result.message = "组件 %s manifest 无效: %s" % (cname, err)
@@ -260,6 +271,18 @@ async def _run_case(rig: AppTestRig, spec: ParsedAppSpec,
     if call:
         await _run_call_case(rig, case, result, caller_proc, target_component)
     else:
+        approved = rig.approved_for(component, caller_proc.manifest)
+        perms = {str(p).strip().lower() for p in approved if p}
+        required = "scheduler" if event == "schedule" else "read_message"
+        if required not in perms:
+            result.outcome = OUT_PERMISSION_DENIED
+            result.error_code = "PERMISSION_DENIED"
+            result.message = "未批准权限 %r，事件不投递" % required
+            if str(case.get("expect_error") or "") == "PERMISSION_DENIED":
+                result.passed = True
+                result.message = "符合预期错误码 PERMISSION_DENIED"
+            result.elapsed_ms = int((time.monotonic() - started) * 1000)
+            return result
         await _run_event_case(case, result, caller_proc)
     result.elapsed_ms = int((time.monotonic() - started) * 1000)
     return result
@@ -273,7 +296,7 @@ async def _run_call_case(rig: AppTestRig, case: Dict[str, Any], result: CaseResu
     request = comm.make_request(target_component, method, params,
                                 source=caller_proc.manifest.id, timeout_ms=10000)
     approved = rig.approved_for(result.component, caller_proc.manifest)
-    response = await rig.bus.call(result.component, request, approved=approved)
+    response = await rig.bus.call(caller_proc.manifest.id, request, approved=approved)
     _classify_call(case, response, result)
 
 
@@ -324,7 +347,16 @@ async def _run_event_case(case: Dict[str, Any], result: CaseResult, proc: Any) -
         result.outcome = OUT_ERROR
         result.message = "%s: %s" % (type(e).__name__, e)
         return
-    result.actual = _brief({"actions": actions})
+    hook_error = str(getattr(proc.runtime, "last_event_error", "") or "")
+    result.actual = _brief({"actions": actions, **({"error": hook_error} if hook_error else {})})
+    if hook_error:
+        result.outcome = OUT_ERROR
+        result.error_code = "PLUGIN_ERROR"
+        result.message = "插件事件钩子异常: %s" % hook_error
+        if str(case.get("expect_error") or "") == "PLUGIN_ERROR":
+            result.passed = True
+            result.message = "符合预期错误码 PLUGIN_ERROR"
+        return
     if expected_actions is None or actions == expected_actions:
         result.outcome = OUT_PASS
         result.passed = True

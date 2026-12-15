@@ -24,13 +24,17 @@ class BotEvent:
         self._bot = bot
         self._stopped = False
         self._event_dict = dict(data)
-        matched = data.get("matched") or {}
-        if isinstance(matched, list):
-            matched = matched[0]
-        if not isinstance(matched, dict):
-            matched = {}
-        self._matcher_name = str(matched.get("name") or "")
-        self._matcher_args = str(matched.get("args") or "")
+        raw_matched = data.get("matched")
+        if isinstance(raw_matched, dict):
+            matched_list = [raw_matched]
+        elif isinstance(raw_matched, list):
+            matched_list = [m for m in raw_matched if isinstance(m, dict)]
+        else:
+            matched_list = []
+        self._matched_list = [dict(m) for m in matched_list]
+        first = self._matched_list[0] if self._matched_list else {}
+        self._matcher_name = str(first.get("name") or "")
+        self._matcher_args = str(first.get("args") or "")
 
     @property
     def is_group(self) -> bool:
@@ -43,6 +47,16 @@ class BotEvent:
     @property
     def matcher_name(self) -> str:
         return self._matcher_name
+
+    @property
+    def matched(self) -> list:
+        """全部命中的 matcher（按主进程 priority 降序；每项含 name/kind/args/block）。"""
+        return [dict(m) for m in self._matched_list]
+
+    def select_match(self, match: dict) -> None:
+        """切换当前正在执行的命中项（route 逐个调用多命中 handler 时更新 args/name）。"""
+        self._matcher_name = str(match.get("name") or "")
+        self._matcher_args = str(match.get("args") or "")
 
     @property
     def args(self) -> list:

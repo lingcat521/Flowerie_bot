@@ -83,6 +83,8 @@ class PostgresBlossomMemoryRepository(BlossomMemoryRepository):
     def delete_missing_before(self, group_id: int, keep_count: int, ttl_ts: float) -> int:
         with self._conn() as conn:
             with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM blossom_memory WHERE group_id=%s", (group_id,))
+                before = int(cur.fetchone()[0])
                 cur.execute("DELETE FROM blossom_memory WHERE group_id=%s AND created_at<%s",
                             (group_id, ttl_ts))
                 cur.execute("SELECT COUNT(*) FROM blossom_memory WHERE group_id=%s", (group_id,))
@@ -95,9 +97,9 @@ class PostgresBlossomMemoryRepository(BlossomMemoryRepository):
                         (group_id, group_id, total - keep_count))
                 cur.execute("SELECT COUNT(*) FROM blossom_memory WHERE group_id=%s", (group_id,))
                 n = int(cur.fetchone()[0])
-                # 兼容：无 RETURNING 时用 count 差集校验（总行数 = 删除后行数）
+                # 返回本次实际删除条数（before - after），与接口契约一致
             conn.commit()
-            return n
+            return max(0, before - n)
 
     def count(self, group_id: int) -> int:
         with self._conn() as conn:

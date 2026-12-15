@@ -166,16 +166,17 @@ def bench_mention(iters):
     class M:
         def __init__(self, text):
             self.content = text
+            self.clean_text = text
             self.sender_id = 10001
             self.group_id = 20001
 
     cfg = types.SimpleNamespace(BOT_NICKNAME="花璃", BOT_QQ=10000, BOT_ALIASES="")
-    msg_hit = M("[CQ:at,qq=10000] 你在吗")
+    msg_hit = M("花璃在吗")
     msg_miss = M("今天群里真热闹，大家都吃了吗")
 
     return [
-        Bench("@ 命中", "mention").run(lambda _: detect(msg_hit, cfg), iters),
-        Bench("@ 未命中", "mention").run(lambda _: detect(msg_miss, cfg), iters),
+        Bench("名字唤起 命中", "mention").run(lambda _: detect(msg_hit, cfg), iters),
+        Bench("名字唤起 未命中", "mention").run(lambda _: detect(msg_miss, cfg), iters),
     ]
 
 
@@ -369,7 +370,8 @@ def bench_e2e_local(iters):
     cfg = types.SimpleNamespace(BOT_NICKNAME="花璃", BOT_QQ=10000, BOT_ALIASES="")
 
     class M:
-        content = "[CQ:at,qq=10000] 花璃你觉得这个话题怎么样？我最近一直在想这个问题"
+        content = "花璃你觉得这个话题怎么样？我最近一直在想这个问题"
+        clean_text = content
         sender_id = 10001
         group_id = 20001
 
@@ -380,7 +382,7 @@ def bench_e2e_local(iters):
         reply = "我觉得吧，" + text[:60] + "，这个问题挺有意思的，可以再想想。"
         return fragment_split(reply)        # 分句
 
-    return [Bench("本地处理链(@检测→消毒→分句)", "e2e").run(pipeline, iters)]
+    return [Bench("本地处理链(名字唤起→消毒→分句)", "e2e").run(pipeline, iters)]
 
 
 def main():

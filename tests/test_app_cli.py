@@ -165,17 +165,26 @@ def test_app_three_outcome_classes(tmp_path):
     assert OUT_PERMISSION_DENIED in outcomes
     assert OUT_WRONG_RESULT in outcomes
     assert outcomes <= {OUT_PASS, OUT_WRONG_RESULT, OUT_PERMISSION_DENIED, OUT_ERROR}
+    by_name = {c.name: c for c in report.cases}
+    # 逐用例断言预期结果（不再只看「存在某个失败用例」）
+    greet_ok = by_name["worker greet 通过"]
+    assert greet_ok.outcome == OUT_PASS and greet_ok.passed and greet_ok.error_code == ""
+    publish = by_name["editor publish 通过"]
+    assert publish.outcome == OUT_PASS and publish.passed and publish.error_code == ""
+    event_case = by_name["editor 事件经 greeter 链路"]
+    assert event_case.outcome == OUT_PASS and event_case.passed and event_case.error_code == ""
+    notify = by_name["worker 动作被记录端捕获"]
+    assert notify.outcome == OUT_PASS and notify.passed and notify.error_code == ""
     # 「未知方法」用例：结构化错误码 METHOD_NOT_FOUND 命中预期 -> 分类 error 但用例通过
-    ghost = next(c for c in report.cases if c.name == "未知方法")
+    ghost = by_name["未知方法"]
     assert ghost.outcome == OUT_ERROR and ghost.passed and ghost.error_code == "METHOD_NOT_FOUND"
-    counts = report.counts()
-    assert counts[OUT_PASS] >= 1
     # 权限拒绝：预期错误码命中，分类仍是 permission_denied 且用例通过
-    denied = next(c for c in report.cases if c.outcome == OUT_PERMISSION_DENIED)
+    denied = by_name["worker greet 权限拒绝"]
+    assert denied.outcome == OUT_PERMISSION_DENIED
     assert denied.passed and denied.error_code == "PERMISSION_DENIED"
     # 返回值错误：调用成功但与预期不符
-    wrong = next(c for c in report.cases if c.outcome == OUT_WRONG_RESULT)
-    assert not wrong.passed
+    wrong = by_name["worker greet 返回值错误"]
+    assert wrong.outcome == OUT_WRONG_RESULT and not wrong.passed
     assert report.exit_code == EXIT_ISSUES
 
 

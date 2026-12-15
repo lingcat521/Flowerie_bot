@@ -6,11 +6,6 @@ A→B→A 环被拦 / 正常 A→B→C 通过 / 超时走配置 / 复用 comm �
 """
 import asyncio
 import json
-import sys
-from pathlib import Path
-
-# 仅在需要 SDK 的测试内局部加载（与其它 gap 测试一致，避免全局 path 污染）
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin_sdk"))
 
 from src.plugins import comm
 from src.plugins.manager import PluginManager

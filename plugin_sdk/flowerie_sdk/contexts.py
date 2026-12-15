@@ -35,10 +35,10 @@ class GroupContext(_CtxBase):
         return res
 
     async def mute(self, user_id: int, seconds: int = 600) -> bool:
-        return await self._bot.mute(self.group_id, int(user_id), int(seconds))
+        return bool(await self._bot.mute(self.group_id, int(user_id), int(seconds)))
 
     async def kick(self, user_id: int, reject_add: bool = False) -> bool:
-        return await self._bot.kick(self.group_id, int(user_id), reject_add=reject_add)
+        return bool(await self._bot.kick(self.group_id, int(user_id), reject_add=reject_add))
 
     async def set_admin(self, user_id: int, on: bool = True) -> bool:
         res = self._call("group_admin", {"group_id": self.group_id,
@@ -93,7 +93,10 @@ class GroupContext(_CtxBase):
                                                      "file_id": str(file_id),
                                                      "busid": int(busid)}))
         if res:
-            url = res.get("url") or res.get("data", {}).get("url") if isinstance(res, dict) else None
+            url = res.get("url")
+            data = res.get("data")
+            if not url and isinstance(data, dict):
+                url = data.get("url")
             return str(url) if url else None
         return None
 

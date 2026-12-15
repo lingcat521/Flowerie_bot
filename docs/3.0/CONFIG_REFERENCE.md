@@ -1,8 +1,8 @@
 # Flowerie 3.0.0 配置库键索引
 
 > 生成方式：`python tools/gen_config_reference.py` 从 `src/config_store/schema.py` 的
-> `BUILTIN_KEYS` / `ENV_MANAGED_KEYS` 程序化生成初稿，再人工校订中文描述；schema 加键后重跑即更新，
-> `--check` 模式可用于 CI 漂移守卫。
+> `BUILTIN_KEYS` / `ENV_MANAGED_KEYS` 全量程序化生成（含中文 description）；schema 加键或改描述后重跑即更新，
+> 请勿手改本文件；`--check` 模式用于 CI 漂移守卫。
 > **默认值与 `src/config.py` 逐字一致（有自动断言守护：
 > `tests/test_migration_from_2x.py::test_builtin_registry_covers_all_global_settings_fields`）**；
 > 作用域 / 类型 / 生效模式 / 校验均取自注册表元数据，未做人工改写。
@@ -17,7 +17,7 @@
 - **默认（空）**：注册表默认值为 `None`（`list_int` 键留空 = 不限制 / 使用处另行解析）。
 - **导出脱敏**：说明中标注「导出脱敏」的密钥类键，导出 / 日志 / 插件上下文只出引用与状态，绝不出明文。
 
-## 全局键（builtin，面板可读写，229 项）
+## 全局键（builtin，面板可读写，237 项）
 
 ### 模型 / AI（17 项）
 
@@ -26,7 +26,7 @@
 | AI_ENABLED | global（可继承） | bool | true | immediate（立即生效） | AI 回复总开关（关=不请求 Provider，普通功能不受影响） |
 | AI_MAX_RETRIES | global（可继承） | int（取值 0~20） | 3 | immediate（立即生效） | 单次逻辑 AI 操作的最大重试次数 |
 | MAX_CONCURRENT_AI | global（可继承） | int（取值 1~100） | 3 | restart（需重启宿主） | 同时处理消息的并发上限（需重启） |
-| CONTEXT_SIZE | global（可继承） | int（取值 1~2000） | 300 | immediate（立即生效） | 注入对话的历史条数 |
+| CONTEXT_SIZE | global（可继承） | int（取值 1~2000） | 300 | immediate（立即生效） | 带上多少条历史对话 |
 | DEEPSEEK_MODEL | global（可继承） | str | deepseek-flash | immediate（立即生效） | 群聊对话模型名（以服务端 /v1/models 列为准） |
 | DEEPSEEK_API_URL | global（可继承） | str（正则 ^https?://.+） | https://api.deepseek.com/chat/completions | restart（需重启宿主） | 对话模型 API 地址（本机模型填 http://127.0.0.1:<端口>/v1/chat/completions） |
 | DEEPSEEK_MAX_TOKENS | global（可继承） | int（取值 1~65536） | 200 | immediate（立即生效） | AI 输出 token 上限（max_tokens） |
@@ -37,9 +37,9 @@
 | TOXIC_MODEL | global（可继承） | str | deepseek-flash | immediate（立即生效） | 引战检测模型（留空回退 DeepSeek） |
 | VISION_ENABLED | global（可继承） | bool | true | immediate（立即生效） | 图片识图总开关（关闭后不描述群图/转发图） |
 | VISION_TIMEOUT | global（可继承） | int（取值 1~600） | 30 | immediate（立即生效） | 识图超时（秒） |
-| VISION_ROUTE_MODE | global（可继承） | enum（auto/external/native） | auto | immediate（立即生效） | 识图路由：auto=主模型支持时直看/external=永远外部识图/native=强制主模型直看 |
+| VISION_ROUTE_MODE | global（可继承） | enum（auto/external/native） | auto | immediate（立即生效） | 谁来识图：auto=能用主模型就用/external=始终用外部识图服务/native=只用主模型 |
 | MEMORY_ENABLED | global（可继承） | bool | true | immediate（立即生效） | 长期记忆总开关（关=不读/写；短期 Context 不受影响） |
-| PERSONA_DEFAULT | global（可继承） | str | flowerie | immediate（立即生效） | 默认人格 id（兜底） |
+| PERSONA_DEFAULT | global（可继承） | str | flowerie | immediate（立即生效） | 默认人格 |
 
 ### 网页搜索（4 项）
 
@@ -76,7 +76,7 @@
 | 键名 | 作用域 | 类型 | 默认 | 生效模式 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | EVENT_PROCESS_TIMEOUT | global（可继承） | int（取值 1~3600） | 90 | immediate（立即生效） | 单条消息处理超时（秒）：超过视为卡死跳过 |
-| AI_CIRCUIT_BREAKER_FAILURES | global（可继承） | int（取值 1~1000） | 10 | immediate（立即生效） | AI 熔断失败阈值（Provider 级，可重试瞬时失败计数） |
+| AI_CIRCUIT_BREAKER_FAILURES | global（可继承） | int（取值 1~1000） | 10 | immediate（立即生效） | 连续失败多少次就先暂停这个模型（每个模型单独算） |
 | AI_CIRCUIT_BREAKER_PAUSE_SECONDS | global（可继承） | int（取值 1~86400） | 60 | immediate（立即生效） | AI 熔断冷却（秒） |
 | DAILY_AI_CALL_BUDGET | global（可继承） | int（取值 0~1000000000） | 1000 | immediate（立即生效） | 全局每日 AI 调用上限（0=不限；>0 时超出即闭嘴） |
 | GROUP_DAILY_AI_CALL_BUDGET | global（可继承） | int（取值 0~1000000000） | 300 | immediate（立即生效） | 每群每日 AI 调用上限（0=不限） |
@@ -135,7 +135,7 @@
 
 | 键名 | 作用域 | 类型 | 默认 | 生效模式 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| AI_TOOL_PROMPT | global（可继承） | bool | true | immediate（立即生效） | 给模型注入「工具怎么用」说明（关=只靠工具 schema） |
+| AI_TOOL_PROMPT | global（可继承） | bool | true | immediate（立即生效） | 把「工具怎么用」的说明一起发给模型（关掉就只能靠工具自身的描述） |
 | AI_ADMIN_ENABLED | global（可继承） | bool | false | immediate（立即生效） | AI 可自主禁言/解禁（仍要求发起人是群主/管理员） |
 | AI_STICKER_ENABLED | global（可继承） | bool | false | immediate（立即生效） | AI 可自主搜索/发送表情包（仍受群级冷却约束） |
 | AI_MEMORY_ENABLED | global（可继承） | bool | false | immediate（立即生效） | AI 可主动读取当前用户的群记忆 |
@@ -166,7 +166,7 @@
 | BLOSSOM_MEMORY_VECTOR_DIMENSION | global（可继承） | int（取值 1~8192） | 1024 | immediate（立即生效） | 向量维度 |
 | BLOSSOM_MEMORY_RETRIEVAL_TOP_K | global（可继承） | int（取值 1~100） | 5 | immediate（立即生效） | 检索召回条数 |
 | BLOSSOM_MEMORY_RERANK_TOP_K | global（可继承） | int（取值 1~100） | 3 | immediate（立即生效） | 重排序后保留条数 |
-| BLOSSOM_MEMORY_SIMILARITY_THRESHOLD | global（可继承） | float（取值 0.0~1.0） | 0.6 | immediate（立即生效） | 语义相似度阈值 |
+| BLOSSOM_MEMORY_SIMILARITY_THRESHOLD | global（可继承） | float（取值 0.0~1.0） | 0.6 | immediate（立即生效） | 多像才算重复（0~1，越大越严格） |
 | BLOSSOM_MEMORY_MAX_ENTRIES | global（可继承） | int（取值 1~1000000） | 2000 | immediate（立即生效） | 每组语义记忆条目上限（超限清理最旧） |
 | BLOSSOM_MEMORY_TTL_DAYS | global（可继承） | int（取值 0~36500） | 90 | immediate（立即生效） | 语义记忆保留天数（0=永久） |
 | BLOSSOM_MEMORY_DAILY_EXTRACT_LIMIT | global（可继承） | int（取值 0~100000） | 20 | immediate（立即生效） | 每日自动提取上限（防刷量） |
@@ -175,7 +175,7 @@
 
 | 键名 | 作用域 | 类型 | 默认 | 生效模式 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| GROUP_CIRCUIT_BREAKER_FAILURES | global（可继承） | int（取值 1~1000） | 5 | immediate（立即生效） | 群级熔断失败阈值（该群逻辑请求连续失败即熔断该群） |
+| GROUP_CIRCUIT_BREAKER_FAILURES | global（可继承） | int（取值 1~1000） | 5 | immediate（立即生效） | 这个群连续失败多少次就先停一停 |
 | GROUP_CIRCUIT_BREAKER_PAUSE_SECONDS | global（可继承） | int（取值 1~86400） | 30 | immediate（立即生效） | 群级熔断冷却（秒） |
 | GROUP_CIRCUIT_BREAKER_MAX_GROUPS | global（可继承） | int（取值 1~100000） | 1000 | immediate（立即生效） | 群级熔断器容量上限（超出淘汰最旧） |
 | GROUP_CIRCUIT_BREAKER_TTL_SECONDS | global（可继承） | int（取值 1~31536000） | 604800 | immediate（立即生效） | 群级熔断器空闲 TTL（秒） |
@@ -195,10 +195,10 @@
 | DIGEST_BUFFER_PER_GROUP | global（可继承） | int（取值 1~1000000） | 12000 | immediate（立即生效） | 每群消息缓冲上限（条） |
 | DIGEST_MAX_GROUPS_PER_RUN | global（可继承） | int（取值 1~10000） | 20 | immediate（立即生效） | 单轮最多处理群数（防爆额度） |
 | DIGEST_SOURCE | global（可继承） | enum（buffer/archive） | buffer | immediate（立即生效） | 摘要数据源：buffer=内存缓冲 / archive=隐私存档 txt |
-| PROFILE_ENABLED | global（可继承） | bool | false | immediate（立即生效） | 群友画像总开关（开=每日摘要后提炼并注入对话） |
+| PROFILE_ENABLED | global（可继承） | bool | false | immediate（立即生效） | 群友画像（开着就每天总结一次，把大家的性格喜好记进对话背景） |
 | PROFILE_MAX_TOKENS | global（可继承） | int（取值 1~65536） | 2048 | immediate（立即生效） | 画像提取的输出上限（token） |
-| PROFILE_MAX_MEMBERS | global（可继承） | int（取值 1~200） | 8 | immediate（立即生效） | 注入对话的活跃成员画像上限 |
-| PROFILE_SECTION_TTL_DAYS | global（可继承） | int（取值 0~36500） | 30 | immediate（立即生效） | 画像单字段多少天没更新就淘汰（0=永久） |
+| PROFILE_MAX_MEMBERS | global（可继承） | int（取值 1~200） | 8 | immediate（立即生效） | 最多带几个人的画像进对话 |
+| PROFILE_SECTION_TTL_DAYS | global（可继承） | int（取值 0~36500） | 30 | immediate（立即生效） | 画像多久没更新就不再使用（0=一直保留） |
 
 ### 群管理 / 管理员 / 白名单（7 项）
 
@@ -220,7 +220,7 @@
 | PRIVATE_CHAT_ALLOWED_QQS | global（可继承） | list_int | （空） | immediate（立即生效） | 允许私聊的 QQ（空=只允许管理员） |
 | PRIVATE_CHAT_ALLOW_STRANGERS | global（可继承） | bool | false | immediate（立即生效） | 是否允许临时会话/陌生人私聊 |
 | PRIVATE_CHAT_COOLDOWN_SECONDS | global（可继承） | int（取值 0~86400） | 3 | immediate（立即生效） | 同一人私聊冷却（秒） |
-| PRIVATE_CHAT_CONTEXT_SIZE | global（可继承） | int（取值 1~2000） | 40 | immediate（立即生效） | 私聊注入的历史条数 |
+| PRIVATE_CHAT_CONTEXT_SIZE | global（可继承） | int（取值 1~2000） | 40 | immediate（立即生效） | 私聊里带上多少条历史对话 |
 | PRIVATE_CHAT_MEMORY_ENABLED | global（可继承） | bool | true | immediate（立即生效） | 私聊记忆写入/读取（按 QQ 独立隔离） |
 
 ### QQ空间（5 项）
@@ -245,13 +245,13 @@
 | PROACTIVE_MESSAGE_MIN_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.01 | immediate（立即生效） | 上下文随机回复概率钳制下限 |
 | PROACTIVE_MESSAGE_MAX_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.05 | immediate（立即生效） | 上下文随机回复概率钳制上限 |
 | PROACTIVE_MESSAGE_BASE_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.03 | immediate（立即生效） | 上下文随机回复基础概率 |
-| PROACTIVE_MESSAGE_USER_BOOST | global（可继承） | float（取值 0.0~1.0） | 0.01 | immediate（立即生效） | 最近 5 条中用户消息 >= 2 时的概率增量 |
+| PROACTIVE_MESSAGE_USER_BOOST | global（可继承） | float（取值 0.0~1.0） | 0.01 | immediate（立即生效） | 最近 5 条里用户说了 2 条以上时，回复概率加多少 |
 | PROACTIVE_MESSAGE_SINGLE_USER_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.02 | immediate（立即生效） | 最近消息全来自同一用户时的低概率（防刷屏） |
 | PROACTIVE_MESSAGE_SHORT_MESSAGE_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.02 | immediate（立即生效） | 最近一条消息 < 2 字符时的低概率 |
 | PROACTIVE_MESSAGE_EMPTY_CONTEXT_PROBABILITY | global（可继承） | float（取值 0.0~1.0） | 0.02 | immediate（立即生效） | 群尚无上下文时使用的概率 |
-| PROACTIVE_MESSAGE_BOT_MULTIPLIER | global（可继承） | float（取值 0.0~1.0） | 0.3 | immediate（立即生效） | 最近 3 条中机器人 >= 2 条时的衰减系数 |
+| PROACTIVE_MESSAGE_BOT_MULTIPLIER | global（可继承） | float（取值 0.0~1.0） | 0.3 | immediate（立即生效） | 最近 3 条里它自己说了 2 条以上时，回复概率乘以多少（1 = 不降） |
 | REPEAT_WINDOW | global（可继承） | int（取值 0~86400） | 120 | immediate（立即生效） | 复读检测窗口（秒） |
-| REPEAT_THRESHOLD | global（可继承） | int（取值 1~100） | 3 | immediate（立即生效） | 复读判定阈值（条） |
+| REPEAT_THRESHOLD | global（可继承） | int（取值 1~100） | 3 | immediate（立即生效） | 多少人说了同一句话才算复读 |
 | TOXIC_WARNING_COOLDOWN | global（可继承） | int（取值 0~86400） | 900 | immediate（立即生效） | 引战警告冷却（秒） |
 
 ### 存档与审计（4 项）
@@ -296,7 +296,7 @@
 | SEARCH_DEEPSEEK_MODEL | global（可继承） | str | deepseek-v4-flash | immediate（立即生效） | DeepSeek 原生搜索模型名 |
 | SEARCH_DEEPSEEK_API_KEY | global（可继承） | str | （空） | immediate（立即生效） | 原生搜索密钥（留空复用 DEEPSEEK_API_KEY；导出脱敏） |
 | SEARCH_DEEPSEEK_MAX_USES | global（可继承） | int（取值 1~10） | 3 | immediate（立即生效） | 单次请求最多内部搜索轮数 |
-| SEARCH_DEEPSEEK_PRIORITY | global（可继承） | bool | true | immediate（立即生效） | 有可用凭据时自动把原生搜索排到链首（无凭据则剔除） |
+| SEARCH_DEEPSEEK_PRIORITY | global（可继承） | bool | true | immediate（立即生效） | 配好了密钥就优先用官方搜索，没配就不参与 |
 | SEARCH_PAID_ENABLED | global（可继承） | bool | true | immediate（立即生效） | 付费搜索总开关（关=彻底禁用原生搜索，即使显式配置也不用） |
 | SEARCH_CACHE_TTL | global（可继承） | int（取值 0~5） | 5 | immediate（立即生效） | 结果缓存分钟数（0=禁用） |
 | SEARCH_SAFE_SEARCH | global（可继承） | enum（off/moderate/strict） | off | immediate（立即生效） | 安全搜索（off/moderate/strict；Bing/DDG 生效） |
@@ -314,7 +314,7 @@
 | MCP_TIMEOUT | global（可继承） | int（取值 1~3600） | 15 | immediate（立即生效） | 单次工具调用超时（秒，多 server 未单独指定时用此值） |
 | MCP_MAX_TOOL_CALLS | global（可继承） | int（取值 1~100） | 5 | immediate（立即生效） | 单轮对话工具调用次数上限（所有 server 合计） |
 | MCP_ALLOWED_TOOLS | global（可继承） | str | （空） | immediate（立即生效） | 工具 allowlist（逗号分隔，空=放行所有工具） |
-| MCP_CIRCUIT_FAILURES | global（可继承） | int（取值 1~1000） | 5 | immediate（立即生效） | MCP 独立熔断：连续失败阈值（每个 server 各自独立） |
+| MCP_CIRCUIT_FAILURES | global（可继承） | int（取值 1~1000） | 5 | immediate（立即生效） | 每个工具服务连续失败多少次就先停用它 |
 | MCP_CIRCUIT_PAUSE_SECONDS | global（可继承） | int（取值 1~86400） | 60 | immediate（立即生效） | MCP 熔断冷却（秒） |
 | MCP_AUTH_TYPE | global（可继承） | enum（空/none/bearer/api_key/header/basic） | （空） | restart（需重启宿主） | （单 server）认证类型：none/bearer/api_key/header/basic（空=无认证） |
 | MCP_AUTH_TOKEN | global（可继承） | str | （空） | restart（需重启宿主） | （单 server）bearer / api_key 的密钥（导出脱敏） |
@@ -358,7 +358,7 @@
 | FILE_PARSE_FORMATS | global（可继承） | str | txt,pdf,docx,xlsx,csv | immediate（立即生效） | 可解析格式（逗号分隔：txt/pdf/docx/xlsx/csv） |
 | FILE_PARSE_TEXT_FALLBACK | global（可继承） | bool | true | immediate（立即生效） | 无法解析时回退为纯文本提示 |
 | MAX_FILE_TEXT_CHARS | global（可继承） | int（取值 1~1000000） | 8000 | immediate（立即生效） | 文件解析后提取文本的最大字符数 |
-| MAX_FILE_DOWNLOAD_BYTES | global（可继承） | int（取值 1~104857600） | 2097152 | immediate（立即生效） | 文件下载解码字节兜底上限（2MB） |
+| MAX_FILE_DOWNLOAD_BYTES | global（可继承） | int（取值 1~104857600） | 2097152 | immediate（立即生效） | 文件解码最多处理多少字节（默认 2MB） |
 | MAX_PDF_PAGES | global（可继承） | int（取值 1~10000） | 100 | immediate（立即生效） | PDF 最多解析页数 |
 | MAX_EXCEL_CELLS | global（可继承） | int（取值 1~10000000） | 50000 | immediate（立即生效） | Excel 最多解析单元格数 |
 | MAX_CSV_ROWS | global（可继承） | int（取值 1~1000000） | 10000 | immediate（立即生效） | CSV 最多解析行数 |
@@ -371,12 +371,20 @@
 | MAX_IMAGE_DOWNLOAD_BYTES | global（可继承） | int（取值 1~104857600） | 10485760 | immediate（立即生效） | 单张图片下载大小上限（10MB） |
 | IMAGE_DOWNLOAD_MAX_REDIRECTS | global（可继承） | int（取值 0~10） | 3 | immediate（立即生效） | 图片下载最大重定向次数 |
 
-### 数据治理（2 项）
+### 数据治理（10 项）
 
 | 键名 | 作用域 | 类型 | 默认 | 生效模式 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | MEMORY_TTL_DAYS | global（可继承） | int（取值 0~36500） | 0 | immediate（立即生效） | 用户原话记忆保留天数（0=永久保留） |
 | MODEL_MEMORY_TTL_DAYS | global（可继承） | int（取值 0~36500） | 30 | immediate（立即生效） | AI 推断记忆（model）保留天数（低信任，超期自动过期） |
+| business.enabled | global（可继承） | bool | false | immediate（立即生效） | 由新版业务接管消息（默认关；关着就走原来的回复流程，可以按账号单独打开） |
+| business.inbox_retention_days | global（可继承） | int（取值 0~36500） | 30 | immediate（立即生效） | 业务收件保留天数（0=永久；可按账号继承覆盖，prune_inbox 只删该账号的过期会话/消息） |
+| business.auto_reply_policy | global（可继承） | enum（off/allowed_only/all） | off | immediate（立即生效） | 自动答复范围（一次只允许一条自动回复路径：off=关 / allowed_only=仅允许清单会话 / all=全部） |
+| memory.cleanup_enabled | global（可继承） | bool | false | immediate（立即生效） | 记忆自动清理开关（默认关=永久保留；开=达到条数上限后按周期清理） |
+| memory.cleanup_max_notes | global（可继承） | int（最小 1） | 50 | immediate（立即生效） | 触发清理的条数上限（单用户单群维度，含历史版本） |
+| memory.cleanup_keep | global（可继承） | int（最小 1） | 25 | immediate（立即生效） | 清理后保留的最近条数（不足上限不触发；优先保留 current） |
+| memory.cleanup_period | global（可继承） | enum（daily/monthly/yearly） | monthly | immediate（立即生效） | 清理周期：daily=按日 / monthly=按月（每月 1 日）/ yearly=按年（每年 1 月 1 日） |
+| memory.cleanup_time | global（可继承） | str（正则 ^([01][0-9]\|2[0-3]):[0-5][0-9]$） | 03:00 | immediate（立即生效） | 清理执行时刻（HH:MM 24 小时制；与周期共同决定下一次清理时间） |
 
 ## 启动环境管理键（env_managed，面板只读，写拒绝，5 项）
 

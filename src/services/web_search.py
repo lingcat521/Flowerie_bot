@@ -13,6 +13,7 @@
 import asyncio
 import base64
 import html as html_mod
+import ipaddress
 import re
 import time
 from collections import OrderedDict
@@ -22,6 +23,7 @@ from urllib.parse import unquote, urlsplit
 import httpx
 
 from src.core.sanitizer import (
+    build_pinned_request_target,
     sanitize_untrusted_text,
     validate_mcp_resolved_ips,
     validate_mcp_server_url,
@@ -372,18 +374,48 @@ class WebSearchService:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port)
         return [info[4][0] for info in infos]
 
-    async def _check_url_dns(self, url: str) -> Tuple[bool, str]:
-        """正文抓取 SSRF 第二道闸：URL 字面量通过后再校验全部解析 IP。"""
+    async def _resolve_pinned_target(self, url: str):
+        """校验 DNS 解析结果并 pin 连接 IP（防校验后 httpx 二次解析的 DNS rebinding）。
+
+        返回 (ok, reason, (pinned_url, host_headers, extensions))。
+        """
         parts = urlsplit(str(url))
         host = (parts.hostname or "").lower()
         if not host:
-            return False, "host_missing"
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+            return False, "host_missing", None
+        try:
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError:
+            return False, "host_parse_failed", None
         try:
             ips = await self._resolve_ips(host, port)
         except Exception as e:  # noqa: BLE001 - DNS 失败按拒绝处理
-            return False, "dns_resolve_failed:%s" % type(e).__name__
-        return validate_mcp_resolved_ips(host, ips, [])
+            return False, "dns_resolve_failed:%s" % type(e).__name__, None
+        ok, reason = validate_mcp_resolved_ips(host, ips, [])
+        if not ok:
+            return False, reason, None
+        ip = ""
+        for raw in ips:
+            try:
+                ip_obj = ipaddress.ip_address(str(raw).split("%")[0])
+            except ValueError:
+                continue
+            if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+                ip_obj = ip_obj.ipv4_mapped
+            ip = str(ip_obj)
+            break
+        if not ip:
+            return False, "dns_empty", None
+        try:
+            pinned, headers, extensions = build_pinned_request_target(url, ip)
+        except ValueError:
+            return False, "host_parse_failed", None
+        return True, "", (pinned, headers, extensions)
+
+    async def _check_url_dns(self, url: str) -> Tuple[bool, str]:
+        """正文抓取 SSRF 第二道闸：URL 字面量通过后再校验全部解析 IP。"""
+        ok, reason, _target = await self._resolve_pinned_target(url)
+        return ok, reason
 
     async def _fetch_html(self, url: str, accept_lang: Optional[str] = None) -> str:
         """GET HTML：3 次重试（间隔 1.5s），>500 字节才算成功（插件 fetchHtmlWithRetry）。"""
@@ -735,11 +767,17 @@ class WebSearchService:
         total = 0
         for s in sources[:_MAX_RESULTS]:
             clean_s, _ = sanitize_untrusted_text(str(s.get("snippet", "")))
-            item = {"url": str(s.get("url", ""))}
+            safe_url = _sanitize_result_url(s.get("url", ""))
+            if not safe_url:
+                continue
+            item = {"url": safe_url}
             total += len(item["url"])
             if s.get("title"):
-                item["title"] = str(s["title"])[:200]
-                total += len(item["title"])
+                clean_t, _ = sanitize_untrusted_text(str(s["title"]))
+                clean_t = clean_t[:200]
+                if clean_t:
+                    item["title"] = clean_t
+                    total += len(item["title"])
             if clean_s:
                 item["snippet"] = clean_s[:400]
                 total += len(item["snippet"])
@@ -762,14 +800,21 @@ class WebSearchService:
         ok_url, reason = validate_mcp_server_url(url)
         if not ok_url:
             return {"ok": False, "error": "URL 被拒绝（%s）" % reason}
-        ok_dns, dns_reason = await self._check_url_dns(url)
-        if not ok_dns:
+        ok_dns, dns_reason, target = await self._resolve_pinned_target(url)
+        if not ok_dns or target is None:
             return {"ok": False, "error": "URL 被拒绝（%s）" % dns_reason}
+        pinned_url, pin_headers, extensions = target
         try:
-            r = await self.client.get(url, headers={
+            headers = {
                 "user-agent": _USER_AGENT,
                 "accept-language": _ACCEPT_LANG,
-            })
+            }
+            client = self.client
+            if isinstance(client, httpx.AsyncClient):
+                r = await client.get(pinned_url, headers={**headers, **pin_headers},
+                                     extensions=extensions)
+            else:
+                r = await client.get(url, headers=headers)
             if r.status_code != 200:
                 return {"ok": False, "error": "HTTP %d" % r.status_code}
             try:
@@ -785,7 +830,8 @@ class WebSearchService:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
         text, _ = sanitize_untrusted_text(text)
-        return {"ok": True, "url": url, "title": _extract_title(r.text), "text": text[:max_chars],
+        title, _ = sanitize_untrusted_text(_extract_title(r.text))
+        return {"ok": True, "url": url, "title": title[:200], "text": text[:max_chars],
                 "truncated": len(text) > max_chars}
 
     async def test_engines(self, query: str = "Flowerie", limit: int = 2) -> Dict[str, Dict[str, Any]]:
@@ -818,6 +864,19 @@ def _extract_main_text(html: str) -> str:
     text = re.sub(r"(?s)<[^>]+>", " ", text)
     text = html_mod.unescape(text)
     return re.sub(r"[ \t\r\n\f]+", " ", text).strip()
+
+
+def _sanitize_result_url(url: Any) -> str:
+    """搜索结果 URL 的不可信边界：清洗 + scheme/host 约束 + 拒绝空白/尖括号引号。"""
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    cleaned, _ = sanitize_untrusted_text(raw)
+    cleaned = cleaned.strip()
+    if not cleaned or any(ch.isspace() or ch in "<>\"'" for ch in cleaned):
+        return ""
+    ok, _reason = validate_mcp_server_url(cleaned)
+    return cleaned if ok else ""
 
 
 def _extract_title(html: str) -> str:

@@ -24,6 +24,7 @@ from typing import Any, Deque, Dict, List
 
 from src.plugins import comm
 from src.plugins.manifest import PluginManifest
+from src.plugins.permissions import PermissionManager
 from src.plugins.router import PluginBus, PluginRouter
 from src.plugins.runtime import PluginRuntime
 
@@ -40,6 +41,7 @@ class RecordingEndpoint:
     def __init__(self) -> None:
         self.actions: Deque[Dict[str, Any]] = deque()
         self.engine_ops: Deque[Dict[str, Any]] = deque()
+        self.denied_actions: Deque[Dict[str, Any]] = deque()
         self.max_records = 4096
 
     def _push(self, queue: Deque[Dict[str, Any]], record: Dict[str, Any]) -> None:
@@ -52,6 +54,12 @@ class RecordingEndpoint:
         self._push(self.actions, {"plugin_id": plugin_id, "action": action,
                                   "payload": dict(payload or {})})
         return dict(_RECORDER_OK)
+
+    def record_denied_action(self, plugin_id: str, action: str,
+                             payload: Dict[str, Any], reason: str) -> None:
+        self._push(self.denied_actions, {"plugin_id": plugin_id, "action": action,
+                                         "payload": dict(payload or {}),
+                                         "reason": str(reason or "permission denied")})
 
     def record_engine_op(self, plugin_id: str, op: str, args: Dict[str, Any]) -> None:
         self._push(self.engine_ops, {"plugin_id": plugin_id, "op": op,
@@ -131,7 +139,18 @@ class AppTestRig:
         if component in self.processes:
             return self.processes[component]
         proc = ComponentProcess(component, manifest, plugin_dir)
-        proc.runtime.set_action_handler(self.endpoint.handle_action)
+
+        async def _action_handler(plugin_id: str, action: str,
+                                  payload: Dict[str, Any]) -> Dict[str, Any]:
+            approved = self.approved_for(component, manifest)
+            pm = PermissionManager(approved, "normal")
+            if not pm.check(action):
+                reason = pm.denied_reason(action)
+                self.endpoint.record_denied_action(plugin_id, action, payload, reason)
+                return {"ok": False, "denied": True, "error": reason}
+            return await self.endpoint.handle_action(plugin_id, action, payload)
+
+        proc.runtime.set_action_handler(_action_handler)
         proc.runtime.set_engine_op_handler(self._make_engine_op_handler(component))
         ok = await proc.start()
         if ok:
@@ -149,19 +168,20 @@ class AppTestRig:
         async def handler(plugin_id: str, op: str, args: Dict[str, Any]) -> Dict[str, Any]:
             self.endpoint.record_engine_op(plugin_id, op, args)
             manifest = self.processes[component].manifest if component in self.processes else None
+            approved = self.approved_for(component, manifest) if manifest is not None else []
             if op == "plugin.call" and manifest is not None:
                 request = comm.make_request(
                     (args or {}).get("target"), (args or {}).get("method"),
                     (args or {}).get("params"), source=plugin_id,
                     hop_count=int((args or {}).get("hop_count") or 0),
                     trace_id=str((args or {}).get("trace_id") or ""))
-                return await self.bus.call(plugin_id, request, approved=list(manifest.permissions))
+                return await self.bus.call(plugin_id, request, approved=list(approved))
             if op == "plugin.emit" and manifest is not None:
                 event = comm.make_event(
                     (args or {}).get("name"), (args or {}).get("payload"),
                     hop_count=int((args or {}).get("hop_count") or 0),
                     trace_id=str((args or {}).get("trace_id") or ""))
-                return await self.bus.emit(plugin_id, event, approved=list(manifest.permissions))
+                return await self.bus.emit(plugin_id, event, approved=list(approved))
             if op == "context.get":
                 return {"ok": True, "result": {"plugin_id": plugin_id}}
             return dict(_RECORDER_OK)

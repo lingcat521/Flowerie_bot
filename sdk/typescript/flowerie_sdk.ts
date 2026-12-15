@@ -51,6 +51,29 @@ export const CAPABILITY_GROUPS: Record<string, string[]> = {
   webui: ["webui.page", "webui.action", "webui.asset"],
   plugin: ["plugin.call", "plugin.event", "plugin.cancel"],
 };
+
+/** 把能力声明归一为协议方法名（与 src/plugins/protocol.normalize_capabilities / node_runner 同语义）。
+ * 两种写法等价：方法名数组 ["storage.get"] / 能力分组数组或开关对象 ["storage"] / {storage: true}。
+ * 未知项丢弃，不报错；结果去重并排序。 */
+export function normalizeCapabilities(raw: unknown): string[] {
+  let items: unknown[];
+  if (Array.isArray(raw)) items = raw;
+  else if (raw && typeof raw === "object") {
+    const record = raw as Record<string, unknown>;
+    items = Object.keys(record).filter((key) => Boolean(record[key]));
+  } else {
+    items = [];
+  }
+  const out = new Set<string>();
+  for (const item of items) {
+    const name = String(item == null ? "" : item).trim();
+    if ((OPTIONAL_METHODS as readonly string[]).includes(name)) out.add(name);
+    else if (CAPABILITY_GROUPS[name]) {
+      for (const method of CAPABILITY_GROUPS[name]) out.add(method);
+    }
+  }
+  return [...out].sort();
+}
 const STORAGE_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_STORAGE_KEYS = 200;
 const MAX_STORAGE_VALUE_BYTES = 64 * 1024;
@@ -998,12 +1021,16 @@ export class FloweriePlugin {
   /** 已取消的 request_id（§十八）：有界记忆，避免无限增长。 */
   private cancelledRequests = new Set<string>();
 
-  constructor(opts: { capabilities?: string[]; pluginId?: string; pluginDir?: string } = {}) {
-    const groups = opts.capabilities && opts.capabilities.length
-      ? opts.capabilities
-      : Object.keys(CAPABILITY_GROUPS);
-    this.caps = [...new Set(groups.flatMap((g) => CAPABILITY_GROUPS[g] || []))]
-      .filter((m) => (OPTIONAL_METHODS as readonly string[]).includes(m)).sort();
+  constructor(opts: {
+    capabilities?: string[] | Record<string, unknown>;
+    pluginId?: string;
+    pluginDir?: string;
+  } = {}) {
+    const declared = opts.capabilities;
+    const raw = declared === undefined || declared === null || declared === ""
+      ? [...OPTIONAL_METHODS]
+      : declared;
+    this.caps = normalizeCapabilities(raw);
     const dir = opts.pluginDir || process.env.FLOWERIE_PLUGIN_DIR || process.cwd();
     // plugin_id 优先级：显式传入 > 宿主注入的环境变量 > 占位符（引擎在 initialize 里给的值会覆盖它）
     this.context = new PluginContext(this.client,
@@ -1380,7 +1407,10 @@ export class FloweriePlugin {
 
   private async dispatchEvent(event: string, payload: any): Promise<Action[]> {
     const eventObj = { event, plugin_id: this.context.pluginId, ...payload };
-    const handlers = event === "message" ? this.messageHooks : (this.eventHooks.get(event) || []);
+    // message 同时合并 onMessage 与 on("message")，两种注册方式都触发（其它事件走 eventHooks）。
+    const handlers = event === "message"
+      ? [...this.messageHooks, ...(this.eventHooks.get("message") || [])]
+      : (this.eventHooks.get(event) || []);
     const actions: Action[] = [];
     for (const fn of handlers) {
       const result = await fn(this.context, eventObj);

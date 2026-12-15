@@ -473,14 +473,10 @@ async def test_disable_clears_sdk_matchers(env):
     assert ok
     assert "sdk_plugin" not in mgr._matchers
 
-async def test_stop_runtime_closes_transport_before_async_shutdown(env):
-    """回归：_stop_runtime 必须**同步**关闭子进程 transport（即发即忘路径）。
-
-    _stop_runtime 用 asyncio_create_task 调度 rt.shutdown() 而不 await；在没有运行中事件
-    循环时那个协程根本不会被执行。若把 transport 的关闭留给 shutdown() → _cleanup()，
-    transport 就会活到事件循环关闭之后才被 GC，BaseSubprocessTransport.__del__ 抛
-    RuntimeError: Event loop is closed（unraisable；CI 里被 GitHub 标成一行 error）。
-    """
+async def test_stop_runtime_schedules_graceful_shutdown_before_closing_transport(env):
+    """回归：_stop_runtime 在事件循环可用时先调度优雅 shutdown（让插件跑 on_shutdown），
+    不能提前同步关闭 transport（否则 shutdown 会跳过 shutdown 请求）。没有事件循环时
+    才同步 close_transport_now() 兜底，避免 transport 活到循环关闭后 GC 报错。"""
     mgr, _repo, _sender, _tmp = env
     calls = []
 
@@ -493,13 +489,38 @@ async def test_stop_runtime_closes_transport_before_async_shutdown(env):
 
     mgr._runtimes["fake"] = FakeRuntime()
     mgr._stop_runtime("fake")
-    assert calls == ["close"], "transport 要在同步阶段就关掉（此刻 shutdown 还没被调度执行）"
     assert "fake" not in mgr._runtimes
+    assert calls == [], "有事件循环时不应同步提前关 transport（会让 on_shutdown 被跳过）"
     for _ in range(20):
         if "shutdown" in calls:
             break
         await asyncio.sleep(0)
-    assert calls == ["close", "shutdown"]
+    assert calls == ["shutdown"]
+
+
+async def test_stop_runtime_sync_fallback_closes_transport_without_loop(env, monkeypatch):
+    """无运行中事件循环（asyncio_create_task 返回 None）时同步关 transport 兜底。"""
+    import src.plugins.manager as manager_mod
+
+    mgr, _repo, _sender, _tmp = env
+    calls = []
+
+    class FakeRuntime:
+        def close_transport_now(self):
+            calls.append("close")
+
+        async def shutdown(self):
+            calls.append("shutdown")
+
+    def _no_loop(coro):
+        coro.close()
+        return None
+
+    monkeypatch.setattr(manager_mod, "asyncio_create_task", _no_loop)
+    mgr._runtimes["fake"] = FakeRuntime()
+    mgr._stop_runtime("fake")
+    assert calls == ["close"]
+    assert "fake" not in mgr._runtimes
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,7 @@ from aiohttp import web
 
 from src.plugins.permissions import webui_permission_granted
 from src.plugins.webui_loader import PluginWebuiPathError
+from src.plugins.webui_security import PluginHtmlError
 
 _PID_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
@@ -38,9 +39,7 @@ class PluginWebUIStaticMixin:
             return web.Response(status=404, text="not found")   # 不泄露存在性
         try:
             blob, mime = self._plugin_manager.plugin_webui_static_file(pid, rel)
-        except PluginWebuiPathError:
-            return web.Response(status=404, text="not found")
-        except OSError:
+        except (PluginWebuiPathError, PluginHtmlError, OSError, ValueError):
             return web.Response(status=404, text="not found")
         # CSS 净化收口在 PluginManager.plugin_webui_static_file（单一实现，此处不重复）
         return web.Response(body=blob, content_type=mime.split(";")[0], charset="utf-8",
@@ -62,10 +61,8 @@ class PluginWebUIStaticMixin:
             return web.Response(status=404, text="not found")
         try:
             blob, mime = await self._plugin_manager.plugin_webui_asset(pid, rel)
-        except PluginWebuiPathError:
+        except (PluginWebuiPathError, PluginHtmlError, OSError, ValueError):
             return web.Response(status=404, text="not found")   # 不泄露存在性/原因
-        except OSError:
-            return web.Response(status=404, text="not found")
         return web.Response(body=blob, content_type=mime.split(";")[0], charset="utf-8",
                             headers={"X-Content-Type-Options": "nosniff",
                                      "Cache-Control": "no-store"})

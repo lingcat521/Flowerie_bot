@@ -72,6 +72,22 @@ class PluginScheduler:
         return [{**s, "schedule_id": sid} for sid, s in self._schedules.items()
                 if s.get("plugin_id") == plugin_id]
 
+    def cancel_for(self, plugin_id: str) -> int:
+        """清理某个插件的全部定时任务（disable/uninstall 时调用；同步、幂等）。"""
+        sids = [sid for sid, sched in self._schedules.items()
+                if sched.get("plugin_id") == plugin_id]
+        sids += [sid for sid, sched in self._tasks.items()
+                 if sid not in sids and sid.startswith("%s:" % plugin_id)]
+        for sid in sids:
+            task = self._tasks.pop(sid, None)
+            self._schedules.pop(sid, None)
+            if task is not None and not task.done():
+                try:
+                    task.cancel()
+                except Exception:  # noqa: BLE001
+                    pass
+        return len(sids)
+
     def cancel_all(self) -> None:
         """shutdown 时清理全部调度（同步；manager.cancel_all_schedules() 委托到这里）。"""
         for sid in list(self._tasks.keys()):

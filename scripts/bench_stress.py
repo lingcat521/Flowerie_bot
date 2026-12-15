@@ -150,8 +150,9 @@ async def lane_messages(env, stop_at, stats, lane):
     cfg = types.SimpleNamespace(BOT_NICKNAME="花璃", BOT_QQ=10000, BOT_ALIASES="")
 
     class M:
-        def __init__(self, t):
+        def __init__(self, t, clean_text):
             self.content = t
+            self.clean_text = clean_text
             self.sender_id = 9000
             self.group_id = 10000 + lane
 
@@ -161,7 +162,7 @@ async def lane_messages(env, stop_at, stats, lane):
         try:
             n += 1
             txt = f"[CQ:at,qq=10000] 测试消息 {n}，今天群里聊得挺热闹的"
-            m = M(txt)
+            m = M(txt, f"花璃 测试消息 {n}，今天群里聊得挺热闹的")
             detect(m, cfg)
             clean, _ = sanitize_untrusted_text(txt)
             rep = "我觉得，" + clean[:60] + "，可以再想想。"

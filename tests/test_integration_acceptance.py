@@ -29,8 +29,8 @@
   1. 上述 http_webhook 组合根缺口（事件接收端未接线）。
   2. ``ConfigStore.import_toml`` 把 ``connection_params`` 条目混入 ``batch_set``（列表
      推导只 pop 了 ``_connection`` 标记、未从 items 剔除），all-or-nothing 语义使**配置
-     值整体不落盘**而配置条目仍报 ok=True —— 含连接参数的快照导回当前不可用，由
-     ``test_upgrade_backup_config_values_restore`` 以 xfail 守护。
+     值整体不落盘**而配置条目仍报 ok=True —— 该缺陷已修复，由
+     ``test_upgrade_backup_config_values_restore`` 普通回归测试守护（不再 xfail）。
 
 借用的既有辅助（``tests/test_vertical_prototype.py``，同目录 import 允许）：
 ``BotProcess``（main.py 子进程可靠清理）/ ``FakeLLMServer``（回环假 LLM，不联网）/
@@ -590,7 +590,7 @@ def test_upgrade_plan_compares_effective_values(tmp_path):
     assert by_key["SEARCH_MAX_RESULTS"].source == SOURCE_DEFAULT
     assert by_key["SEARCH_MAX_RESULTS"].old_value == "5"
 
-    # secret 逐项脱敏：预览视图绝不出现明文（只显「已配置(长度=…, 前缀=sk-i***)」）
+    # secret 逐项脱敏：预览视图绝不出现明文（只显「已配置(长度=…)」，不含任何明文字符）
     assert by_key["DEEPSEEK_API_KEY"].action == ACTION_CREDENTIAL_REF
     assert "已配置" in by_key["DEEPSEEK_API_KEY"].old_value
     preview_text = "\n".join("%s\t%s" % (i.key, i.old_value) for i in plan.items)
@@ -715,8 +715,8 @@ def test_upgrade_backup_snapshot_readable_and_param_restore(tmp_path):
     快照中的连接参数（含凭据引用）经导回通道恢复；2.x 源数据（.env / 旧库）全程未被
     迁移改动——回退源在，配合「重复 apply 只产生一份账号」即升级路径的恢复保证。
 
-    注：配置值的导回恢复受 ``ConfigStore.import_toml`` 缺陷阻断，另见
-    ``test_upgrade_backup_config_values_restore``（xfail 守护，已上报 lead）。
+    注：配置值的导回恢复曾受 ``ConfigStore.import_toml`` 缺陷阻断，已修复；
+    另见 ``test_upgrade_backup_config_values_restore``（普通回归测试）。
     """
     legacy = _seed_legacy_sample(tmp_path / "legacy")
     stores = _Stores(tmp_path / "fresh")

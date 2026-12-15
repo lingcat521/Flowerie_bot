@@ -4,6 +4,7 @@
 import asyncio
 import inspect
 import os
+import signal
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -131,7 +132,39 @@ class _IdleIngress:
         self._closed.set()
 
 
+def _install_sigterm_handler(loop, task):
+    """SIGTERM → 取消主任务，让 AsyncExitStack 正常收尾（SIGINT 由 asyncio.run 处理）。
+
+    返回取消安装的回调；平台不支持 add_signal_handler（Windows/非主线程）时返回 None。
+    """
+    def _on_sigterm():
+        logger.info("收到 SIGTERM，正在优雅关闭...", extra={"event": "shutdown_signal"})
+        if not task.done():
+            task.cancel()
+    try:
+        loop.add_signal_handler(signal.SIGTERM, _on_sigterm)
+    except (NotImplementedError, RuntimeError, ValueError, AttributeError):
+        return None
+    def _remove():
+        try:
+            loop.remove_signal_handler(signal.SIGTERM)
+        except (NotImplementedError, RuntimeError, ValueError, AttributeError):
+            pass
+    return _remove
+
+
 async def main():
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    remove_signal_handler = _install_sigterm_handler(loop, task)
+    try:
+        await _main()
+    finally:
+        if remove_signal_handler is not None:
+            remove_signal_handler()
+
+
+async def _main():
     ensure_env_template()
     config = load_config()
     # 启动横幅：text 日志格式下的第一屏（json 格式自动跳过；非终端自动去色）
@@ -264,7 +297,8 @@ async def main():
                 raise RuntimeError("adapters 必须复用现有的 sender 实例")
             # 多实例装配层（road.txt §三）：当前 = 单实例，parser 与 adapters 同源；
             # registry 由组合根本地持有（非全局单例），生命周期在启动/关闭处显式管理。
-            instance_registry = make_instance_registry(config, parser=adapters.parser)
+            instance_registry = make_instance_registry(
+                config, parser=adapters.parser, sender=sender)
             sticker_repo = StickerRepository(config.STICKER_DB_PATH)
             services.push_async_callback(_close_owned, sticker_repo.close)
             sticker_manager = StickerManager(config, sticker_repo, ai_client)
@@ -851,6 +885,8 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("收到退出信号 (Ctrl+C)，正在关闭...")
+    except asyncio.CancelledError:
+        logger.info("收到退出信号 (SIGTERM)，已优雅关闭")
     except ValueError as e:
         # 配置类错误（validate_config）：给单行可读提示，不刷整段 Python 栈
         logger.error("配置错误: %s（改正后重启）", e, extra={"event": "config_error"})

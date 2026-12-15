@@ -499,11 +499,18 @@ class AiToolRegistry:
         bot_qq = int(getattr(self.config, "BOT_QQ", 0) or 0)
         if target <= 0 or target == bot_qq or target == uid:
             return {"ok": False, "error": "不能禁言这个 QQ（自己或 Bot）"}
-        try:
-            minutes = int(args.get("minutes") or 10)
-        except (TypeError, ValueError):
+        raw_minutes = args.get("minutes", 10)
+        if raw_minutes is None or raw_minutes == "":
             minutes = 10
-        seconds = max(0, min(minutes, 1440)) * 60
+        else:
+            try:
+                minutes = int(raw_minutes)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "禁言分钟数必须为正整数（1~1440）"}
+        if minutes < 1:
+            # 0 秒在平台语义里是「解除禁言」；禁用/解禁走 group_unmute，绝不静默反转语义
+            return {"ok": False, "error": "禁言分钟数必须为正整数（1~1440）"}
+        seconds = min(minutes, 1440) * 60
         return await self.admin.ban(gid, target, seconds)
 
     async def _group_unmute(self, args: dict) -> Dict[str, Any]:

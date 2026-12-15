@@ -26,13 +26,11 @@ _ENTRY_RE 要求首字符非点），由宿主进程直接 execve。
 
 import asyncio
 import json
+import logging
 import os
 import shutil
-import sys
 
 import pytest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.plugins import comm
 from src.plugins.app_test_harness import AppTestRig
@@ -41,6 +39,9 @@ from tests.sdk.harness import EXAMPLES, build_minimal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MULTILANG = os.path.join(ROOT, "tests", "plugins", "multilang")
+#: 样例确实暴露 echo / 声明 plugin.call 的语言；ruby/perl 最小夹具只实现协议/事件/hook，
+#: 没有 plugin.call 能力，矩阵里按 N/A 明确断言结构化能力错误，不能当成功。
+ECHO_FIXTURE_LANGS = {"python", "typescript", "rust", "go", "java"}
 
 #: 语言 → (来源目录, 是否需编译 bypass, 所需工具链, 样例类型)
 LANGUAGES = {
@@ -142,16 +143,20 @@ async def test_cross_language_call_matrix(lang, tmp_path, matrix_rig):
     req = comm.make_request(callee_id, "echo", {"lang": lang, "marker": "sdk-matrix"}, source="caller_py")
     resp = await rig.bus.call("caller_py", req, approved=["plugin.call.*"])
 
-    if resp.get("ok"):
-        # TS/Python/Rust/Ruby/Perl 的 echo 实现回显入参或其子集
+    if lang in ECHO_FIXTURE_LANGS:
+        # 五语言 SDK 示例必须真的把 echo 调通并原样回显入参
+        assert resp.get("ok") is True, "%s 的 plugin.call 失败：%r" % (lang, resp)
         assert set(resp.keys()) == {"request_id", "ok", "result"}, resp
         result = resp["result"]
-        assert isinstance(result, dict), "echo 结果必须是 dict：%r" % (result,)
+        assert result == {"lang": lang, "marker": "sdk-matrix"}, (
+            "%s 的 echo 未回显入参：%r" % (lang, result))
     else:
-        # 未提供 echo 方法的语言样例：错误必须是结构化错误模型
+        # 极小夹具（ruby/perl）不提供 plugin.call/echo：N/A，必须是明确的结构化能力错误
+        assert resp.get("ok") is False, resp
         assert set(resp.keys()) == {"request_id", "ok", "error"}, resp
         err = resp["error"]
-        assert err["code"] in ("METHOD_NOT_FOUND", "PERMISSION_DENIED"), err
+        assert err["code"] == "METHOD_NOT_FOUND", err
+        assert "plugin.call" in err["message"], err
     assert rig.bus.snapshot()["calls"] == calls_before + 1
 
 
@@ -163,6 +168,9 @@ async def test_cross_language_call_matrix(lang, tmp_path, matrix_rig):
 @pytest.mark.asyncio
 async def test_method_not_found_structured_error(tmp_path, matrix_rig):
     """[CODE] 真实 callee + 不存在的方法 → METHOD_NOT_FOUND 结构化错误。"""
+    skip = toolchain_check("typescript")
+    if skip:
+        pytest.skip("toolchain unavailable: %s" % skip)
     rig = matrix_rig
     comp_dir, callee_mf = _prepare_component("typescript", "callee_ts", str(tmp_path))
     proc = await rig.ensure("callee_ts", callee_mf, comp_dir)
@@ -178,6 +186,9 @@ async def test_method_not_found_structured_error(tmp_path, matrix_rig):
 @pytest.mark.asyncio
 async def test_permission_denied_with_empty_approval(tmp_path, matrix_rig):
     """[CODE] 空授权调用受限方法 → PERMISSION_DENIED（最低权限不扩大）。"""
+    skip = toolchain_check("typescript")
+    if skip:
+        pytest.skip("toolchain unavailable: %s" % skip)
     rig = matrix_rig
     comp_dir, callee_mf = _prepare_component("typescript", "callee_ts", str(tmp_path))
     proc = await rig.ensure("callee_ts", callee_mf, comp_dir)
@@ -189,17 +200,27 @@ async def test_permission_denied_with_empty_approval(tmp_path, matrix_rig):
 
 
 @pytest.mark.asyncio
-async def test_trace_id_propagates_on_emit(tmp_path, matrix_rig):
-    """[CODE] 跨插件 trace：bus.emit 响应自带 trace_id（§九 模型），
-    bus.call 请求侧可注入 marker trace_id 并在日志/响应里核到。"""
+async def test_trace_id_propagates_on_emit(tmp_path, matrix_rig, caplog):
+    """[CODE] 跨插件 trace：真实 callee 往返 + 总线日志都能核到注入的 marker trace_id。"""
     rig = matrix_rig
+    comp_dir, callee_mf = _prepare_component("python", "callee_trace", str(tmp_path))
+    proc = await rig.ensure("callee_trace", callee_mf, comp_dir)
+    assert proc.handshake_ok, proc.handshake_error
     marker = "trace-marker-sdk-matrix-%s" % os.getpid()
-    req = comm.make_request("callee_py2", "echo", {}, source="caller_py", trace_id=marker)
-    # callee 未注册 → INTERNAL_ERROR，但 trace 已进入总线日志
-    resp = await rig.bus.call("caller_py", req, approved=["plugin.call.*"])
-    assert resp["ok"] is False
-    # 请求侧 trace 注入不破坏响应模型
-    assert "request_id" in resp
+    with caplog.at_level(logging.INFO):
+        req = comm.make_request("callee_trace", "echo", {"probe": 1},
+                                source="caller_py", trace_id=marker)
+        resp = await rig.bus.call("caller_py", req, approved=["plugin.call.*"])
+        assert resp["ok"] is True, resp
+        assert resp["request_id"] == req["request_id"]
+        assert resp["result"] == {"probe": 1}, resp
+        event = comm.make_event("probe.trace", {"n": 1}, trace_id=marker)
+        emitted = await rig.bus.emit("caller_py", event, approved=["plugin.emit"])
+        assert emitted["ok"] is True and emitted["delivered"] == 1, emitted
+        assert emitted["trace_id"] == marker, emitted
+    logs = caplog.text
+    assert "plugin_call_ok trace=%s" % marker in logs, logs
+    assert "plugin_event name=probe.trace trace=%s" % marker in logs, logs
 
 
 @pytest.mark.asyncio
@@ -275,7 +296,8 @@ def _artifact_records():
                     continue
                 if fname.endswith((".py", ".ts", ".js", ".rs", ".go", ".java")):
                     try:
-                        digest = hashlib.sha256(open(fpath, "rb").read()).hexdigest()[:16]
+                        with open(fpath, "rb") as fh:
+                            digest = hashlib.sha256(fh.read()).hexdigest()[:16]
                         rel = os.path.relpath(fpath, ROOT)
                         records.append((repo, rel, digest))
                     except OSError:

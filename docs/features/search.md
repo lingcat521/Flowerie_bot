@@ -107,7 +107,7 @@ POST {SEARCH_DEEPSEEK_BASE_URL}/messages          # Anthropic 兼容协议
 
 - **默认关**：与 QQ空间/群管理/记忆工具一样，`AI_*` 开关默认 false
 - **SSRF 防线**：`web_fetch` 复用 `validate_mcp_server_url`——回环/私网/链路本地/保留地址一律拒绝
-- **额度共享**：搜索占用 `MCP_MAX_TOOL_CALLS` 的同一逻辑请求配额（含 reply 工具），不能绕过
+- **额度共享**：搜索占用 `MCP_MAX_TOOL_CALLS` 的同一逻辑请求配额（与 MCP / 内置工具共用），不能绕过
 - **不可信数据**：结果消毒 + 截断；Web UI 试搜结果纯文本转义渲染（防 XSS）
 
 ## 注意

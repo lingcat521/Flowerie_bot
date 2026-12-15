@@ -25,14 +25,15 @@ class BudgetManager:
         self.sender = sender
         # check() 调用前的用户限速时间戳快照，供 refund() 回退（W5：流式失败降级不二次扣费）
         self._prev_user_call: dict = {}
-        # (group_id, user_id) -> 成功 check 的 token 栈（日期 + 检查前时间戳）
+        # (group_id, user_id) -> 最近一次未结算 check 的 token（有界：每键最多 1 条）
         self._refund_tokens: dict = {}
+        self._refund_pending: dict = {}
+        self._token_seq: int = 0
+    def check_with_token(self, group_id: int, user_id: int, user_interval: bool = True) -> Tuple[bool, str, dict | None]:
+        """与 check 同语义，但把本次扣减的退款凭据显式返回（token 一一对应）。
 
-    def check(self, group_id: int, user_id: int, user_interval: bool = True) -> Tuple[bool, str]:
-        """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user'(用户限速) / 'global'(全局预算) / 'group'(群预算)。
-
-        user_interval=False：不检查也不更新用户聊天限速（用于引战检测等旁路调用，
-        避免"先 toxic 后 chat"把同一条消息自己的限速触发掉）。
+        token 不被内部保管：调用方成功后丢弃，失败时用 ``refund(..., token=token)``
+        精确回退该次请求，避免并发乱序退款错位与无界 token 栈。
         """
         today = datetime.now().strftime("%Y-%m-%d")
         if self.global_state.ai_budget_date != today:
@@ -46,36 +47,97 @@ class BudgetManager:
         if user_interval and self.config.USER_AI_CALL_MIN_INTERVAL > 0:
             last = self.global_state.user_ai_last_call.get(user_id, 0.0)
             if time.time() - last < self.config.USER_AI_CALL_MIN_INTERVAL:
-                return False, "user"
+                return False, "user", None
 
         # 全局预算
         if self.config.DAILY_AI_CALL_BUDGET > 0 and self.global_state.ai_budget_count + 1 > self.config.DAILY_AI_CALL_BUDGET:
-            return False, "global"
+            return False, "global", None
 
         # 群级预算
         gcount = self.global_state.group_ai_budget_count.get(group_id, 0) + 1
         if self.config.GROUP_DAILY_AI_CALL_BUDGET > 0 and gcount > self.config.GROUP_DAILY_AI_CALL_BUDGET:
-            return False, "group"
+            return False, "group", None
 
         self.global_state.ai_budget_count += 1
         self.global_state.group_ai_budget_count[group_id] = gcount
         prev_ts = None
+        written_ts = None
         if user_interval:
             prev_ts = self.global_state.user_ai_last_call.get(user_id, 0.0)
             self._prev_user_call[user_id] = prev_ts
-            self.global_state.user_ai_last_call.set(user_id, time.time())
-        self._refund_tokens.setdefault((group_id, user_id), []).append(
-            {"date": today, "user_interval": bool(user_interval), "prev_ts": prev_ts})
-        return True, ""
+            written_ts = time.time()
+            self.global_state.user_ai_last_call.set(user_id, written_ts)
+        self._token_seq += 1
+        token = {
+            "id": self._token_seq,
+            "group_id": group_id,
+            "user_id": user_id,
+            "date": today,
+            "user_interval": bool(user_interval),
+            "prev_ts": prev_ts,
+            "written_ts": written_ts,
+        }
+        return True, "", token
 
-    def refund(self, group_id: int, user_id: int, user_interval: bool = True) -> None:
-        """回退一次 check() 的扣减（带日期/代次校验，跨天或重复 refund 不污染新账）。"""
-        stack = self._refund_tokens.get((group_id, user_id))
-        if not stack:
-            return
-        token = stack.pop()
-        if not stack:
-            self._refund_tokens.pop((group_id, user_id), None)
+    def check(self, group_id: int, user_id: int, user_interval: bool = True) -> Tuple[bool, str]:
+        """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user'(用户限速) / 'global'(全局预算) / 'group'(群预算)。
+
+        user_interval=False：不检查也不更新用户聊天限速（用于引战检测等旁路调用，
+        避免"先 toxic 后 chat"把同一条消息自己的限速触发掉）。
+        """
+        allowed, reason, token = self.check_with_token(group_id, user_id, user_interval=user_interval)
+        if allowed and token is not None:
+            # 兼容旧调用：对外只保留最近一条 token；待退款队列同样有界（最多 4 条），
+            # 优先按最早未结算请求回退，避免成功回复永久堆积/乱序退款覆盖新消息。
+            key = (group_id, user_id)
+            self._refund_tokens[key] = [token]
+            pending = self._refund_pending.get(key)
+            if pending is None:
+                pending = []
+                self._refund_pending[key] = pending
+            pending.append(token)
+            if len(pending) > 4:
+                del pending[:-4]
+        return allowed, reason
+
+    def refund(self, group_id: int, user_id: int, user_interval: bool = True, *,
+               token: dict | None = None) -> None:
+        """回退一次 check() 的扣减（带日期/代次校验，跨天或重复 refund 不污染新账）。
+
+        传入 token 时只回退该次请求；未传时回退该键最近一条 token（兼容旧调用）。
+        仅当用户限速时间戳仍是本次写入值时才恢复 prev_ts，不覆盖后续成功消息的时间戳。
+        """
+        key = (group_id, user_id)
+        if token is None:
+            pending = self._refund_pending.get(key)
+            if pending:
+                token = pending.pop(0)
+                if not pending:
+                    self._refund_pending.pop(key, None)
+            else:
+                tokens = self._refund_tokens.get(key)
+                if not tokens:
+                    return
+                token = tokens.pop()
+                if not tokens:
+                    self._refund_tokens.pop(key, None)
+        else:
+            if token.get("group_id") != group_id or token.get("user_id") != user_id:
+                return
+            pending = self._refund_pending.get(key)
+            if pending:
+                kept_pending = [t for t in pending if t is not token and t.get("id") != token.get("id")]
+                if kept_pending:
+                    self._refund_pending[key] = kept_pending
+                else:
+                    self._refund_pending.pop(key, None)
+        tokens = self._refund_tokens.get(key)
+        if tokens:
+            kept = [t for t in tokens if t is not token and t.get("id") != token.get("id")]
+            if kept:
+                self._refund_tokens[key] = kept
+            else:
+                self._refund_tokens.pop(key, None)
         today = datetime.now().strftime("%Y-%m-%d")
         if token.get("date") != today or self.global_state.ai_budget_date != token.get("date"):
             return  # 跨天/账期已切换：不动新一天的计数与用户时间戳
@@ -84,7 +146,11 @@ class BudgetManager:
         if gcount > 0:
             self.global_state.group_ai_budget_count[group_id] = gcount - 1
         if user_interval and token.get("user_interval") and token.get("prev_ts") is not None:
-            self.global_state.user_ai_last_call.set(user_id, token["prev_ts"])
+            current = self.global_state.user_ai_last_call.get(user_id, 0.0)
+            written = token.get("written_ts")
+            if written is None or current == written:
+                self.global_state.user_ai_last_call.set(user_id, token["prev_ts"])
+            self._prev_user_call.pop(user_id, None)
             self._prev_user_call.pop(user_id, None)
 
     def spend(self, group_id: int) -> None:

@@ -1,6 +1,6 @@
-"""保存校验（CI）：花语链关闭时，模型/API key 空或过短放行；链开启时仍然拦截。
+"""保存校验：花语链关闭时，模型/API key 空或过短放行；链开启时仍然拦截。
 
-ConfigService 依赖 pydantic Settings——本地环境缺失，故本文件仅在 CI（全量）运行。
+使用轻量假配置/假仓库，本地与 CI 均可直接运行（无 skip）。
 """
 from src.services.config_service import ConfigService
 

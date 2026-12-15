@@ -263,23 +263,35 @@ class CredentialService:
             raise ValueError("expires_at 必须是 unix 时间戳（数字）或 None")
         if metadata is not None and not isinstance(metadata, dict):
             raise ValueError("metadata 必须是 dict 或 None")
+        try:
+            metadata_json = json.dumps(metadata, ensure_ascii=False) if metadata else "{}"
+        except (TypeError, ValueError):
+            raise ValueError("metadata 必须可 JSON 序列化") from None
 
         ref_id = f"cref_{secrets.token_hex(4)}"
         now = time.time()
+        status = "configured" if value else "missing"
         with self._lock:
-            if value:
-                self._backend.put(ref_id, value)
-                status = "configured"
-            else:
-                status = "missing"
-            self._conn.execute(
-                "INSERT INTO credential_refs (ref_id, label, kind, backend, status, expires_at, created_at, metadata)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (ref_id, label, kind, self._backend.name, status,
-                 float(expires_at) if expires_at is not None else None, now,
-                 json.dumps(metadata, ensure_ascii=False) if metadata else "{}"),
-            )
-            self._conn.commit()
+            try:
+                # 先落库再写 vault；任一步失败都清理另一侧，避免留下孤立明文
+                self._conn.execute(
+                    "INSERT INTO credential_refs (ref_id, label, kind, backend, status, expires_at, created_at, metadata)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
+                    (ref_id, label, kind, self._backend.name, status,
+                     float(expires_at) if expires_at is not None else None, now,
+                     metadata_json),
+                )
+                if value:
+                    self._backend.put(ref_id, value)
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                if value:
+                    try:
+                        self._backend.delete(ref_id)
+                    except Exception:  # noqa: BLE001 - 清理失败不掩盖原始错误
+                        pass
+                raise
         logger.info("credential registered: ref_id=%s label=%s kind=%s status=%s", ref_id, label, kind, status)
         return ref_id
 
@@ -293,6 +305,8 @@ class CredentialService:
             raise ValueError("new_value 不能为空")
         with self._lock:
             row = self._require_row(ref_id)
+            if row["status"] == "revoked":
+                raise ValueError("已撤销的凭据不可轮换（revoked 为终态，需重新注册）")
             self._backend.put(ref_id, new_value)
             self._conn.execute(
                 "UPDATE credential_refs SET status='configured', rotated_at=?, expires_at=NULL WHERE ref_id=?",
@@ -336,6 +350,14 @@ class CredentialService:
                 # 只记状态，绝不记值
                 logger.warning("resolve refused: ref_id=%s status=%s", ref_id, row["status"])
                 return None
+            expires_at = row["expires_at"]
+            if expires_at is not None and expires_at <= time.time():
+                # 惰性过期：调用方无需先手动跑 check_expiry，过期明文绝不返回
+                self._conn.execute(
+                    "UPDATE credential_refs SET status='expired' WHERE ref_id=?", (ref_id,))
+                self._conn.commit()
+                logger.info("credential expired lazily: ref_id=%s label=%s", ref_id, row["label"])
+                return None
             return self._backend.get(ref_id)
 
     def status(self, ref_id: str) -> Dict[str, Any]:
@@ -363,13 +385,15 @@ class CredentialService:
                 " WHERE expires_at IS NOT NULL AND expires_at <= ? AND status='configured'",
                 (now,),
             ).fetchall()
+            expired_ids = []
             for row in rows:
                 self._conn.execute(
                     "UPDATE credential_refs SET status='expired' WHERE ref_id=?", (row["ref_id"],))
                 logger.info("credential expired: ref_id=%s label=%s", row["ref_id"], row["label"])
+                expired_ids.append(row["ref_id"])
             if rows:
                 self._conn.commit()
-            return [self._row_to_dict(r) for r in rows]
+            return [self._row_to_dict(self._require_row(ref_id)) for ref_id in expired_ids]
 
     # ---------- 内部 ----------
     def _require_row(self, ref_id: str) -> sqlite3.Row:

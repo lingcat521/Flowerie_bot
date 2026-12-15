@@ -5,6 +5,7 @@ Meme UI / Group isolation / Auth / 无 JS / HTML-only interaction）。
 """
 import os
 import tempfile
+from contextlib import contextmanager
 
 from src.repositories.meme_knowledge_repository import MemeKnowledgeRepository
 from src.repositories.settings_repository import SettingsRepository
@@ -16,8 +17,28 @@ from tests.test_config_service import FakeSettings
 from tests.test_web_ui_panel import FakeRequest, _resp_text
 
 
+_ACTIVE_REPOS = []
+
+
+@contextmanager
+def _stack_td():
+    """同 TemporaryDirectory，但退出前先关闭本次创建的 SQLite 连接。"""
+    td = tempfile.TemporaryDirectory()
+    try:
+        yield td.name
+    finally:
+        for repo in _ACTIVE_REPOS:
+            try:
+                repo.close()
+            except Exception:  # noqa: BLE001 - 清理路径不抛
+                pass
+        _ACTIVE_REPOS.clear()
+        td.cleanup()
+
+
 def _make_stack(tmp):
     repo = SettingsRepository(os.path.join(tmp, "settings.db"))
+    _ACTIVE_REPOS.append(repo)
     config = FakeSettings(DEEPSEEK_API_KEY="sk-secret-key-1234567890")
     config.PERSONA_DEFAULT = "flowerie"
     config.WEB_UI_USERNAME = "admin"
@@ -26,6 +47,7 @@ def _make_stack(tmp):
     svc = ConfigService(config, repo, env_path=os.path.join(tmp, ".env"))
     pmgr = PersonaManager(repo)
     mrepo = MemeKnowledgeRepository(os.path.join(tmp, "knowledge.db"))
+    _ACTIVE_REPOS.append(mrepo)
     mmgr = MemeKnowledgeManager(mrepo)
     from src.services.prompt_manager import PromptManager
     prompt_mgr = PromptManager(repo)
@@ -51,7 +73,7 @@ async def _login(server):
 
 # ---------- 28. Global Persona UI ----------
 async def test_persona_tab_renders_global_and_builtins():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel(FakeRequest(query={"tab": "persona"},
@@ -64,7 +86,7 @@ async def test_persona_tab_renders_global_and_builtins():
 
 
 async def test_persona_set_global_via_form():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, pmgr, _ = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel_persona_global(
@@ -75,7 +97,7 @@ async def test_persona_set_global_via_form():
 
 # ---------- 29. Persona CRUD UI ----------
 async def test_persona_create_update_delete_via_forms():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, pmgr, _ = _make_stack(td)
         cookie = await _login(server)
         # 创建
@@ -110,7 +132,7 @@ async def test_persona_create_update_delete_via_forms():
 
 # ---------- 30. Group Persona UI ----------
 async def test_persona_group_bind_and_clear_via_forms():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, pmgr, _ = _make_stack(td)
         cookie = await _login(server)
         # 绑定
@@ -137,7 +159,7 @@ async def test_persona_group_bind_and_clear_via_forms():
 
 # ---------- 31/32. Meme UI + Group isolation ----------
 async def test_knowledge_tab_add_edit_delete():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, mmgr = _make_stack(td)
         cookie = await _login(server)
         # 查看页（无群）渲染输入框
@@ -177,7 +199,7 @@ async def test_knowledge_tab_add_edit_delete():
 
 async def test_knowledge_ui_group_isolation():
     """管理员查看群 A 时绝对不能出现群 B 的知识；跨群操作被服务端拒绝。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, mmgr = _make_stack(td)
         cookie = await _login(server)
         mmgr.add_knowledge(100, "群A专属梗", "含义A")
@@ -199,7 +221,7 @@ async def test_knowledge_ui_group_isolation():
 
 
 async def test_knowledge_ui_search():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, mmgr = _make_stack(td)
         cookie = await _login(server)
         mmgr.add_knowledge(100, "电子宠物", "黑话A")
@@ -212,7 +234,7 @@ async def test_knowledge_ui_search():
 
 # ---------- 33. Auth ----------
 async def test_persona_knowledge_handlers_require_auth():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, pmgr, mmgr = _make_stack(td)
         # 未登录 → 全部重定向回 /panel，不执行任何操作
         r1 = await server._handle_panel_persona_global(FakeRequest(form={"persona_id": "atri"}))
@@ -233,7 +255,7 @@ _JS_PATTERNS = ("<script", "onclick=", "onchange=", "oninput=", "fetch(", "XMLHt
 
 async def test_persona_and_knowledge_pages_are_js_free():
     """新页面（人格/知识）与全站一致：零 JavaScript（纯 HTML 表单交互）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, mmgr = _make_stack(td)
         cookie = await _login(server)
         mmgr.add_knowledge(100, "梗", "含义")
@@ -254,7 +276,7 @@ async def test_persona_and_knowledge_pages_are_js_free():
 
 async def test_html_only_interaction_forms_present():
     """操作全部为服务端表单：POST 提交 + 303/302 重定向回页面。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, pmgr, mmgr = _make_stack(td)
         cookie = await _login(server)
         page = await server._handle_panel(FakeRequest(query={"tab": "persona"},
@@ -297,7 +319,7 @@ async def test_html_only_interaction_forms_present():
 
 # ---------- 群聊自定义 Prompt 管理（按群读写 + 折叠 + 默认人格 id） ----------
 async def test_prompt_management_global_set_reset():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         # 设置全局 Prompt
@@ -314,7 +336,7 @@ async def test_prompt_management_global_set_reset():
 
 
 async def test_prompt_management_group_isolation():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         # 群 100 写 Prompt
@@ -343,7 +365,7 @@ async def test_prompt_management_group_isolation():
 
 async def test_prompt_management_renders_details_and_default_id():
     """人格页：<details> 原生折叠（零 JS）、默认人格 id 明确显示、按群 Prompt 载入。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         server._prompt_manager.set_global_prompt("全局测试")
@@ -373,7 +395,7 @@ async def test_prompt_management_renders_details_and_default_id():
 
 
 async def test_prompt_management_requires_auth():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         r1 = await server._handle_panel_prompt_global(FakeRequest(form={"action": "set", "content": "x"}))
         assert r1.status == 302
@@ -386,7 +408,7 @@ async def test_prompt_management_requires_auth():
 
 # ---------- 默认人格热更新（Web UI 修改立即生效，无需重启） ----------
 async def test_default_persona_hot_update():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, pmgr, _ = _make_stack(td)
         cookie = await _login(server)
         # 初始默认 = flowerie
@@ -420,7 +442,7 @@ async def test_html_structure_balanced():
     """
     from src.services.web_ui_assets import render_login_page, render_register_page
 
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         pages = []
@@ -458,7 +480,8 @@ def test_core_modules_stay_slim():
     }
     for rel, limit in limits.items():
         p = os.path.join(root, rel)
-        lines = sum(1 for _ in open(p, encoding="utf-8"))
+        with open(p, encoding="utf-8") as fh:
+            lines = sum(1 for _ in fh)
         assert lines <= limit, f"{rel} 行数 {lines} 超限 {limit}（防上帝类回归）"
 
 
@@ -475,15 +498,18 @@ def test_split_modules_keep_class_structure():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     def class_methods(path):
-        tree = ast.parse(open(os.path.join(root, path), encoding="utf-8").read())
+        with open(os.path.join(root, path), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
         out = {}
         for n in tree.body:
             if isinstance(n, ast.ClassDef):
+                methods = {}
                 for m in n.body:
                     if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        out[m.name] = any(
+                        methods[m.name] = any(
                             isinstance(d, ast.Name) and d.id == "staticmethod"
                             for d in m.decorator_list)
+                out[n.name] = methods
         return out
 
     checks = {
@@ -498,24 +524,28 @@ def test_split_modules_keep_class_structure():
             "_config_status", "_handle_panel_unregister"]),
     }
     for path, (cls_name, methods) in checks.items():
-        methods_map = class_methods(path)
+        classes = class_methods(path)
+        assert cls_name in classes, f"{path} 缺失类 {cls_name}"
+        methods_map = classes[cls_name]
         for m in methods:
             assert m in methods_map, f"{path} 类 {cls_name} 缺失方法 {m}"
-        print("✅", path, "结构完整")
+        print("✅", path, "类", cls_name, "结构完整")
 
-    # @staticmethod 必须保留
+    # @staticmethod 必须保留（按类归属校验，不接受方法被移到别的类）
     static_required = {"_url_for_log", "_bg_color_pref_key", "_mcp_server_error", "_fmt_ts",
                        "effective_host"}
     for path in (["src/services/vision.py", "src/services/web_ui.py"]
                  + sorted(glob.glob("src/services/webui_panels/*.py"))):
-        methods_map = class_methods(path)
-        for m, is_static in methods_map.items():
-            if m in static_required:
-                assert is_static, f"{path} 的 {m} 丢失 @staticmethod"
+        classes = class_methods(path)
+        for cls_name, methods_map in classes.items():
+            for m, is_static in methods_map.items():
+                if m in static_required:
+                    assert is_static, f"{path} 类 {cls_name} 的 {m} 丢失 @staticmethod"
     print("✅ @staticmethod 全部保留")
 
     # prompt_builder 的 GLOBAL_STYLE_RULES/default_persona_text/build_system_prompt 在模块层
-    tree = ast.parse(open(os.path.join(root, "src/services/prompt_builder.py"), encoding="utf-8").read())
+    with open(os.path.join(root, "src/services/prompt_builder.py"), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
     top_names = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     assert {"default_persona_text", "build_system_prompt"} <= top_names
     print("✅ prompt_builder 模块级函数就位")
@@ -524,7 +554,7 @@ def test_split_modules_keep_class_structure():
 # ---------- 人格/知识配置移入专属页 + 区别说明 ----------
 async def test_persona_config_moved_to_persona_tab():
     """PERSONA_* 配置在人格页渲染并可保存；配置页不再显示。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         page = await server._handle_panel(FakeRequest(query={"tab": "persona"},
@@ -548,7 +578,7 @@ async def test_persona_config_moved_to_persona_tab():
 
 async def test_knowledge_config_moved_to_knowledge_tab():
     """MEME_* 配置在群聊知识页渲染并可保存。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         page = await server._handle_panel(FakeRequest(query={"tab": "knowledge", "gid": "100"},
@@ -566,7 +596,7 @@ async def test_knowledge_config_moved_to_knowledge_tab():
 
 # ---------- 注销（只清账号密码，其他配置不动） ----------
 async def test_unregister_clears_only_credentials():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         # 预置：种入注册凭据（写入 settings.db）+ 一条与账号无关的配置（.env + db 双写）
         _plant_credentials(svc, "admin2", "pass123")
@@ -598,7 +628,7 @@ async def test_unregister_clears_only_credentials():
 
 
 async def test_unregister_requires_current_password():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         _plant_credentials(svc, "admin2", "pass123")
         resp = await server._handle_panel_login(FakeRequest(
@@ -619,7 +649,7 @@ async def test_unregister_requires_current_password():
 # ---------- 第五轮 review 回归：knowledge 配置保存保留群号 / 注销提示 ----------
 async def test_knowledge_config_keeps_gid_after_save():
     """知识配置保存后重定向仍带 gid（表单隐藏域 + 服务端 form 读取）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel_knowledge_config(FakeRequest(
@@ -631,7 +661,7 @@ async def test_knowledge_config_keeps_gid_after_save():
 
 async def test_unregister_message_mentions_restart_note():
     """注销提示包含 WEB_UI_ENABLED 启动说明。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         _plant_credentials(svc, "admin2", "pass123")
         resp = await server._handle_panel_login(FakeRequest(
@@ -648,7 +678,7 @@ async def test_unregister_message_mentions_restart_note():
 # ---------- 用户状态页（账户/注销/服务器/MCP/API） ----------
 async def test_account_tab_renders_all_status():
     """用户状态页：当前管理员 / 注销表单 / 服务器状态 / MCP 状态 / API 连接状态。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server, _, _ = _make_stack(td)
         _plant_credentials(svc, "admin2", "pass123")
         resp = await server._handle_panel_login(FakeRequest(
@@ -670,7 +700,7 @@ async def test_account_tab_renders_all_status():
 
 async def test_unregister_form_not_in_body_bottom():
     """注销表单已从面板 body 底部移走（只在用户状态页）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         page = await server._handle_panel(FakeRequest(query={"tab": "config"},
@@ -685,7 +715,7 @@ async def test_unregister_form_not_in_body_bottom():
 
 async def test_account_tab_is_js_free():
     """用户状态页零 JS（含服务器/MCP/API 状态）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         cookie = await _login(server)
         page = await server._handle_panel(FakeRequest(query={"tab": "account"},
@@ -711,7 +741,7 @@ async def test_broken_webui_form_routes_are_registered():
     - `POST /panel/knowledge/config`（webui_render/knowledge.py:137 的表单）
     - `GET /panel/nicknames`（nicknames.py:78 的「刷新」链接）
     """
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         paths = {r.resource.canonical for r in server.build_app().router.routes()}
         assert "/panel/nicknames" in paths
@@ -723,7 +753,7 @@ async def test_nickname_handlers_require_auth():
 
     直接补路由而不补鉴权，等于开了一个**未认证写入口** —— 本用例钉住这一点。
     """
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         r_get = await server._handle_panel_nicknames(FakeRequest())
         r_post = await server._handle_panel_nicknames_save(
@@ -739,7 +769,7 @@ async def test_group_style_rules_injection_reaches_panel():
     后果：nickname_panel._style_rule_store 恒 None → 人格页「群规则」永远显示「未初始化」。
     """
     import inspect
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server, _, _ = _make_stack(td)
         assert server._style_rule_store is None
         sentinel = object()

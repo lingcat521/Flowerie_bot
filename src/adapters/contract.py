@@ -93,7 +93,7 @@ def onebot11_under_test() -> AdapterUnderTest:
         unknown_event={"post_type": "future_event", "payload": {"a": 1}},
         source_files=("src/transport/action_channels.py",),
         send_markers=("send_group_msg", "send_private_msg", "OneBotWSChannel", "OneBotHTTPChannel"),
-        action_markers=("_MILKY_ACTIONS", "delete_msg", "recall"),
+        action_markers=("OneBotHTTPChannel", "OneBotWSChannel", "delete_msg", "recall"),
         segment_path=("message",),
         malformed_inputs=_onebot_malformed(),
     )

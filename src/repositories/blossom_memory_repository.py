@@ -125,6 +125,9 @@ class SQLiteBlossomMemoryRepository(BlossomMemoryRepository):
 
     def delete_missing_before(self, group_id: int, keep_count: int, ttl_ts: float) -> int:
         with self._lock:
+            before = self._conn.execute(
+                "SELECT COUNT(*) FROM blossom_memory WHERE group_id=?",
+                (group_id,)).fetchone()[0]
             # 超 TTL
             self._conn.execute(
                 "DELETE FROM blossom_memory WHERE group_id=? AND created_at<?",
@@ -143,7 +146,7 @@ class SQLiteBlossomMemoryRepository(BlossomMemoryRepository):
                 "SELECT COUNT(*) FROM blossom_memory WHERE group_id=?",
                 (group_id,)).fetchone()[0]
             self._conn.commit()
-            return total
+            return max(0, int(before) - int(total))
 
     def count(self, group_id: int) -> int:
         with self._lock:

@@ -13,13 +13,22 @@ PLUGIN_DIR = Path(__file__).resolve().parent / "plugins/webui_example"
 
 @pytest.fixture
 def module():
+    saved_path = list(sys.path)
+    saved_mod = sys.modules.get("flowerie_plugin_webui_example")
     sys.path.insert(0, str(PLUGIN_DIR))
     spec = importlib.util.spec_from_file_location(
         "flowerie_plugin_webui_example", str(PLUGIN_DIR / "plugin.py"))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["flowerie_plugin_webui_example"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    try:
+        spec.loader.exec_module(mod)
+        yield mod
+    finally:
+        sys.path[:] = saved_path
+        if saved_mod is None:
+            sys.modules.pop("flowerie_plugin_webui_example", None)
+        else:
+            sys.modules["flowerie_plugin_webui_example"] = saved_mod
 
 
 def _assert_no_js(html):

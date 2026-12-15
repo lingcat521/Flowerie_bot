@@ -156,14 +156,37 @@ def test_group_not_supported_explicit():
 
 
 def test_social_alias_and_poke_route():
-    mgr, s = _mgr()
+    mgr, _s = _mgr()
+    # 无对应端点的网关：必须显式返回"不支持"，不得静默成功
     r = _run(mgr, "p", "reaction", {"message_id": 7, "react_type": 1})
-    assert r.get("error", "").find("not supported") == -1 or (not r["ok"])
+    assert r["ok"] is False and "不支持" in r["error"] and "set_react" in r["error"], r
     r2 = _run(mgr, "p", "poke", {"user_id": 5})
-    assert "群戳" not in r2.get("error", "")  # 好友戳走 fake（无端点方法→error 路径正常处理）
+    assert r2["ok"] is False and "不支持" in r2["error"] and "friend_poke" in r2["error"], r2
     r3 = _run(mgr, "p", "poke", {"group_id": 9, "user_id": 5})
-    # 群戳走 tap(send_poke)：fake sender 无该方法 → 明确"网关不支持该能力"
-    assert not r3["ok"] and "不支持" in r3["error"]
+    assert r3["ok"] is False and "不支持" in r3["error"] and "send_poke" in r3["error"], r3
+
+    # 具备端点能力的网关：别名路由到正确方法并透传参数
+    class S4(_FakeSender):
+        async def set_react(self, message_id, react_type):
+            self.calls.append(("react", message_id, react_type))
+            return {"ok": True}
+
+        async def friend_poke(self, user_id):
+            self.calls.append(("fp", user_id))
+            return {"ok": True}
+
+        async def send_poke(self, group_id, user_id):
+            self.calls.append(("sp", group_id, user_id))
+            return {"ok": True}
+
+    sender = S4()
+    mgr2 = PluginManager(config=_Cfg(), repository=_Repo(), sender=sender)
+    ok_react = _run(mgr2, "p", "reaction", {"message_id": 7, "react_type": 1})
+    assert ok_react["ok"] is True and ("react", 7, 1) in sender.calls
+    ok_fp = _run(mgr2, "p", "poke", {"user_id": 5})
+    assert ok_fp["ok"] is True and ("fp", 5) in sender.calls
+    ok_sp = _run(mgr2, "p", "poke", {"group_id": 9, "user_id": 5})
+    assert ok_sp["ok"] is True and ("sp", 9, 5) in sender.calls
 
 
 def test_file_space_roundtrip(tmp_path):

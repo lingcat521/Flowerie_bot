@@ -10,6 +10,7 @@
 Core Router -> 另一个真插件进程 -> 结果回到动作 -> 测试断言消息内容。
 """
 import asyncio
+import atexit
 import json
 import os
 import select
@@ -106,6 +107,17 @@ class CapturingSender:
 #: 构建缓存（模块级）：编译型语言每个 session 只构建一次，多个用例共用同一份产物
 _BUILD_CACHE = {}
 _BUILD_ROOT = None
+
+
+def _cleanup_build_root() -> None:
+    """进程退出时清理模块级构建临时目录（避免每次 pytest 都泄漏 flowerie-sdk-build-*）。"""
+    global _BUILD_ROOT
+    root, _BUILD_ROOT = _BUILD_ROOT, None
+    if root:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+atexit.register(_cleanup_build_root)
 
 
 def build_minimal(lang):
@@ -328,4 +340,14 @@ def standalone_probe(lang, plugin_dir, plugin_id="minimal_probe", timeout=120):
             out["stderr"] = (proc.stderr.read() or "")[-1500:]
         except (OSError, ValueError):
             pass
+        try:
+            proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001 - 收尾清理不得掩盖诊断结果
+            pass
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
     return out

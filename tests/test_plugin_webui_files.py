@@ -1,9 +1,5 @@
 """Plugin WebUI 文件空间：穿越/扩展名/魔数/大小/名称 安全校验（manager 工具层）。"""
-import sys
-
 import pytest
-
-sys.path.insert(0, "tests/plugins/webui_example")
 
 from src.plugins.manager import PluginManager
 

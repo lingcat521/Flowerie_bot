@@ -17,6 +17,7 @@
 import asyncio
 import json
 import uuid
+from collections import deque
 from typing import Optional
 from urllib.parse import urlencode, urlparse, urlunparse
 
@@ -32,6 +33,9 @@ _M_WS_EVENTS = registry.counter("ws_events_total", "WS/HTTP 收到的事件总�
 _M_RECONNECT = registry.counter("websocket_reconnect_total", "WebSocket 服务重连次数")
 
 _RECONNECT_DELAYS = [5, 10, 20, 40, 60]
+
+#: 事件队列上限（背压：读取循环只做轻量分发，事件由 worker 顺序处理）
+_MAX_QUEUED_EVENTS = 32
 
 
 def redact_ws_url(url: str) -> str:
@@ -55,11 +59,12 @@ class NapCatForwardClient:
         self._ws: Optional["websockets.WebSocketClientProtocol"] = None
         self._task: Optional[asyncio.Task] = None
         self._connect_timeout = 10.0
+        self._drain_timeout = 15.0
         self._url = str(getattr(config, "NAPCAT_WS_URL", "") or "").strip()
         self._token = str(getattr(config, "NAPCAT_ACCESS_TOKEN", "") or "")
         # forward 鉴权通道（header/query，互斥——同一连接绝不双份凭据）
         self._auth_mode = str(getattr(config, "NAPCAT_WS_AUTH_MODE", "header") or "header").lower().strip()
-        # action 请求-响应（SEND_VIA_WS）：echo -> Future，由 _process_message 分发
+        # action 请求-响应（SEND_VIA_WS）：echo -> Future，由读取循环内的 _dispatch_action_response 分发
         self._pending: dict[str, asyncio.Future] = {}
 
     # ---------- 生命周期 ----------
@@ -100,7 +105,8 @@ class NapCatForwardClient:
         """经 forward WS 发送 OneBot action（echo 匹配请求-响应）。
 
         forward 连接是双向的：发出的 action 带 echo，NapCat 在同一连接回响应，
-        由 _process_message 的 _dispatch_action_response 交回这里。
+        由读取循环内的 _dispatch_action_response 立即交回这里（事件处理在独立
+        worker 中执行，不会阻塞 echo 读取）。
         未连接时抛 RuntimeError —— 通道层据此决定是否回退 HTTP。
         """
         ws = self._ws
@@ -185,6 +191,8 @@ class NapCatForwardClient:
                 ws = await websockets.connect(connect_url, **connect_kwargs)
         else:
             ws = await websockets.connect(connect_url, **connect_kwargs)
+        events: deque = deque()
+        worker: Optional[asyncio.Task] = None
         try:
             async with ws:
                 self._ws = ws
@@ -194,22 +202,66 @@ class NapCatForwardClient:
                 async for message in ws:
                     if not self._running:
                         break
-                    await self._process_message(message)
+                    data = self._decode_frame(message)
+                    if data is None:
+                        continue
+                    if not isinstance(data, dict):
+                        logger.warning("forward WS non-object frame ignored")
+                        continue
+                    # action 响应优先：有 echo 无 post_type 的帧属于请求-响应通道，
+                    # 必须在读取循环内立即分发；event 处理不能让读取循环自锁。
+                    if self._dispatch_action_response(data):
+                        continue
+                    if len(events) >= _MAX_QUEUED_EVENTS:
+                        logger.warning("forward WS event queue full, skipping event")
+                        continue
+                    events.append(data)
+                    if worker is None or worker.done():
+                        worker = asyncio.create_task(self._process_events(events))
         finally:
             # 正常 close / 对端重启都会走到这里：统一清连接标记并失败在途请求
             self._mark_disconnected()
+            if worker is not None and not worker.done():
+                try:
+                    await asyncio.wait_for(worker, timeout=self._drain_timeout)
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "in-flight forward WS event processing timed out during disconnect")
+                    worker.cancel()
+                    try:
+                        await worker
+                    except asyncio.CancelledError:
+                        pass
+                except Exception as e:  # noqa: BLE001 - 断开清理路径
+                    logger.debug("forward WS worker cleanup error: %s", e)
 
-    async def _process_message(self, message) -> None:
+    def _decode_frame(self, message):
+        """帧解码：畸形 JSON / 编码错误记日志并返回 None（跳过该帧）。"""
         try:
             if isinstance(message, bytes):
-                message = message.decode('utf-8')
-            if isinstance(message, str):
-                data = json.loads(message)
-            else:
-                data = message
-            # action 响应优先：有 echo 无 post_type 的帧属于请求-响应通道，不是事件
-            if isinstance(data, dict) and self._dispatch_action_response(data):
-                return
+                message = message.decode("utf-8")
+            data = json.loads(message) if isinstance(message, str) else message
+        except (UnicodeError, json.JSONDecodeError) as e:
+            logger.error("forward WS frame decode error: %s", e)
+            return None
+        return data
+
+    async def _process_message(self, message) -> None:
+        """处理单条帧（保留的直接调用入口；读取循环走 decode + 队列 worker）。"""
+        data = self._decode_frame(message)
+        if not isinstance(data, dict):
+            return
+        if self._dispatch_action_response(data):
+            return
+        await self._process_event(data)
+
+    async def _process_events(self, events: deque) -> None:
+        while events:
+            data = events.popleft()
+            await self._process_event(data)
+
+    async def _process_event(self, data: dict) -> None:
+        try:
             with trace_context() as tid:
                 logger.info(
                     "ws_event post_type=%s type=%s",
@@ -225,9 +277,7 @@ class NapCatForwardClient:
                 logger.debug("ws_event processed trace=%s", tid)
         except asyncio.TimeoutError:
             logger.error("Event processing timeout (>=%ss), skipped: %s",
-                         self.config.EVENT_PROCESS_TIMEOUT, str(message)[:100])
-        except json.JSONDecodeError as e:
-            logger.error("JSON decode error: %s", e)
+                         self.config.EVENT_PROCESS_TIMEOUT, str(data)[:100])
         except Exception as e:  # noqa: BLE001 - 单条事件异常不中断循环
             logger.exception("Event processing error: %s", e)
 

@@ -13,11 +13,32 @@ from __future__ import annotations
 import asyncio
 
 import httpx
+import pytest
 
 from src.services.x_oauth import XOAuth
 
 ACC1 = "acc_00000001"
 ACC2 = "acc_00000002"
+
+@pytest.fixture(autouse=True)
+def _close_httpx_clients(monkeypatch):
+    """测试结束统一关闭本用例创建的 httpx.AsyncClient（含同步用例里的客户端）。"""
+    created = []
+    real_init = httpx.AsyncClient.__init__
+
+    def tracking_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", tracking_init)
+    yield
+    for client in created:
+        if not client.is_closed:
+            try:
+                asyncio.run(client.aclose())
+            except Exception:  # noqa: BLE001 - 清理路径不抛
+                pass
+
 
 
 class StubCreds:

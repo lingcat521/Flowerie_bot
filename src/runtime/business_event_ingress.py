@@ -182,6 +182,7 @@ class BusinessEventDispatcher:
         business_handler: Optional[BusinessHandler] = None,
         plugin_manager: Optional[Any] = None,
         insight: Optional[Any] = None,
+        claim_lease_seconds: float = 300.0,
     ) -> None:
         self._repo = repo
         self._router = router
@@ -191,10 +192,13 @@ class BusinessEventDispatcher:
         self._plugin_manager = plugin_manager
         # 业务信号记录器（InsightRecorder）：只读账号/粉丝信号，失败自行降级
         self._insight = insight
+        self._claim_lease_seconds = max(1.0, float(claim_lease_seconds or 300.0))
 
     async def dispatch(self, runtime: AccountRuntime, event: InternalEvent) -> None:
-        """总事件回调：插件投递 → 回声 → 落库 → 开关 → 业务判定 → （交还原路由）。
+        """总事件回调：回声 → 落库/认领去重 → 插件投递 → 开关 → 业务判定 → （交还原路由）。
 
+        去重与并发认领先于插件投递（done 重放 / processing 并发直接跳过，不重复
+        触发插件与业务副作用）；处理失败释放回 pending 供重放重试。
         永不向调用方抛异常（装配层另有兜底，此处按账号隔离 + 降级）。
         """
         account_id = runtime.account_id
@@ -204,41 +208,32 @@ class BusinessEventDispatcher:
             # Pairing codes and explicit personal notes never enter the general inbox, plugin bus or fallback.
             try:
                 if self._business_handler and runtime.scope is not None and not _is_self_echo(event) and self._toggle(account_id):
-                    key = self._router.session_key_for(runtime.scope, event)
+                    key = self._safe_session_key(runtime, event)
                     await self._business_handler(runtime, event, key)
             except Exception as exc:
                 logger.warning("personal_command_failed error=%s", type(exc).__name__)
             return
 
-        # 1. 插件总线投递（业务前，§二.5）：补齐 3.0 路径缺失的插件订阅入口
-        plugin_manager = self._plugin_manager
-        if plugin_manager is not None:
-            try:
-                await plugin_manager.dispatch_event(event.kind, plugin_event_payload(event))
-            except Exception as exc:  # noqa: BLE001 - 插件系统异常绝不影响主流程
-                logger.error(
-                    "plugin_dispatch_error account=%s reason=%s",
-                    account_id,
-                    exc,
-                    extra={"event": "plugin_error", "account_id": account_id},
-                )
-
         scope = runtime.scope
         if scope is None:
-            # 装配失败的账号本不该收到事件；交还原路由走其既有告警分支
+            # 装配失败的账号本不该收到事件；仍尽力补插件投递后交还原路由
+            await self._dispatch_plugins(account_id, event)
             await self._handoff(runtime, event, reason="no_scope")
             return
 
-        # 2. 机器人自身回声：只更新回执，不建会话不入箱不路由
+        # 1. 机器人自身回声：只更新回执，不建会话不入箱不路由
         if _is_self_echo(event):
-            self._record_echo(account_id, runtime, event)
+            if self._record_echo(account_id, runtime, event):
+                await self._dispatch_plugins(account_id, event)
             return
 
-        # 3. 收件先落库（§二.2）：消息行 + 会话行
-        session_key = self._router.session_key_for(scope, event)
+        # 2. 收件先落库（§二.2）+ 原子认领（pending/过期 processing -> processing）
+        session_key = self._safe_session_key(runtime, event)
         upstream_id = _upstream_message_id(event)
-        recorded = False
-        if session_key is not None:
+        can_claim = session_key is not None and upstream_id is not None
+        claimed = False
+        if can_claim:
+            recorded = False
             try:
                 with self._repo.transaction() as conn:
                     recorded = self._repo.record_message(
@@ -274,24 +269,72 @@ class BusinessEventDispatcher:
                 )
                 await self._handoff(runtime, event, reason="record_failed")
                 return
-            if not recorded and upstream_id is not None:
-                # 重放：已成功交付（done）才跳过；上次落库后未完成（pending/崩溃）继续处理
-                getter = getattr(self._repo, "get_message_delivery", None)
-                delivery = getter(session_key, upstream_id, event.kind or "") if callable(getter) else "done"
-                if delivery == "done":
+            claimer = getattr(self._repo, "claim_message_delivery", None)
+            if callable(claimer):
+                try:
+                    claim_state = claimer(
+                        session_key, upstream_id, event.kind or "",
+                        lease_seconds=self._claim_lease_seconds,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 认领失败不丢事件：降级原路由
+                    logger.error(
+                        "business_claim_failed account=%s err=%s（降级交还原路由）",
+                        account_id, exc,
+                        extra={"event": "business_error", "account_id": account_id},
+                    )
+                    await self._handoff(runtime, event, reason="claim_failed")
+                    return
+                if claim_state == "done":
                     logger.info(
                         "business_event_replay account=%s kind=%s upstream=%s",
-                        account_id,
-                        event.kind,
-                        upstream_id,
+                        account_id, event.kind, upstream_id,
                         extra={"account_id": account_id, "upstream_message_id": upstream_id},
                     )
                     return
-                logger.warning(
-                    "business_event_replay_retry account=%s kind=%s upstream=%s state=%s",
-                    account_id, event.kind, upstream_id, delivery,
-                    extra={"account_id": account_id, "upstream_message_id": upstream_id,
-                           "event": "business_retry"})
+                if claim_state == "busy":
+                    logger.info(
+                        "business_event_replay_inflight account=%s kind=%s upstream=%s",
+                        account_id, event.kind, upstream_id,
+                        extra={"account_id": account_id, "upstream_message_id": upstream_id,
+                               "event": "business_retry"},
+                    )
+                    return
+                if claim_state == "claimed":
+                    claimed = True
+                    if not recorded:
+                        logger.warning(
+                            "business_event_replay_retry account=%s kind=%s upstream=%s",
+                            account_id, event.kind, upstream_id,
+                            extra={"account_id": account_id, "upstream_message_id": upstream_id,
+                                   "event": "business_retry"})
+                else:
+                    logger.warning("business_claim_missing account=%s upstream=%s",
+                                   account_id, upstream_id)
+            else:
+                # 兼容无 CAS 接口的旧/替身仓库：至少保留 done 重放跳过语义
+                if not recorded:
+                    getter = getattr(self._repo, "get_message_delivery", None)
+                    delivery = getter(session_key, upstream_id, event.kind or "") if callable(getter) else "done"
+                    if delivery == "done":
+                        logger.info(
+                            "business_event_replay account=%s kind=%s upstream=%s",
+                            account_id, event.kind, upstream_id,
+                            extra={"account_id": account_id, "upstream_message_id": upstream_id},
+                        )
+                        return
+                    if delivery == "processing":
+                        logger.info("business_event_replay_inflight account=%s upstream=%s",
+                                    account_id, upstream_id)
+                        return
+                    logger.warning(
+                        "business_event_replay_retry account=%s kind=%s upstream=%s state=%s",
+                        account_id, event.kind, upstream_id, delivery,
+                        extra={"account_id": account_id, "upstream_message_id": upstream_id,
+                               "event": "business_retry"})
+                claimed = True
+
+        # 3. 插件总线投递（去重/认领之后，§二.5）：重放 done 或并发 processing 不会重复触发插件
+        await self._dispatch_plugins(account_id, event)
 
         # 4. 业务开关（可注入 callable；异常视为关闭）
         try:
@@ -304,34 +347,78 @@ class BusinessEventDispatcher:
                 extra={"event": "business_error", "account_id": account_id},
             )
             enabled = False
+
+        delivered = False
         if not enabled:
-            ok = await self._handoff(runtime, event, reason="business_off")
-            if ok:
-                self._mark_delivered(session_key, upstream_id, event)
-            return
-
-        # 5. 业务判定：已处理 → 不再走 router（无双答）
-        handled = False
-        handler = self._business_handler
-        if handler is not None:
-            try:
-                handled = bool(await handler(runtime, event, session_key))
-            except Exception as exc:  # noqa: BLE001 - 业务异常局限本账号 + 降级
-                logger.error(
-                    "business_handler_failed account=%s err=%s（降级交还原路由）",
-                    account_id,
-                    exc,
-                    extra={"event": "business_error", "account_id": account_id},
-                )
-                handled = False
-
-        # 6. 交还原路由（开关关闭 / 业务未处理）
-        if handled:
-            self._mark_delivered(session_key, upstream_id, event)
+            delivered = await self._handoff(runtime, event, reason="business_off")
         else:
-            ok = await self._handoff(runtime, event, reason="not_handled")
-            if ok:
+            # 5. 业务判定：已处理 → 不再走 router（无双答）
+            handled = False
+            handler = self._business_handler
+            if handler is not None:
+                try:
+                    handled = bool(await handler(runtime, event, session_key))
+                except Exception as exc:  # noqa: BLE001 - 业务异常局限本账号 + 降级
+                    logger.error(
+                        "business_handler_failed account=%s err=%s（降级交还原路由）",
+                        account_id,
+                        exc,
+                        extra={"event": "business_error", "account_id": account_id},
+                    )
+                    handled = False
+
+            # 6. 交还原路由（业务未处理）
+            if handled:
+                delivered = True
+            else:
+                delivered = await self._handoff(runtime, event, reason="not_handled")
+
+        if claimed:
+            if delivered:
                 self._mark_delivered(session_key, upstream_id, event)
+            else:
+                self._release_delivery(session_key, upstream_id, event)
+
+    def _safe_session_key(self, runtime: AccountRuntime, event: InternalEvent):
+        """session_key_for 的安全封装：空 ID/非法 ID 不抛异常，返回 None。"""
+        scope = runtime.scope
+        if scope is None:
+            return None
+        try:
+            return self._router.session_key_for(scope, event)
+        except Exception as exc:  # noqa: BLE001 - 畸形事件不应打断分发链
+            logger.warning(
+                "business_session_key_failed account=%s kind=%s err=%s",
+                runtime.account_id, event.kind, exc,
+                extra={"event": "business_error", "account_id": runtime.account_id},
+            )
+            return None
+
+    async def _dispatch_plugins(self, account_id: str, event: InternalEvent) -> None:
+        plugin_manager = self._plugin_manager
+        if plugin_manager is None:
+            return
+        try:
+            await plugin_manager.dispatch_event(event.kind, plugin_event_payload(event))
+        except Exception as exc:  # noqa: BLE001 - 插件系统异常绝不影响主流程
+            logger.error(
+                "plugin_dispatch_error account=%s reason=%s",
+                account_id,
+                exc,
+                extra={"event": "plugin_error", "account_id": account_id},
+            )
+
+    def _release_delivery(self, session_key, upstream_id, event) -> None:
+        """未成功交付：processing -> pending，保留供平台重放重试。"""
+        if session_key is None or not upstream_id:
+            return
+        releaser = getattr(self._repo, "release_message_delivery", None)
+        if not callable(releaser):
+            return
+        try:
+            releaser(session_key, upstream_id, event.kind or "")
+        except Exception as exc:  # noqa: BLE001 - 释放失败仅告警（租约到期仍可恢复）
+            logger.warning("business_release_failed err=%s", exc)
 
     def _mark_delivered(self, session_key, upstream_id, event) -> None:
         if session_key is None or not upstream_id:
@@ -343,12 +430,10 @@ class BusinessEventDispatcher:
             marker(session_key, upstream_id, event.kind or "")
         except Exception as exc:  # noqa: BLE001 - 标记失败不影响已交付结果
             logger.warning("business_mark_delivered_failed err=%s", exc)
-
     async def _handoff(self, runtime: AccountRuntime, event: InternalEvent, *, reason: str) -> bool:
-        """降级交还原路由；成功返回 True，失败只记日志（不抛，事件按账号隔离）。"""
+        """降级交还原路由；明确成功（未抛异常且未返回 False）才返回 True。"""
         try:
-            await self._fallback(runtime, event)
-            return True
+            outcome = await self._fallback(runtime, event)
         except Exception as exc:  # noqa: BLE001 - 原路由自身另有兜底，此处最后防线
             logger.error(
                 "business_handoff_failed account=%s reason=%s err=%s",
@@ -358,16 +443,24 @@ class BusinessEventDispatcher:
                 extra={"event": "business_error", "account_id": runtime.account_id},
             )
             return False
+        if outcome is False:
+            logger.warning(
+                "business_handoff_rejected account=%s reason=%s",
+                runtime.account_id, reason,
+                extra={"event": "business_error", "account_id": runtime.account_id},
+            )
+            return False
+        return True
 
-    def _record_echo(self, account_id: str, runtime: AccountRuntime, event: InternalEvent) -> None:
-        """回声落库：只追加 echo 消息行（回执痕迹），不建会话、不路由。"""
+    def _record_echo(self, account_id: str, runtime: AccountRuntime, event: InternalEvent) -> bool:
+        """回声落库：只追加 echo 消息行（回执痕迹），不建会话、不路由。返回是否新写入。"""
         scope = runtime.scope
-        session_key = self._router.session_key_for(scope, event) if scope is not None else None
+        session_key = self._safe_session_key(runtime, event) if scope is not None else None
         if session_key is None:
             logger.debug("business_echo_no_session account=%s kind=%s", account_id, event.kind)
-            return
+            return False
         try:
-            self._repo.record_message(
+            return bool(self._repo.record_message(
                 session_key,
                 direction="echo",
                 source=_event_source(runtime),
@@ -375,6 +468,7 @@ class BusinessEventDispatcher:
                 event_kind=event.kind,
                 content_type=_content_type(event),
                 text=event.text,
-            )
+            ))
         except Exception as exc:  # noqa: BLE001 - 回执落库失败不影响主链路
             logger.warning("business_echo_record_failed account=%s err=%s", account_id, exc)
+            return False

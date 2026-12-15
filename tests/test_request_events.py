@@ -144,7 +144,8 @@ def test_request_fixtures_parse_with_provenance():
         path = os.path.join(FIXTURES, rel)
         if not os.path.exists(path):
             continue
-        raw = json.load(open(path, encoding="utf-8"))
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
         assert raw["_provenance"]["evidence"], rel
         ev = (_milky(raw["event_type"], raw["data"]) if rel.startswith("milky") else _onebot(raw))
         assert ev.kind == "request" and ev.request_scene, rel

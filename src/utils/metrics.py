@@ -23,10 +23,12 @@ class Counter:
         self.help = help_text
         self.label_names = tuple(label_names)
         self._values: Dict[Tuple[str, ...], float] = {}
+        self._lock = threading.Lock()
 
     def inc(self, labels: Optional[Dict[str, str]] = None, value: float = 1.0) -> None:
         key = self._label_key(labels)
-        self._values[key] = self._values.get(key, 0.0) + value
+        with self._lock:
+            self._values[key] = self._values.get(key, 0.0) + value
 
     def _label_key(self, labels: Optional[Dict[str, str]]) -> Tuple[str, ...]:
         if not self.label_names:
@@ -37,10 +39,12 @@ class Counter:
 
     def series(self) -> List[Tuple[Tuple[str, ...], float]]:
         """返回 [(label_values, total)]，供导出（按 label 名序列展开）。"""
-        return list(self._values.items())
+        with self._lock:
+            return list(self._values.items())
 
     def snapshot(self) -> Dict[str, float]:
-        return dict(self._values)
+        with self._lock:
+            return dict(self._values)
 
 
 class Histogram:
@@ -52,29 +56,33 @@ class Histogram:
         self.buckets = tuple(sorted(buckets))
         self._counts: Dict[Tuple[str, ...], List[float]] = {}
         self._sums: Dict[Tuple[str, ...], float] = {}
+        self._lock = threading.Lock()
 
     def observe(self, value: float, labels: Optional[Dict[str, str]] = None) -> None:
         # 桶计数采用"非累积"存储：value 只落入第一个满足的桶；
         # 导出时再按 Prometheus 规范做累积（否则会双重累积导致数值错误）。
         key = ()
-        counts = self._counts.setdefault(key, [0.0] * (len(self.buckets) + 1))
-        for i, b in enumerate(self.buckets):
-            if value <= b:
-                counts[i] += 1.0
-                break
-        counts[-1] += 1.0  # +Inf
-        self._sums[key] = self._sums.get(key, 0.0) + value
+        with self._lock:
+            counts = self._counts.setdefault(key, [0.0] * (len(self.buckets) + 1))
+            for i, b in enumerate(self.buckets):
+                if value <= b:
+                    counts[i] += 1.0
+                    break
+            counts[-1] += 1.0  # +Inf
+            self._sums[key] = self._sums.get(key, 0.0) + value
 
     def series(self) -> List[Tuple[Tuple[str, ...], List[float], float]]:
         """返回 [(label_values, 各桶计数(含+Inf), sum)]，供导出。"""
-        return [(k, list(v), self._sums.get(k, 0.0)) for k, v in self._counts.items()]
+        with self._lock:
+            return [(k, list(v), self._sums.get(k, 0.0)) for k, v in self._counts.items()]
 
     def snapshot(self) -> Dict[str, float]:
-        out: Dict[str, float] = {}
-        for _key, counts in self._counts.items():
-            out[f"{self.name}_count"] = out.get(f"{self.name}_count", 0.0) + counts[-1]
-            out[f"{self.name}_sum"] = out.get(f"{self.name}_sum", 0.0) + self._sums.get(_key, 0.0)
-        return out
+        with self._lock:
+            out: Dict[str, float] = {}
+            for _key, counts in self._counts.items():
+                out[f"{self.name}_count"] = out.get(f"{self.name}_count", 0.0) + counts[-1]
+                out[f"{self.name}_sum"] = out.get(f"{self.name}_sum", 0.0) + self._sums.get(_key, 0.0)
+            return out
 
 
 class MetricsRegistry:

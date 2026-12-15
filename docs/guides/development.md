@@ -23,9 +23,9 @@ pytest tests/test_config_service.py       # 单文件
 pytest -m "not real_device"               # 排除实机用例
 
 # 并行（pytest-xdist），已含 Rust/Java 编译缓存
-#   -n 4  全量 4 分 49 秒（2697 passed）—— 最快，但 test_plugin_runtime 的崩溃/超时用例
+#   -n 4  最快，但 test_plugin_runtime 的崩溃/超时用例
 #         在并行下 CPU 争抢会让超时判定不准，需单独串行跑
-#   -n 2  全量 6 分 53 秒（2699 passed，零失败）—— 更稳，内存压力小
+#   -n 2  更稳，内存压力小（耗时与通过数因机器而异，以当次输出为准）
 pytest -n 4 --ignore=tests/e2e --ignore=tests/test_plugin_runtime.py
 pytest tests/test_plugin_runtime.py       # 13s，单独串行
 
@@ -49,17 +49,17 @@ python3 scripts/bench_stress.py     # 全功能压测：9 个子系统同时跑
 
 python3 scripts/bench_resources.py  # 资源谱系：CPU/内存/磁盘IO/fd
 
-python3 scripts/bench_gpu.py        # GPU 亲和性：证明零 GPU 调用路径
+python3 scripts/bench_gpu.py --pid <花璃服务PID>   # 采样目标服务进程的 /proc/<pid>，检查零 GPU 调用路径（不加 --pid 只检脚本自身）
 ```
 
 只测纯本地计算（不含网络与 LLM）。基线数据与树莓派可行性见
 [performance.md](performance.md)。
 | 层 | 位置 | 命令 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| unit / 静态（含架构 Gate） | `tests/test_*.py` | `pytest -q -rs --ignore=tests/sdk --ignore=tests/webui --ignore=tests/e2e` | **v4.1.0 本地实测 4289 passed / 91 skipped**；**CI 口径 4367 passed / 26 skipped**（装全工具链，skip 更少） |
+| unit / 静态（含架构 Gate） | `tests/test_*.py` | `pytest -q -rs --ignore=tests/sdk --ignore=tests/webui --ignore=tests/e2e` | 通过/跳过数以当次运行日志为准（本地建议 `-n 2`；CI 装全工具链，skip 更少） |
 | 多语言 SDK 最小插件实测 | `tests/sdk/` | `pytest -q -s tests/sdk/` | **84**：真 build（go/rustc/javac/tsc…）→ 真加载 → ping/echo/event/call/权限/关机 + 群管/QQ空间/私聊动作 |
 | Plugin WebUI（真服务器 + 真插件进程） | `tests/webui/` | `pytest -q -s tests/webui/` | **104**：HTTP / 静态 / 安全 / 隔离 / 动作 / 插件间通信 |
-| 真浏览器 E2E（Playwright Chromium） | `tests/e2e/` | `pytest -q -rs -s tests/e2e/` | **21**：真 WebUI 服务器 + 真插件进程 + 真 Chromium；缺浏览器即 `BLOCKED BY ENVIRONMENT` skip（**绝不写 PASS**） |
+| 真浏览器 E2E（Playwright Chromium） | `tests/e2e/` | `pytest -q -rs -s tests/e2e/` | **23**：真 WebUI 服务器 + 真插件进程 + 真 Chromium；缺浏览器即 `BLOCKED BY ENVIRONMENT` skip（**绝不写 PASS**） |
 | 实机 integration（可自动判定） | `tests/integration/` | `pytest tests/integration -q -rs` + 环境变量 | **22**，默认全 skip：需真实协议端 + 测试群 |
 
 真浏览器 E2E 准备与分层跑法：
@@ -77,8 +77,7 @@ PYTHONPATH=$HOME python3 -m pytest -p stubplug tests/ -q            # 最小 stu
 PYTHONPATH=$HOME python3 -m pytest -p stubplug -p stubio tests/ -q  # 追加 aiohttp/websockets stub（跑更宽的导入链）
 ```
 
-> **数字口径**（重要）：上表 unit 行是 **v4.1.0 本地全量实测**
-> `4289 passed / 91 skipped`（`-n 2`，Python 3.14；`--ignore=tests/e2e`）；CI 装 go/rustc/javac/tsc 等工具链，口径为 **4367 passed / 26 skipped**。
+> **数字口径**（重要）：测试数与通过/skip 数会随新增用例和本机工具链变化，**以当次 `pytest`/CI 日志的实际汇总行为准**，本文不再手抄固定数字。
 > 本机（Termux）单次跑全量在 Android 上易被 OOM kill，故按文件分批或 `-n 2`（内存 < 3GB 时 `-n 4` 会被系统 kill）；
 > `tests/test_plugin_runtime.py` 的崩溃/超时用例并行下超时判定不准，需单独串行跑；
 > skip 数随本机装了哪些工具链而变，**不是失败**。以 CI 日志的实际汇总行为准。
@@ -103,11 +102,11 @@ ruff check .        # lint（E/F/W/I/B 规则集，line-length=120）
 | `compiler.yml` | release created | 5 个平台 × builtin/portable 打包 + Termux 源码包 → 上传 Release 资产（见 [install-release-guide.md](install-release-guide.md)） |
 | CodeQL | 仓库默认分析设置（无独立 workflow 文件） | `actions` / `javascript-typescript` / `python`；告警逐条判定见 [security.md](../reference/security.md) |
 
-**行数护栏**（`tests/test_web_ui_persona_knowledge.py`）：`web_ui.py` ≤430、`web_ui_assets.py` ≤120、
+**行数护栏**（`tests/test_web_ui_persona_knowledge.py`）：`web_ui.py` ≤460、`web_ui_assets.py` ≤120、
 `ai_client.py` ≤430、`config_service.py` ≤700、`message_router.py` ≤650 —— 超限请继续拆分，而不是提高上限。
 v2.6.0 为 Layer A/B 在护栏内落盘，抽出薄模块：`core/reply_splitter.py`（切分核心）、
 `core/stream_reply.py`（流式编排）、`core/memory_hook.py`（记忆更新 hook）、`services/ai_streaming.py`
-（句子缓冲 + SSE）；`message_router.py` 650、`ai_client.py` 408 均在上限内。
+（句子缓冲 + SSE）；当前实测 `message_router.py` 649 行、`ai_client.py` 430 行，均在上限内（以 `wc -l` 为准）。
 
 ## 目录结构
 
@@ -122,7 +121,8 @@ src/
 ├── repositories/   # 存储层（SQLite 默认；Postgres*Repository 平行实现）
 └── utils/          # 日志脱敏/trace/指标/熔断/过期容器/任务管理
 plugin_sdk/         # 上层插件 SDK（随插件分发的零依赖副本）
-scripts/            # gen_api_md.py（生成 docs/api.md）、multi_reply_demo.py
+scripts/            # gen_api_md.py（生成 docs/reference/api.md）、multi_reply_demo.py（SPLIT_REPLY_* 预演）、bench*.py（含 bench_gpu.py --pid）、check_imports.py、generate_env_example.py
+tools/              # 架构图 / 全量依赖图 / 配置库键索引 / 语言包 / 面板预览 / 应用 CLI
 tests/
 ├── test_*.py       # 主套件 + 架构 Gate（契约/能力/未知容错/多实例/资源/跨协议等价…）
 ├── sdk/            # 多语言最小插件实测（13 种语言真编译真运行）

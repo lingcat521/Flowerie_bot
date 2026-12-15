@@ -1,14 +1,16 @@
 """MCP 认证端到端验收（任务书 §九 / §十五）：真 socket + 真 Core 动作路径。
 
 链路里没有一段是本文件重写的：真配置解析（parse_mcp_servers + build_auth）
--> 真 Core 动作处理（PluginManager._run_action -> _ext_mcp；以及 McpToolManager /
-McpClient）-> 真 TCP socket -> 本文件起的假 MCP server，断言服务端**实际收到**的
-请求头（不是断言我们自己拼出来的 headers 字典）。
+-> 真 Core 动作处理（PluginManager._execute_action/_handle_action 权限门
+-> _run_action -> _ext_mcp；以及 McpToolManager / McpClient）-> 真 TCP socket
+-> 本文件起的假 MCP server，断言服务端**实际收到**的请求头（不是断言我们自己
+拼出来的 headers 字典）。
 
 安全边界一条都不放松：
 - SSRF：回环地址仍被 validate_mcp_server_url 拒绝；只有操作员白名单
   MCP_ALLOWED_HOSTS=127.0.0.1 才放行（既有合法路径，不是为测试开后门）；
-- 权限：mcp_* 动作仍要 http_request（ACTION_PERMISSIONS + PermissionManager.check）；
+- 权限：mcp_* 动作走生产 PluginManager._execute_action 权限门（http_request），
+  未批准时结构化 denied 且零网络请求；
 - 密钥：只允许出现在请求头。断言 Core 回给插件 / WebUI 的字符串里查不到 token。
 """
 import asyncio
@@ -22,7 +24,8 @@ import pytest
 
 from src.config import Settings, validate_config
 from src.plugins.manager import PluginManager
-from src.plugins.permissions import ACTION_PERMISSIONS, PermissionManager
+from src.plugins.permissions import ACTION_PERMISSIONS
+from src.repositories.settings_repository import SettingsRepository
 from src.services.mcp_auth import BearerAuth
 from src.services.mcp_client import McpClient, McpError
 from src.services.mcp_tool_manager import McpToolManager
@@ -267,15 +270,53 @@ def test_ssrf_gate_still_rejects_loopback_without_whitelist(fake_mcp):
     assert fake_mcp.requests == []
 
 
-# ---------- 7) 权限门没被关掉 ----------
-def test_mcp_actions_still_require_http_request_permission():
+# ---------- 7) 权限门没被关掉：驱动生产 _execute_action/_handle_action 路径 ----------
+def test_mcp_actions_still_require_http_request_permission(tmp_path, fake_mcp):
     assert ACTION_PERMISSIONS["mcp_call"] == "http_request"
     assert ACTION_PERMISSIONS["mcp_server"] == "http_request"
-    deny = PermissionManager([])
-    assert deny.check("mcp_call") is False
-    assert "http_request" in deny.denied_reason("mcp_call")
-    allow = PermissionManager(["http_request"])
-    assert allow.check("mcp_call") is True
+    settings = _settings(fake_mcp.url, PLUGIN_DIR=str(tmp_path / "plugins"))
+    repo = SettingsRepository(str(tmp_path / "settings.db"))
+    manifest = json.dumps({
+        "id": "e2e_plugin", "name": "E2E Plugin", "version": "1.0.0",
+        "runtime": "python", "entry": "plugin.py", "api_version": "1",
+    })
+    try:
+        def set_approved(permissions):
+            repo.upsert_plugin({
+                "id": "e2e_plugin", "manifest_json": manifest, "enabled": True,
+                "approved_permissions": list(permissions), "protection": "normal",
+                "status": "enabled",
+            })
+
+        manager = PluginManager(settings, repo)
+        set_approved([])
+        before = len(fake_mcp.requests)
+        for action, payload in (
+            ("mcp_call", {"server": "bearer_srv", "tool": "echo", "arguments": {}}),
+            ("mcp_server", {}),
+        ):
+            denied = asyncio.run(manager._execute_action(
+                "e2e_plugin", {"type": action, "payload": payload}))
+            assert denied and denied[0]["ok"] is False and denied[0]["denied"] is True, (action, denied)
+            assert "http_request" in denied[0]["error"], denied
+        handle_denied = asyncio.run(manager._handle_action(
+            "e2e_plugin", "mcp_call", {"server": "bearer_srv", "tool": "echo"}))
+        assert handle_denied["ok"] is False and handle_denied["denied"] is True, handle_denied
+        assert "http_request" in handle_denied["error"], handle_denied
+        assert len(fake_mcp.requests) == before, "权限拒绝后仍向 MCP server 发出请求"
+
+        # 管理员批准 http_request 后，同一生产路径放行并带真实认证头到达服务端
+        set_approved(["http_request"])
+        allowed = asyncio.run(manager._execute_action(
+            "e2e_plugin",
+            {"type": "mcp_call", "payload": {"server": "bearer_srv", "tool": "echo",
+                                             "arguments": {"q": 1}}}))
+        assert allowed and allowed[0]["ok"] is True and allowed[0]["denied"] is False, allowed
+        assert allowed[0]["result"]["ok"] is True, allowed
+        assert len(fake_mcp.requests) == before + 1
+        assert fake_mcp.requests[-1]["authorization"] == "Bearer " + TOKEN
+    finally:
+        repo.close()
 
 
 # ---------- 8) McpClient 走真 socket：三个 RPC 都带认证（含 session 后续请求） ----------

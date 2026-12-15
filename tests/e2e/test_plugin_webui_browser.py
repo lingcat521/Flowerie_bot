@@ -101,16 +101,22 @@ def test_zero_javascript_policy_in_real_browser(logged_in, webui_server):
     html = page.content().lower()
     assert "<script" not in html
     assert "javascript:" not in html
-    # 注入一个 <script>：CSP 应拦下它（全局变量不会被赋值）
-    blocked = False
+    # 注入一个 <script>：CSP 应阻止内联脚本执行。
+    # 注意：add_script_tag 通过 CDP 插入 <script> 节点本身通常不抛异常（CSP 拦截发生在
+    # 执行阶段），因此不能以“抛异常”作为通过条件；核心断言是全局变量未被赋值 +
+    # 浏览器记录了 CSP 违规日志。
     try:
         page.add_script_tag(content="window.__e2e_injected = 42;")
-    except Exception as error:  # noqa: BLE001 - CSP 拦截时 Playwright 直接抛错，这正是期望结果
-        blocked = "Content Security Policy" in str(error) or "violates" in str(error)
-        assert blocked, "注入脚本失败，但不是 CSP 原因：%s" % error
-    assert blocked, "CSP 没有拦住注入的内联脚本（add_script_tag 竟然成功了）"
+    except Exception as error:  # noqa: BLE001 - 某些版本可能在此抛 CSP 错误
+        message = str(error)
+        assert "Content Security Policy" in message or "violates" in message, (
+            "注入脚本失败，但不是 CSP 原因：%s" % error)
+    page.wait_for_timeout(50)
     assert page.evaluate("window.__e2e_injected") is None, (
         "CSP 没有拦住注入的内联脚本：零 JS 策略在浏览器里失效了")
+    csp_console = [msg for msg in logged_in.console_messages
+                   if "content security policy" in msg.lower() or "refused to execute" in msg.lower()]
+    assert csp_console, "CSP 没有记录到拦截日志：%r" % (logged_in.console_messages[:10],)
     assert logged_in.page_errors == []
 
 

@@ -1,14 +1,10 @@
 """v2.15.0 原生网页搜索测试：引擎解析 / 回退链 / 缓存 / 工具层装配 / WebUI tab。"""
 import asyncio
 import base64
-import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from src.services.web_search import (  # noqa: E402
+from src.services.web_search import (
     ENGINE_IDS,
     WebSearchService,
     _days_of,
@@ -134,10 +130,6 @@ def test_max_results_clamped():
 
 
 # ---------- 搜索主流程（fake 客户端） ----------
-
-class _FakeResp:
-    """_fetch_html 要求响应 >500 字节（防空页），测试 HTML 自动补足到 600+。"""
-
 
 class _FakeResp:
     """_fetch_html 要求响应 >500 字节（防空页）；测试 HTML 自动补足到 600+。"""
@@ -377,5 +369,6 @@ def test_plugin_page_legacy_keys_alignable():
     import src.services.webui_panels.plugin_panel as pp_mod
     import src.services.webui_render.plugins as plugins_mod
     for mod in (pp_mod, plugins_mod):
-        src = open(mod.__file__, encoding="utf-8").read()
+        with open(mod.__file__, encoding="utf-8") as fh:
+            src = fh.read()
         assert "PLUGIN_LEGACY_CALL_TIMEOUT_MAX" in src

@@ -93,6 +93,8 @@ GO_CQHTTP = ClientProfile(
         # 发送侧字段（[CODE] cqcode.go L608-880 / L883-1010）
         "image_file_schemes": ["http", "file", "base64", "base16384", "hex", "path"],
         "image_type_values": ["flash", "show"],     # show 需要 id（40000..40005 区间外会被夹到 40000）
+        # 发送侧 image 分支读取的字段（cqcode.go L883-935 起）：其余字段（如上报侧 url）需记 note
+        "image_send_fields": ["file", "type", "id", "subType", "c", "cache"],
         "record_send_fields": ["file"],             # 上报侧才有 url；发送侧只吃 file（voice() L532-550）
         "video_send_fields": ["file", "cover", "cache"],
         "file_send_fields": ["path", "name", "size", "busid"],

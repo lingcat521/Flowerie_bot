@@ -39,6 +39,38 @@ def redact(text: str) -> str:
     return text
 
 
+_SENSITIVE_FIELD_PARTS = frozenset({
+    "key", "token", "secret", "password", "passwd", "authorization",
+    "credential", "credentials", "cookie", "apikey",
+})
+
+
+def _is_sensitive_field(name: object) -> bool:
+    low = str(name).strip().lower().replace("-", "_")
+    if any(marker in low for marker in ("token", "secret", "password", "passwd", "authorization", "apikey", "api_key")):
+        return True
+    return bool(set(low.split("_")) & _SENSITIVE_FIELD_PARTS)
+
+
+def redact_value(value, field_name: object = None):
+    """递归脱敏 extra 值：敏感字段整体打码，普通字符串过 redact。"""
+    if field_name is not None and _is_sensitive_field(field_name):
+        if value in (None, ""):
+            return value
+        return "***"
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {k: redact_value(v, k) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_value(v) for v in value]
+    if isinstance(value, set):
+        return {redact_value(v) for v in value}
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return redact(str(value))
+
+
 # ---------- Formatter ----------
 # LogRecord 标准实例字段（extra 提取时排除，避免污染 JSON 输出）
 _STD_RECORD_FIELDS = frozenset({
@@ -66,6 +98,12 @@ class _BaseFormatter(logging.Formatter):
         except Exception:
             return redact(str(record.msg))
 
+    def _safe_extra(self, record: logging.LogRecord) -> dict:
+        return {key: redact_value(value, key) for key, value in self._fields(record).items()}
+
+    def _safe_exc(self, record: logging.LogRecord) -> str:
+        return redact(self.formatException(record.exc_info)) if record.exc_info else ""
+
 
 class TextFormatter(_BaseFormatter):
     """开发环境人类可读格式。"""
@@ -74,12 +112,14 @@ class TextFormatter(_BaseFormatter):
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(record.created))
         trace = getattr(record, "trace_id", "") or get_trace_id() or "-"
         event = getattr(record, "event", None)
-        event_part = f" [{event}]" if event else ""
-        extra = self._fields(record)
+        event_part = f" [{redact(str(event))}]" if event else ""
+        extra = self._safe_extra(record)
         extra_part = f" {extra}" if extra else ""
         base = f"{ts} | {record.levelname:<8} | {record.name}{event_part} | trace={trace} | {self._safe_message(record)}{extra_part}"
         if record.exc_info:
-            base += "\n" + self.formatException(record.exc_info)
+            base += "\n" + self._safe_exc(record)
+        if record.stack_info:
+            base += "\n" + redact(record.stack_info)
         return base
 
 
@@ -96,12 +136,14 @@ class JsonFormatter(_BaseFormatter):
         }
         event = getattr(record, "event", None)
         if event:
-            payload["event"] = event
-        extra = self._fields(record)
+            payload["event"] = redact(str(event))
+        extra = self._safe_extra(record)
         if extra:
             payload.update(extra)
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = self._safe_exc(record)
+        if record.stack_info:
+            payload["stack"] = redact(record.stack_info)
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 

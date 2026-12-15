@@ -14,11 +14,36 @@ from typing import Any, Callable, Dict, List, Optional
 MATCHER_ATTR = "__flowerie_matchers__"
 
 
+def _merge_conditions(left: Dict[str, Any], right: Dict[str, Any]) -> Dict[str, Any]:
+    """AND 合并条件 dict；键冲突时保留为 all_of，避免静默覆盖某一侧条件。"""
+    if not left:
+        return dict(right)
+    if not right:
+        return dict(left)
+    if set(left).isdisjoint(right):
+        return {**left, **right}
+    return {"all_of": [dict(left), dict(right)]}
+
+
+def _regex_safe(pattern: str) -> bool:
+    try:
+        from src.plugins.manifest import regex_is_safe
+        return regex_is_safe(pattern)
+    except Exception:  # noqa: BLE001 - 无法校验按不安全处理
+        return False
+
+
+def _rule_text(event) -> str:
+    return str(getattr(event, "text", "") or "")
+
+
 class Rule:
     """可扩展匹配条件（AND 组合）。条件可以是谓词或关键字参数。
 
     内置：is_group / is_private / is_bot_admin / is_bot_owner /
           is_group_admin / is_group_owner / user_id / group_id /
+          文本条件 text_contains / text_prefix / text_exact / text_suffix / text_regex /
+          组合器 any_of / all_of / not（兼容 {"conditions": {...}} 包装）/
           自定义 callable(event, bot) -> bool
     """
 
@@ -26,9 +51,34 @@ class Rule:
         self.conditions: Dict[str, Any] = dict(conditions)
 
     async def amatches(self, event, bot=None) -> bool:
-        """完整匹配（异步）：支持全部内建条件与自定义 async/sync 谓词。"""
-        for key, value in self.conditions.items():
-            if key == "is_group":
+        """完整匹配（异步）：支持内建条件、组合器与自定义 async/sync 谓词。"""
+        return await self._eval_async(self.conditions, event, bot)
+
+    async def _eval_async(self, conditions: Any, event, bot=None) -> bool:
+        if isinstance(conditions, Rule):
+            conditions = conditions.conditions
+        if not isinstance(conditions, dict):
+            return False
+        for key, value in conditions.items():
+            if key == "conditions":
+                if not await self._eval_async(value, event, bot):
+                    return False
+            elif key == "any_of":
+                if not isinstance(value, (list, tuple)) or not value:
+                    return False
+                if not any([await self._eval_async(sub, event, bot)
+                            for sub in value if isinstance(sub, (dict, Rule))]):
+                    return False
+            elif key == "all_of":
+                if not isinstance(value, (list, tuple)) or not value:
+                    return False
+                for sub in value:
+                    if not isinstance(sub, (dict, Rule)) or not await self._eval_async(sub, event, bot):
+                        return False
+            elif key == "not":
+                if not isinstance(value, (dict, Rule)) or await self._eval_async(value, event, bot):
+                    return False
+            elif key == "is_group":
                 if event.is_group != bool(value):
                     return False
             elif key == "is_private":
@@ -52,6 +102,27 @@ class Rule:
             elif key == "group_id":
                 if str(event.group_id) != str(value):
                     return False
+            elif key == "text_contains":
+                if str(value) not in _rule_text(event):
+                    return False
+            elif key == "text_prefix":
+                if not _rule_text(event).startswith(str(value)):
+                    return False
+            elif key == "text_exact":
+                if _rule_text(event) != str(value):
+                    return False
+            elif key == "text_suffix":
+                if not _rule_text(event).endswith(str(value)):
+                    return False
+            elif key == "text_regex":
+                pattern = str(value)[:200]
+                if not _regex_safe(pattern):
+                    return False
+                try:
+                    if re.search(pattern, _rule_text(event)) is None:
+                        return False
+                except re.error:
+                    return False
             else:
                 # 自定义条件：callable(event, bot)，支持 async
                 if not callable(value):
@@ -65,10 +136,35 @@ class Rule:
 
     def matches(self, event, bot=None) -> bool:
         """同步匹配（仅非网络条件，供本地/测试快速使用）。"""
-        for key, value in self.conditions.items():
+        return self._eval_sync(self.conditions, event, bot)
+
+    def _eval_sync(self, conditions: Any, event, bot=None) -> bool:
+        if isinstance(conditions, Rule):
+            conditions = conditions.conditions
+        if not isinstance(conditions, dict):
+            return False
+        for key, value in conditions.items():
             if key in ("is_bot_admin", "is_bot_owner", "is_group_admin", "is_group_owner"):
                 return False  # 需要 bot：请用 amatches
-            if key == "is_group":
+            if key == "conditions":
+                if not self._eval_sync(value, event, bot):
+                    return False
+            elif key == "any_of":
+                if not isinstance(value, (list, tuple)) or not value:
+                    return False
+                if not any(self._eval_sync(sub, event, bot)
+                           for sub in value if isinstance(sub, (dict, Rule))):
+                    return False
+            elif key == "all_of":
+                if not isinstance(value, (list, tuple)) or not value:
+                    return False
+                for sub in value:
+                    if not isinstance(sub, (dict, Rule)) or not self._eval_sync(sub, event, bot):
+                        return False
+            elif key == "not":
+                if not isinstance(value, (dict, Rule)) or self._eval_sync(value, event, bot):
+                    return False
+            elif key == "is_group":
                 if event.is_group != bool(value):
                     return False
             elif key == "is_private":
@@ -80,14 +176,36 @@ class Rule:
             elif key == "group_id":
                 if str(event.group_id) != str(value):
                     return False
+            elif key == "text_contains":
+                if str(value) not in _rule_text(event):
+                    return False
+            elif key == "text_prefix":
+                if not _rule_text(event).startswith(str(value)):
+                    return False
+            elif key == "text_exact":
+                if _rule_text(event) != str(value):
+                    return False
+            elif key == "text_suffix":
+                if not _rule_text(event).endswith(str(value)):
+                    return False
+            elif key == "text_regex":
+                pattern = str(value)[:200]
+                if not _regex_safe(pattern):
+                    return False
+                try:
+                    if re.search(pattern, _rule_text(event)) is None:
+                        return False
+                except re.error:
+                    return False
             elif callable(value) and not value(event, bot):
+                return False
+            elif not callable(value):
                 return False
         return True
 
     def __add__(self, other: "Rule") -> "Rule":  # 规则组合（AND）
-        merged = dict(self.conditions)
-        merged.update(other.conditions)
-        return Rule(**merged)
+        right = other if isinstance(other, Rule) else Rule(**dict(other))
+        return Rule(**_merge_conditions(self.conditions, right.conditions))
 
 
 class Matcher:

@@ -9,6 +9,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from src.services.web_ui_assets import render_profile_tab
+from src.services.webui_render.util import parse_ascii_int
 
 
 class ProfilePanelMixin:
@@ -33,9 +34,10 @@ class ProfilePanelMixin:
             return web.HTTPFound("/panel")
         form = await request.post()
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        gid = parse_ascii_int(gid_raw)
+        if gid is None:
             return web.HTTPFound("/panel?tab=profiles&msg=" + quote("群号必须是数字") + "&err=1")
-        return web.HTTPFound("/panel?tab=profiles&gid=" + gid_raw)
+        return web.HTTPFound("/panel?tab=profiles&gid=" + str(gid))
 
     async def _handle_panel_profile_save(self, request: web.Request) -> web.Response:
         """手工修正某位群友的一个画像字段（管理员手动）。"""
@@ -50,11 +52,13 @@ class ProfilePanelMixin:
         label = str(form.get("label", "") or "").strip()
         text = str(form.get("text", "") or "")
         nickname = str(form.get("nickname", "") or "")
-        if not gid_raw.isdigit() or not uid_raw.isdigit():
+        gid = parse_ascii_int(gid_raw)
+        uid = parse_ascii_int(uid_raw)
+        if gid is None or uid is None:
             return web.HTTPFound("/panel?tab=profiles&msg=" + quote("参数非法") + "&err=1")
-        ok, msg = service.set_section(int(gid_raw), int(uid_raw), label, text, nickname=nickname)
+        ok, msg = service.set_section(gid, uid, label, text, nickname=nickname)
         return web.HTTPFound(
-            f"/panel?tab=profiles&gid={gid_raw}&msg={quote(msg)}&err={'1' if not ok else ''}")
+            f"/panel?tab=profiles&gid={gid}&msg={quote(msg)}&err={'1' if not ok else ''}")
 
     async def _handle_panel_profile_delete(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -65,10 +69,12 @@ class ProfilePanelMixin:
         form = await request.post()
         gid_raw = str(form.get("group_id", "") or "").strip()
         uid_raw = str(form.get("user_id", "") or "").strip()
-        if not gid_raw.isdigit() or not uid_raw.isdigit():
+        gid = parse_ascii_int(gid_raw)
+        uid = parse_ascii_int(uid_raw)
+        if gid is None or uid is None:
             return web.HTTPFound("/panel?tab=profiles&msg=" + quote("参数非法") + "&err=1")
-        service.delete_profile(int(gid_raw), int(uid_raw))
-        return web.HTTPFound("/panel?tab=profiles&gid=" + gid_raw + "&msg=" + quote("已删除该群友画像"))
+        service.delete_profile(gid, uid)
+        return web.HTTPFound("/panel?tab=profiles&gid=" + str(gid) + "&msg=" + quote("已删除该群友画像"))
 
     async def _handle_panel_profile_clear(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -78,8 +84,9 @@ class ProfilePanelMixin:
             return web.HTTPFound("/panel?tab=profiles&msg=" + quote("群友画像未启用") + "&err=1")
         form = await request.post()
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        gid = parse_ascii_int(gid_raw)
+        if gid is None:
             return web.HTTPFound("/panel?tab=profiles&msg=" + quote("参数非法") + "&err=1")
-        removed = service.clear_group(int(gid_raw))
+        removed = service.clear_group(gid)
         return web.HTTPFound(
-            f"/panel?tab=profiles&gid={gid_raw}&msg=" + quote(f"已清空本群 {removed} 位群友画像"))
+            f"/panel?tab=profiles&gid={gid}&msg=" + quote(f"已清空本群 {removed} 位群友画像"))

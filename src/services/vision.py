@@ -5,13 +5,19 @@ client 通过 provider 惰性获取（AIClient 的 httpx.AsyncClient 生命周�
 """
 import asyncio
 import base64
+import binascii
 import os
 from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
 
-from src.core.sanitizer import _literal_ip, check_image_url, validate_mcp_resolved_ips
+from src.core.sanitizer import (
+    _literal_ip,
+    build_pinned_request_target,
+    check_image_url,
+    validate_mcp_resolved_ips,
+)
 from src.utils.llm_headers import auth_headers
 from src.utils.logging_setup import get_logger
 
@@ -97,7 +103,11 @@ class VisionService:
 
         # 1) 获取图片字节（支持 http(s) url 与 data: URI），下载失败重试 1 次
         # P2-7 SSRF/资源防线：scheme 白名单、大小上限、MIME 嗅探、重定向上限。
-        image_bytes = await self._download_image(image_url, timeout)
+        try:
+            image_bytes = await self._download_image(image_url, timeout)
+        except Exception as e:  # noqa: BLE001 - 公开契约：失败返回 None
+            logger.error(f"Vision download error: {e}")
+            image_bytes = None
         if not image_bytes:
             if not self.last_error:
                 self.last_error = "下载返回空或非图片"
@@ -105,33 +115,56 @@ class VisionService:
             return None
         return await self._describe_image_bytes(image_bytes, model, api_url, api_key, timeout)
 
-    async def _image_url_allowed(self, url: str) -> tuple[bool, str]:
-        """字面量校验 + 主机名 DNS 解析结果校验（配置白名单除外）。"""
+    async def _resolve_ips(self, host: str, port: int):
+        """解析主机名 → IP 列表（可被测试覆写，避免真实 DNS）。"""
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+        return [info[4][0] for info in infos]
+
+    async def _resolve_pinned_target(self, url: str):
+        """字面量校验 + DNS 校验，并把连接目标 pin 到已校验 IP（防 DNS rebinding TOCTOU）。
+
+        返回 (ok, reason, (pinned_url, host_headers, extensions))；data: 返回 target=None。
+        """
         allowed_hosts = getattr(self.config, "IMAGE_ALLOWED_HOSTS", None)
         ok, reason = check_image_url(url, allowed_hosts)
         if not ok:
-            return False, reason
+            return False, reason, None
         if str(url).startswith("data:"):
-            return True, ""
+            return True, "", None
         try:
             parts = urlsplit(str(url))
             host = (parts.hostname or "").lower().rstrip(".")
+            port = parts.port or (443 if parts.scheme == "https" else 80)
         except ValueError:
-            return False, "host_parse_failed"
-        if not host or host in ("localhost", "localhost.localdomain"):
-            return True, ""
-        if _literal_ip(host) is not None:
-            return True, ""
-        allowed = {str(h).strip().lower().rstrip(".") for h in (allowed_hosts or []) if str(h).strip()}
-        if host in allowed:
-            return True, ""
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+            return False, "host_parse_failed", None
+        if not host:
+            return False, "host_missing", None
+        literal = _literal_ip(host)
+        ip = str(literal) if literal is not None else ""
+        if not ip:
+            if host in ("localhost", "localhost.localdomain"):
+                ip = "127.0.0.1"
+            else:
+                try:
+                    ips = await self._resolve_ips(host, port)
+                except Exception as exc:  # noqa: BLE001
+                    return False, "dns_failed:%s" % type(exc).__name__, None
+                ok2, reason2 = validate_mcp_resolved_ips(host, ips, allowed_hosts)
+                if not ok2:
+                    return False, reason2, None
+                ip = next((str(x) for x in ips if x), "")
+        if not ip:
+            return False, "dns_empty", None
         try:
-            infos = await asyncio.get_running_loop().getaddrinfo(host, port)
-        except Exception as exc:  # noqa: BLE001
-            return False, "dns_failed:%s" % type(exc).__name__
-        ips = [info[4][0] for info in infos]
-        return validate_mcp_resolved_ips(host, ips, allowed_hosts)
+            pinned, host_headers, extensions = build_pinned_request_target(url, ip)
+        except ValueError:
+            return False, "host_parse_failed", None
+        return True, "", (pinned, host_headers, extensions)
+
+    async def _image_url_allowed(self, url: str) -> tuple[bool, str]:
+        """字面量校验 + 主机名 DNS 解析结果校验（配置白名单除外）。"""
+        ok, reason, _target = await self._resolve_pinned_target(url)
+        return ok, reason
 
     async def _download_image(self, image_url: str, timeout: float = 10.0) -> Optional[bytes]:
         """下载图片字节（http(s)/data: URI；SSRF/大小/魔数校验 + 每跳校验重定向）。"""
@@ -148,40 +181,52 @@ class VisionService:
             if not b64_part or len(b64_part) > b64_cap:
                 logger.error(f"Image data: URI too large (> {size_cap} bytes): {self._url_for_log(image_url)}")
                 return None
-            image_bytes = base64.b64decode(b64_part)
+            try:
+                image_bytes = base64.b64decode(b64_part, validate=True)
+            except (binascii.Error, ValueError) as e:
+                logger.error(f"Image data: URI invalid base64 ({type(e).__name__}): {self._url_for_log(image_url)}")
+                return None
+            if len(image_bytes) > size_cap:
+                logger.error(f"Image data: URI decoded too large (> {size_cap} bytes): {self._url_for_log(image_url)}")
+                return None
             if not _looks_like_image(image_bytes):
                 logger.error(f"Image data: URI content is not an image: {self._url_for_log(image_url)}")
                 return None
             return image_bytes
-        ok, reason = await self._image_url_allowed(image_url)
-        if not ok:
+        ok, reason, target = await self._resolve_pinned_target(image_url)
+        if not ok or target is None:
             logger.error(f"Image url rejected ({reason}): {self._url_for_log(image_url)}")
             return None
         size_cap = self.config.MAX_IMAGE_DOWNLOAD_BYTES
         from urllib.parse import urljoin
         current_url = image_url
+        request_url, pin_headers, extensions = target
         redirects = 0
         for attempt in range(2):
             try:
                 body = b""
                 rejected = False
                 while True:
-                    async with self.client.stream("GET", current_url, timeout=timeout,
+                    headers = {
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                        "Referer": "https://q.qq.com/",
+                        **pin_headers,
+                    }
+                    async with self.client.stream("GET", request_url, timeout=timeout,
                                                   follow_redirects=False,
-                                                  headers={
-                                                      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-                                                      "Referer": "https://q.qq.com/",
-                                                  }) as resp:
+                                                  headers=headers,
+                                                  extensions=extensions) as resp:
                         if resp.status_code in (301, 302, 303, 307, 308):
                             loc = resp.headers.get("location", "")
                             if not loc or redirects >= 3:
                                 return None
                             nxt = urljoin(str(current_url), loc)
-                            ok2, reason2 = await self._image_url_allowed(nxt)
-                            if not ok2:
+                            ok2, reason2, target2 = await self._resolve_pinned_target(nxt)
+                            if not ok2 or target2 is None:
                                 logger.error(f"Image redirect rejected ({reason2}): {self._url_for_log(nxt)}")
                                 return None
                             current_url = nxt
+                            request_url, pin_headers, extensions = target2
                             redirects += 1
                             continue
                         if resp.status_code != 200:

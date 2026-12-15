@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from html import escape
 from urllib.parse import urlencode
 
-from src.business.x_discussion import PROFILES, context, decide
+from src.business.x_discussion import PROFILES, context, decide, similar as text_similar
 from src.business.x_journal import require
 from src.services.i18n import DEFAULT_LOCALE, build_context, current
 
@@ -155,6 +155,14 @@ class View:
 
     def get(self, kind, key):
         return self.db.get(self.aid, kind, key)
+
+    def similar_draft(self, d):
+        """仅与本账号的已批准/已发/已排期/部分发送草稿比较（禁止跨账号相似性侧信道）。"""
+        for other in self.rows("draft"):
+            if other["key"] != d["key"] and other["state"] in {"approved", "sent", "scheduled", "partial"}:
+                if text_similar(" ".join(d["parts"]), " ".join(other["parts"])):
+                    return True
+        return False
 
     def page(self, rows, render):
         visible = rows[self.offset : self.offset + self.size]
@@ -414,7 +422,7 @@ class View:
                 body += self.preview(asset)
         if d["due"]:
             body += label(tr("schedule") + " " + stamp(d["due"]))
-        if self.x.matches(self.aid, d):
+        if self.similar_draft(d):
             body += badge("similar")
         if len(d["parts"]) > 1:
             body += label(tr("threadHint"))

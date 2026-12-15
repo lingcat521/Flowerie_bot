@@ -62,6 +62,7 @@ from src.services.webui_render.platform_pages import (
     ACCOUNT_PAGE_CONNECTIONS,
     ACCOUNT_PAGE_DIAGNOSTICS,
     ACCOUNT_PAGE_OVERVIEW,
+    ACCOUNT_SELECTOR_PAGES,
     account_page_url,
     render_account_chats,
     render_account_config,
@@ -87,6 +88,7 @@ from src.services.webui_render.platform_services import (
     get_reverse_ws_endpoint,
     pending_event_counts,
 )
+from src.services.webui_render.util import is_structured_secret_key, parse_ascii_int
 from src.services.webui_render.workspace_style import workspace_page_kind
 
 # 旧入口重定向白名单：与既有字面 GET 路由冲突的旧入口不注册（/panel/nicknames
@@ -104,6 +106,12 @@ _APPS_SECTIONS = ("安装", "版本与依赖", "升级与回滚", "部署范围�
 _PLATFORM_ID_PATTERN = r"[A-Za-z0-9_.\-]{1,32}"
 _ACCOUNT_ID_PATTERN = r"acc_[0-9a-f]{8}"
 _PLATFORM_ID_RE = re.compile(_PLATFORM_ID_PATTERN)
+# 新建自定义平台 ID：小写字母开头，只允许小写字母/数字/_/-，并拒绝路由保留段
+_CUSTOM_PLATFORM_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+_RESERVED_PLATFORM_IDS = frozenset({
+    "new", "accounts", "platforms", "apps", "system", "overview", "workflows",
+    "x", "qq", "wechat", "instagram", "feishu",
+})
 
 
 def _esc(value) -> str:
@@ -394,43 +402,50 @@ async def handle_account_create(request: web.Request) -> web.Response:
     services = get_platform_services(request)
     repo = services.account_repo
     form = await request.post()
-    platform_id = str(form.get("platform", "")).strip()
+    raw_platform = str(form.get("platform", "")).strip()
+    platform_id = raw_platform
+    custom = raw_platform == "__custom__"
+    custom_display = ""
     display_name = str(form.get("display_name", "")).strip()
     errors: list[str] = []
     if not display_name:
         errors.append("账号名称不能为空")
-    if platform_id == "__custom__":
+    if custom:
         platform_id = str(form.get("new_platform_id", "")).strip()
         custom_display = str(form.get("new_platform_display", "")).strip()
-        if not platform_id or not _PLATFORM_ID_RE.fullmatch(platform_id):
-            errors.append("新软件 ID 非法（小写字母数字 _ -，长度 1..32）")
+        if (not _CUSTOM_PLATFORM_ID_RE.fullmatch(platform_id)
+                or platform_id in _RESERVED_PLATFORM_IDS):
+            errors.append("新软件 ID 非法（小写字母开头，仅小写字母数字 _ -，长度 1..32，且不得使用保留名）")
         if not custom_display:
             errors.append("新软件名称不能为空")
         if not errors and any(p.platform_id == platform_id for p in repo.list_platforms()):
             errors.append(f"软件 {platform_id} 已存在，请直接在列表中选择")
-        if not errors:
-            repo.upsert_platform(PlatformRecord(
-                platform_id=platform_id, display_name=custom_display,
-                icon="", kind="custom", built_in=False))
-    elif platform_id:
-        if platform_id == "x" and getattr(app_get(request, "webui_server"), "x_studio", None):
+    elif raw_platform:
+        if raw_platform == "x" and getattr(app_get(request, "webui_server"), "x_studio", None):
             raise web.HTTPFound("/panel/x")
-        if platform_id in {"qq", "wechat", "instagram", "feishu"} and not errors:
-            if not any(p.platform_id == platform_id for p in repo.list_platforms()):
-                repo.upsert_platform(PlatformRecord(
-                    platform_id=platform_id, display_name=BUILTIN_PLATFORM_META[platform_id][0],
-                    icon=platform_id, kind="onebot", built_in=True))
-        elif not any(p.platform_id == platform_id for p in repo.list_platforms()):
-            errors.append(f"未知软件：{platform_id}")
+        if raw_platform in {"qq", "wechat", "instagram", "feishu"}:
+            pass
+        elif not any(p.platform_id == raw_platform for p in repo.list_platforms()):
+            errors.append(f"未知软件：{raw_platform}")
     else:
         errors.append("请选择软件")
-    if not errors and repo.get_account_by_platform_and_display(platform_id, display_name) is not None:
+    if not errors and platform_id and repo.get_account_by_platform_and_display(platform_id, display_name) is not None:
         errors.append(f"账号「{display_name}」在 {platform_id} 下已存在")
     if errors:
         body = render_add_account(repo.list_platforms(), target_platform=platform_id, errors=errors)
         return _page(request, body, page_title="添加账号",
                      msg_html=_message("; ".join(errors), False))
     now = time.time()
+    # 全部校验（含账号重名）通过后才写入平台与账号，避免失败时残留孤儿平台。
+    if custom:
+        repo.upsert_platform(PlatformRecord(
+            platform_id=platform_id, display_name=custom_display,
+            icon="", kind="custom", built_in=False))
+    elif raw_platform in {"qq", "wechat", "instagram", "feishu"}:
+        if not any(p.platform_id == raw_platform for p in repo.list_platforms()):
+            repo.upsert_platform(PlatformRecord(
+                platform_id=raw_platform, display_name=BUILTIN_PLATFORM_META[raw_platform][0],
+                icon=raw_platform, kind="onebot", built_in=True))
     account = AccountRecord(
         account_id=new_account_id(), platform_id=platform_id, display_name=display_name,
         account_type="", status="active", note="", created_at=now, updated_at=now,
@@ -469,6 +484,8 @@ async def handle_account_selector(request: web.Request) -> web.Response:
     if platform is None:
         raise web.HTTPNotFound(text="软件不存在")
     page = request.query.get("page", "") or ACCOUNT_PAGE_OVERVIEW
+    if page not in ACCOUNT_SELECTOR_PAGES:
+        page = ACCOUNT_PAGE_OVERVIEW
     accounts = repo.list(platform_id)
     if len(accounts) == 1:
         raise web.HTTPFound(account_page_url(platform_id, accounts[0].account_id, page))
@@ -1180,7 +1197,7 @@ async def handle_config_save(request: web.Request) -> web.Response:
     key = str(form.get("key", "")).strip()
     value = _config_value(form)
     revision = _form_revision(form)
-    if is_secret_key(key) and str(value).strip() == "":
+    if (is_secret_key(key) or is_structured_secret_key(key)) and str(value).strip() == "":
         raise web.HTTPFound(
             f"{account_page_url(platform.platform_id, account.account_id)}/{ACCOUNT_PAGE_CONFIG}"
             f"?msg={quote('未填写新值，保持原配置不变')}")
@@ -1575,7 +1592,8 @@ def _legacy_memory_rows(request, scope: str, platform_id: str) -> list:
         if len(seen_users) > 100:
             break
         try:
-            records = reader(int(raw_user) if str(raw_user).lstrip("-").isdigit() else raw_user)
+            numeric_user = parse_ascii_int(str(raw_user), allow_negative=True)
+            records = reader(numeric_user if numeric_user is not None else raw_user)
         except Exception:  # noqa: BLE001
             continue
         for gid, body, stamp, _source, status, _attribute, note_id in records:

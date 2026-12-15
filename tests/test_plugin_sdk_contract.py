@@ -14,15 +14,15 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNNER = os.path.join(ROOT, "src/plugins/runner/python_runner.py")
-VECTORS = json.load(open(os.path.join(ROOT, "tests/fixtures/plugin_protocol_vectors.json"),
-                         encoding="utf-8"))
+with open(os.path.join(ROOT, "tests/fixtures/plugin_protocol_vectors.json"),
+          encoding="utf-8") as _fh:
+    VECTORS = json.load(_fh)
 
 #: 语言清单：kind=runner 表示用仓库自带 runner（Python），kind=exec 表示入口即进程
 LANGUAGES = {
@@ -55,15 +55,16 @@ def _missing_reason(lang: str):
 class _Peer:
     """测试里的引擎侧：起真示例进程，按向量回答反向 op。"""
 
-    def __init__(self, lang: str):
+    def __init__(self, lang: str, root):
         spec = LANGUAGES[lang]
         self.lang = lang
         self.example = os.path.join(ROOT, spec["example"])
-        self.data_dir = tempfile.mkdtemp()
+        self.data_dir = os.path.join(str(root), "data")
+        os.makedirs(self.data_dir, exist_ok=True)
         self.proc_dir = self.example
         if spec["kind"] == "runner":
-            # Python：runner 用 --dir 定位插件与数据目录 → 复制到临时目录跑，避免污染仓库
-            self.proc_dir = os.path.join(tempfile.mkdtemp(), lang)
+            # Python：runner 用 --dir 定位插件与数据目录 → 复制到 pytest tmp_path 跑，避免污染仓库
+            self.proc_dir = os.path.join(str(root), lang)
             shutil.copytree(self.example, self.proc_dir)
             cmd = [sys.executable, "-I", RUNNER, "--dir", self.proc_dir,
                    "--entry", spec["entry"], "--plugin-id", lang + "_demo"]
@@ -145,20 +146,38 @@ class _Peer:
                                                     "protocol_version": VECTORS["protocol_version"]}})
 
     def close(self):
+        proc = self.proc
         try:
-            self.proc.stdin.close()
+            if proc.stdin is not None:
+                proc.stdin.close()
         except OSError:
             pass
-        self.proc.wait(timeout=10)
+        try:
+            if proc.poll() is None:
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        pass
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:  # noqa: BLE001 - 收尾不抛
+                        pass
 
 
 @pytest.fixture
-def peer(request):
+def peer(request, tmp_path):
     lang = request.param
     reason = _missing_reason(lang)
     if reason:
         pytest.skip(reason)
-    p = _Peer(lang)
+    p = _Peer(lang, tmp_path)
     try:
         yield p
     finally:
@@ -270,7 +289,7 @@ def test_capability_parity_is_declared_in_every_sdk_source():
     for method in VECTORS["required_capabilities"]:
         needle = method.replace(".", "[.]")   # 源码里可能写成字符串或正则，两种都接受
         for lang, rel in sources.items():
-            text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+            text = Path(ROOT, rel).read_text(encoding="utf-8")
             assert method in text or needle in text, (
                 "%s 的 SDK 源码里找不到能力 %s（%s）" % (lang, method, rel))
 
@@ -290,8 +309,8 @@ def test_typescript_shim_covers_host_apis():
     （实测：不带 shim 时 tsc 报 TS2307 x3 + TS2580，带上后 0 错误）。
     这条静态用例守住「SDK 新增宿主 API 但忘了补声明 → CI 编译挂掉」的回归。
     """
-    source = open(TS_SDK, encoding="utf-8").read()
-    shim = open(TS_SHIM, encoding="utf-8").read()
+    source = Path(TS_SDK).read_text(encoding="utf-8")
+    shim = Path(TS_SHIM).read_text(encoding="utf-8")
     used = sorted({"%s.%s" % (ns, member) for ns, member in HOST_API_RE.findall(source)})
     assert used, "没有解析到宿主 API —— 正则或 SDK 结构变了，请同步更新本用例"
     missing = [name for name in used if name.split(".", 1)[1] not in shim]
@@ -300,7 +319,7 @@ def test_typescript_shim_covers_host_apis():
         assert 'declare module "%s"' % module in shim, "shim 缺模块声明：%s" % module
     for glob in ("declare const process", "declare const Buffer"):
         assert glob in shim, "shim 缺全局声明：%s" % glob
-    runner = open(TS_RUNNER, encoding="utf-8").read()
+    runner = Path(TS_RUNNER).read_text(encoding="utf-8")
     assert "shims/node.d.ts" in runner and "@types/node" in runner, \
         "run.sh 必须在缺少 @types/node 时自动带上 shim（否则 CI 上的 tsc 路径编译不过）"
 

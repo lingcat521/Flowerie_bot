@@ -153,7 +153,9 @@ def parse_milky_event(raw: Dict[str, Any], bot_qq: Optional[int] = None) -> Inte
             # 证据：[DOC] 规范 common.ts L135-141 group_file_upload{group_id,user_id,file_id,file_name,file_size}；
             #       [CODE] NapCat OB11GroupUploadNoticeEvent.ts L4-9（file{id,name,size,busid}）
             ev.notice_kind = "group_upload"
-            ev.actor_id = _int_or(sender_id)
+            # 规范字段是 user_id（该事件没有 sender_id）；按 user_id → sender_id → operator_id 兜底
+            ev.actor_id = _int_or(_first_present(
+                data.get("user_id"), sender_id, data.get("operator_id")))
             _g = data.get("group_id") or peer_id
             if _g is not None and str(_g) != "":
                 ev.group_id = _int_or(_g, ev.group_id)
@@ -162,24 +164,21 @@ def parse_milky_event(raw: Dict[str, Any], bot_qq: Optional[int] = None) -> Inte
                                              "name": str(data.get("file_name") or ""),
                                              "size": data.get("file_size")}, "milky")
         else:
-            actor_raw = data.get("user_id")
-            if actor_raw is None or str(actor_raw) == "":
-                actor_raw = sender_id
-            if (actor_raw is None or str(actor_raw) == "") and data.get("operator_id") is not None:
-                actor_raw = data.get("operator_id")
-            ev.actor_id = _int_or(actor_raw)
+            ev.actor_id = _int_or(_first_present(
+                data.get("user_id"), sender_id, data.get("operator_id")))
             ev.notice_kind = data.get("notice_type") or event_type
             group_raw = data.get("group_id")
             if group_raw is not None and str(group_raw) != "":
                 ev.group_id = _int_or(group_raw, ev.group_id)
                 ev.scope = "group"
-            elif event_type.startswith("group_"):
+            elif ev.scope == "group" or event_type.startswith("group_"):
+                # 通知类事件（如 message_recall）用 message_scene=group + peer_id 表达群：
+                # 缺 group_id 时用 peer_id 回填，而不是把群号填进 target_id。
                 ev.scope = "group"
-                if peer_id is not None:
-                    ev.group_id = _int_or(peer_id, ev.group_id)
+                if (ev.group_id is None and peer_id is not None
+                        and str(peer_id) != ""):
+                    ev.group_id = _int_or(peer_id)
             target_raw = data.get("target_user_id")
-            if target_raw is None or str(target_raw) == "":
-                target_raw = peer_id
             if target_raw is not None and str(target_raw) != "":
                 ev.target_id = _int_or(target_raw)
             if data.get("operator_id") is not None:
@@ -384,6 +383,14 @@ def _parse_light_app_payload(raw: Any):
         except (ValueError, TypeError):
             return raw
     return raw if raw is not None else ""
+
+
+def _first_present(*values: Any) -> Any:
+    """返回第一个非 None/非空串的值（字段优先级兜底用）。"""
+    for value in values:
+        if value is not None and str(value) != "":
+            return value
+    return None
 
 
 def _int_or(value: Any, default: Any = None) -> Any:

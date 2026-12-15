@@ -58,7 +58,7 @@ def make_app(dest, app_id=APP_ID, *, versions=None, editor_perms=None,
     for comp in versions:
         if comp in missing:
             continue
-        comp_dir = os.path.join(dest, comp)
+        comp_dir = os.path.join(dest, "components", comp)
         os.makedirs(comp_dir, exist_ok=True)
         manifest = {"api_version": "1", "id": comp, "version": versions[comp],
                     "permissions": (editor_perms if comp == "editor_py" else [])}
@@ -167,6 +167,53 @@ def test_store_creates_schema_and_never_touches_settings(tmp_path):
     assert before == after  # 既有库 schema 未被改动
 
 
+def test_bindings_preserve_same_alias_across_consumers(tmp_path):
+    """bindings 唯一键是 (consumer, alias)：不同 consumer 同 alias 不能互相覆盖。"""
+    store = AppDeploymentStore(str(tmp_path / "apps.db"))
+    dep_id = new_deployment_id()
+    bindings = [
+        {"consumer": "a", "alias": "layout", "service": "flowerie.demo.svc",
+         "major": 1, "provider": "p1"},
+        {"consumer": "b", "alias": "layout", "service": "flowerie.demo.svc",
+         "major": 1, "provider": "p2"},
+    ]
+    with store.transaction() as conn:
+        store.replace_bindings(dep_id, bindings, conn=conn)
+    rows = store.list_bindings(dep_id)
+    assert len(rows) == 2
+    assert {(r["consumer_component"], r["provider_component"]) for r in rows} == {
+        ("a", "p1"), ("b", "p2")}
+    store.close()
+
+
+def test_bindings_schema_migration_from_old_primary_key(tmp_path):
+    """旧库 bindings 主键为 (deployment_id, alias)，打开时必须迁移而不丢数据。"""
+    db_path = str(tmp_path / "apps.db")
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        CREATE TABLE bindings (
+            deployment_id TEXT NOT NULL, alias TEXT NOT NULL, service TEXT NOT NULL,
+            provider_component TEXT NOT NULL, consumer_component TEXT NOT NULL,
+            major INTEGER NOT NULL, PRIMARY KEY (deployment_id, alias));
+        INSERT INTO bindings VALUES ('d1','layout','flowerie.demo.svc','p1','a',1);
+    """)
+    conn.commit()
+    conn.close()
+    store = AppDeploymentStore(db_path)
+    assert store.list_bindings("d1") == [{
+        "alias": "layout", "service": "flowerie.demo.svc",
+        "provider_component": "p1", "consumer_component": "a", "major": 1}]
+    with store.transaction() as tx_conn:
+        store.replace_bindings("d1", [
+            {"consumer": "a", "alias": "layout", "service": "flowerie.demo.svc",
+             "major": 1, "provider": "p1"},
+            {"consumer": "b", "alias": "layout", "service": "flowerie.demo.svc",
+             "major": 1, "provider": "p2"},
+        ], conn=tx_conn)
+    assert len(store.list_bindings("d1")) == 2
+    store.close()
+
+
 # ---------- 生成计划（§6.4 第 1 条） ----------
 def test_build_plan_first_install(tmp_path):
     app_dir = make_app(tmp_path / "group_journal")
@@ -183,6 +230,31 @@ def test_build_plan_first_install(tmp_path):
     # 首装：两个组件均为新增
     assert [c.component for c in plan.permissions.added] == ["editor_py", "layout_ts"]
     assert not plan.permissions.removed and not plan.permissions.changed
+    engine.close()
+
+
+def test_build_plan_rejects_traversal_and_bad_data_version(tmp_path):
+    """默认宽松解析器也必须拒绝越界 id / 组件名，并把坏字段收敛为冲突而非抛异常。"""
+    app_dir = tmp_path / "pkg"
+    os.makedirs(app_dir / "components" / "main_py")
+    with open(app_dir / "flowerie.app.json", "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "id": "../../escaped", "version": "1.0.0",
+                   "entry_component": "../outside",
+                   "components": {"../outside": "1.0.0"}, "bindings": []}, f)
+    engine = make_engine(tmp_path / "data")
+    plan = engine.build_plan(str(app_dir))
+    assert not plan.ok
+    assert any("id 非法" in c.detail for c in plan.conflicts)
+    assert plan.component_versions == {}
+    bad_dv = tmp_path / "bad_dv"
+    os.makedirs(bad_dv / "components" / "main_py")
+    with open(bad_dv / "flowerie.app.json", "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "id": "bad_dv", "version": "1.0.0",
+                   "entry_component": "main_py", "components": {"main_py": "1.0.0"},
+                   "bindings": [], "data_version": "abc"}, f)
+    plan2 = engine.build_plan(str(bad_dv))  # 不得抛 ValueError
+    assert not plan2.ok
+    assert any("data_version" in str(c) for c in plan2.conflicts)
     engine.close()
 
 
@@ -335,7 +407,7 @@ def test_prepare_switch_rejects_broken_candidate_copy(tmp_path, monkeypatch):
 
     def sabotaged(src, dst, *args, **kw):
         out = real_copytree(src, dst, *args, **kw)
-        target = os.path.join(dst, "editor_py", "manifest.json")
+        target = os.path.join(dst, "components", "editor_py", "manifest.json")
         if os.path.isfile(target):
             with open(target, "w", encoding="utf-8") as f:
                 f.write("{corrupt")
@@ -467,11 +539,21 @@ def test_activate_already_active_is_idempotent(tmp_path):
     app_dir = make_app(tmp_path / "app")
     engine = make_engine(tmp_path / "data")
     plan, candidate, _ = install_app(engine, app_dir)
+    engine.note_outbound_message(candidate.deployment_id, channel="qq",
+                                 target="group:1", message_id="m1")
+    before = next(o for o in engine.store.list_ops(candidate.deployment_id)
+                  if o["kind"] == "activate")
     again = engine.activate(plan, candidate)
     assert again.already_active is True
     assert installed_revision(engine) == 1  # 没有产生重复修订/混合状态
     ops = [o for o in engine.store.list_ops(candidate.deployment_id) if o["kind"] == "activate"]
     assert len(ops) == 1 and ops[0]["status"] == "done"
+    # 幂等重试不清空 detail（已发消息记录保留）、不虚增 attempts、不改 reason
+    assert ops[0]["op_id"] == before["op_id"]
+    assert ops[0]["attempts"] == before["attempts"] == 1
+    assert ops[0]["reason"] == before["reason"]
+    assert ops[0]["detail"]["outbound_messages"][0]["message_id"] == "m1"
+    assert again.op_id == before["op_id"]
     engine.close()
 
 

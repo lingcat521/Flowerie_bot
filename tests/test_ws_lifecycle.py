@@ -9,10 +9,13 @@ from tests.test_router_regression import build_router
 
 
 class FakeWS:
-    """模拟 websockets 连接对象。"""
+    """模拟 websockets 连接对象（可选：在指定条数后等 gate / 队列空后保持连接）。"""
 
-    def __init__(self, messages):
+    def __init__(self, messages, *, gate_after=None, hold_open=None):
         self._messages = list(messages)
+        self._gate_after = gate_after      # (已产出条数, asyncio.Event)
+        self._hold_open = hold_open        # 队列空后继续阻塞（模拟连接保持打开）
+        self._yielded = 0
         self.closed = None
         self.waiters = []
 
@@ -20,8 +23,13 @@ class FakeWS:
         return self
 
     async def __anext__(self):
+        if self._gate_after is not None and self._yielded == self._gate_after[0]:
+            await self._gate_after[1].wait()
         if not self._messages:
+            if self._hold_open is not None:
+                await self._hold_open.wait()
             raise ConnectionClosed(None, None)
+        self._yielded += 1
         return self._messages.pop(0)
 
     async def close(self, code=1000, reason=""):
@@ -59,23 +67,31 @@ async def test_handler_processes_and_disconnects_cleanly():
 
 
 async def test_draining_ignores_new_events():
-    """draining 置位后：进行中的处理继续，新事件被忽略。"""
+    """draining 置位后：进行中的处理继续，第二条真正到达的新事件必须被忽略。"""
     server, router = _make_server()
-
+    started = asyncio.Event()
     release = asyncio.Event()
+    seen = []
 
     async def slow_process(data):
+        seen.append(data)
+        started.set()
         await release.wait()
         return None
 
     router.process_event = slow_process
-    # 第一条事件进入处理（in-flight）
-    task = asyncio.create_task(server._handler(FakeWS([b"{}"])))
-    await asyncio.sleep(0.05)
+    gate = asyncio.Event()
+    ws = FakeWS([b'{"n": 1}', b'{"n": 2}'], gate_after=(1, gate))
+    task = asyncio.create_task(server._handler(ws))
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+    # 第一条事件处理中（in-flight）；reader 正等 gate 以投递第二条事件
     server._draining = True
-    # draining 后 handler 循环退出
+    gate.set()
+    await asyncio.sleep(0.05)
     release.set()
-    await asyncio.wait_for(task, timeout=2)
+    await asyncio.wait_for(task, timeout=2.0)
+    assert ws._yielded == 2, "前置：第二条事件必须真的被读取过"
+    assert seen == [{"n": 1}], "draining 后新事件仍被处理：%r" % (seen,)
     assert server.ws is None
 
 
@@ -103,15 +119,26 @@ async def test_shutdown_cancels_hung_inflight():
     """in-flight 超过 drain 超时 → 被取消，shutdown 不卡死。"""
     server, router = _make_server()
     server._drain_timeout = 0.2
+    started = asyncio.Event()
+    proc_cancelled = asyncio.Event()
 
     async def hung_process(data):
-        await asyncio.sleep(60)  # 模拟卡死的 AI 请求
+        started.set()
+        try:
+            await asyncio.sleep(60)  # 模拟卡死的 AI 请求
+        except asyncio.CancelledError:
+            proc_cancelled.set()
+            raise
 
     router.process_event = hung_process
-    task = asyncio.create_task(server._handler(FakeWS([b"{}"])))
-    await asyncio.sleep(0.05)
-    await asyncio.wait_for(server.shutdown(), timeout=3)  # shutdown 不卡死
-    assert server._handler_task is None or server._handler_task.cancelled()
+    hold = asyncio.Event()  # 连接保持打开，避免 handler 在 shutdown 前因断开自行超时
+    task = asyncio.create_task(server._handler(FakeWS([b"{}"], hold_open=hold)))
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+    assert server._handler_task is task
+    await asyncio.wait_for(server.shutdown(), timeout=3.0)  # shutdown 不卡死
+    assert task.done() and task.cancelled(), "shutdown 必须取消超时未完成的连接处理任务"
+    assert proc_cancelled.is_set(), "shutdown 超时后 in-flight 处理任务未被取消"
+    assert server._handler_task is None
     try:
         await task
     except asyncio.CancelledError:

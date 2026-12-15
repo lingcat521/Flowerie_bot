@@ -129,18 +129,17 @@ async def send_file(event):
 | `await bot.reply(event, message)` | 回复事件（自动 target + 引用）|
 | `await bot.recall(message_id)` / `get_message(message_id)` | 撤回（**仅本 bot 已发送记录**）/ 消息详情 |
 | `await bot.get_context(group_id, max_messages=10)` | 群近期上下文（复用 ContextManager）|
-| `await bot.send_private(user_id, message)` · `get_private_history(user_id, count=20)` | 发私聊（v2.14.0）/ 好友私聊最近消息（协议不支持时抛 UnsupportedOperationError）|
-| `bot.private_chat_status(user_id)` | 私聊开关与允许判定（纯本地读配置，不发网络请求）|
+| `await bot.send(("private", user_id), message)` | 发私聊（target 为 `("private", QQ)`）；`bot.send_private_message(uid, msg)` 是同步动作封装，返回 dict |
 | `await bot.get_group_member(gid, uid)` / `get_group_members(gid)` | 成员信息 / 成员列表 |
 | `await bot.is_group_admin(gid, uid)` / `is_group_owner(gid, uid)` | 群角色判定 |
 | `await bot.mute(gid, uid, seconds)` / `kick(gid, uid)` · `bot.log(level, message)` | 群管理（需 `group_manage`）· 插件日志（§6）|
 
-> **`FlowerieBot` 上没有** `is_admin` / `is_owner` / `check_permission`（那是引擎中层 `src/sdk/bot.py` 的内部 API）；
-> 插件侧的等价物是 §5 的 `rule(...)` / `@require_permission(...)` 与经典模式的 `api.permission_check(p)`。
+> **`FlowerieBot` 上没有** `is_admin` / `is_owner` / `check_permission` / `send_private` / `get_private_history` / `private_chat_status`（这些是引擎中层 `src/sdk/bot.py` 的 API，不是插件侧方法）；
+> 插件侧发私聊用 `bot.send(("private", uid), msg)`，私聊历史用同步动作封装 `bot.user_history(uid, count)`；权限判断用 §5 的 `rule(...)` / `@require_permission(...)` 与经典模式的 `api.permission_check(p)`。
 
 ### 4.5 多条回复（reply_many / send_many）
 
-一次发多条**独立**消息：条数受配置上限、间隔由 Core 控制、每条走同一条发送与记录路径、失败策略统一。
+一次发多条**独立**消息：由引擎 Core 统一编排发送，条数上限为 `SPLIT_REPLY_MAX_MESSAGES`（默认 3，超出直接截断），当前发送计划无额外条间间隔，首条可带引用。
 
 ```python
 await event.reply_many(["你好呀", "今天怎么样"])   # 回复并拆多条（首条引用原消息）
@@ -152,7 +151,7 @@ await bot.send_many(123456, ["第一句", "第二句"])   # 群号；私聊用 (
 | `bot.send_many(target, messages)` | target 同 `send`（群号 / 元组）| `list[int]`（message_id）|
 | `bot.reply_many(event, messages)` / `event.reply_many(messages)` | 传 `BotEvent` 自动推导目标 | `list[int]` |
 
-间隔与上限由 `MULTI_REPLY_*` 决定（[configuration.md](../guides/configuration.md#多条回复multi-reply)）；每条都计一次连续回复，`MAX_CONSECUTIVE_REPLIES` 依然生效；单条 `event.reply()` 不受影响。AI 侧 `reply` 工具由模型自主拆分，走同一链路与同一套上限。
+条数上限由 `SPLIT_REPLY_MAX_MESSAGES` 决定（[configuration.md](../guides/configuration.md)）；单条 `event.reply()` / `bot.send()` 不受影响，也不会自动分句。AI 回复的多条拆分由 Core 的分句规则 `SPLIT_REPLY_*` 完成；旧的 `MULTI_REPLY_*` 配置与内部 `reply` 工具已在 v2.18.0 删除。
 
 ## 5. Matcher / Rule
 
@@ -303,8 +302,7 @@ await bot.me.profile(nickname="花璃")                                    # 改
 bot.tap(group_id, user_id) / bot.emoji(message_id, emoji_id)             # 顶层语义动作：戳 / 表情回应
 bot.pin(message_id) / bot.unpin(message_id) / bot.like(user_id) / bot.friends()
 ```
-> ⚠️ **已知缺口（已核实）**：`g.kick(uid)` 会把 `reject_add` 传给 `bot.kick(gid, uid)`（签名没有该参数）→ TypeError，
-> 暂用 `await bot.kick(gid, uid)`；`bot.user(uid).info()` 依赖的 `bot.get_user_info` 在 `FlowerieBot` 上不存在 → AttributeError。
+> 说明：`g.kick(uid, reject_add=False)` 会透传 `reject_add` 给引擎 `group_kick`；`bot.user(uid).info()` 走 `bot.get_user_info(uid)`（需 `read_user_info` 权限）。
 
 **Milky 协议下的行为**：SDK 与插件 API **完全协议无关**——同一份 `event.reply()` / `bot.send()` / `bot.send_many()` 在 OneBot 与 Milky
 下都能跑，差异由 `Sender` 内部处理（动作名映射、Bearer、段数组转换）。Milky 下发送/回复/多条回复、群成员/群信息/群列表、群名片/管理员/

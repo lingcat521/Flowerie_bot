@@ -475,12 +475,12 @@ async def test_shared_http_pool_keeps_request_specific_timeouts():
     assert calls == [("get", 10), ("stream", 30)]
 
 
-@pytest.mark.parametrize("override", [
-    {"FILE_PARSE_ENABLED": False},
-    {"FILE_PARSE_GROUP_UPLOAD_ENABLED": False},
-    {"FILE_PARSE_FORMATS": "csv"},
+@pytest.mark.parametrize("override,kept", [
+    ({"FILE_PARSE_ENABLED": False}, True),
+    ({"FILE_PARSE_GROUP_UPLOAD_ENABLED": False}, True),
+    ({"FILE_PARSE_FORMATS": "csv"}, False),  # 不支持格式属永久失败：丢弃避免每条消息重复解析
 ])
-async def test_disabled_group_file_is_not_fetched(override):
+async def test_disabled_group_file_is_not_fetched(override, kept):
     from src.core.message_assembler import MessageAssembler
 
     config = _Cfg()
@@ -493,5 +493,5 @@ async def test_disabled_group_file_is_not_fetched(override):
     assembler = MessageAssembler(config, None, _FileParser(), state, resource_fetcher=fetcher)
     assert await assembler._assemble_pending_file(2, 1) == ""
     assert not fetcher.refs
-    # 开关/格式不满足时不消费 pending（保持原状，稍后启用/换消息仍可处理）
-    assert "2_1" in state.pending_files
+    # 功能开关关闭时保留 pending（稍后启用仍可处理）；格式不支持则永久丢弃
+    assert ("2_1" in state.pending_files) is kept

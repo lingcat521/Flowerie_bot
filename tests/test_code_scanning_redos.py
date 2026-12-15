@@ -197,8 +197,44 @@ def test_no_new_nested_quantifier_regex_in_repo():
 
 
 def test_no_mktemp_in_tests():
-    """测试里不得再出现 tempfile.mktemp（竞态 + CodeQL high）。"""
-    for rel in ("tests/test_memory_gate.py", "tests/test_storage_backend.py"):
-        src = io.open(os.path.join(ROOT, rel), encoding="utf-8").read()
-        assert "tempfile.mktemp(" not in src, rel
-        assert "tempfile.mkstemp(" in src, rel
+    """测试里不得再出现 tempfile.mktemp（竞态 + CodeQL high）。
+
+    AST 遍历 tests/**/*.py，覆盖 tempfile.mktemp / from tempfile import mktemp /
+    import tempfile as tf 等写法；排除 pytest tmp_path_factory.mktemp（非 tempfile）。
+    """
+    import ast
+
+    offenders = []
+    tests_dir = os.path.join(ROOT, "tests")
+    for dirpath, _dirnames, filenames in os.walk(tests_dir):
+        for filename in sorted(filenames):
+            if not filename.endswith(".py"):
+                continue
+            path = os.path.join(dirpath, filename)
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            with io.open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read(), filename=rel)
+            tempfile_aliases = set()
+            mktemp_aliases = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name == "tempfile":
+                            tempfile_aliases.add(alias.asname or alias.name)
+                elif isinstance(node, ast.ImportFrom) and node.module == "tempfile":
+                    for alias in node.names:
+                        if alias.name == "mktemp":
+                            mktemp_aliases.add(alias.asname or alias.name)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                bad = False
+                if isinstance(func, ast.Attribute) and func.attr == "mktemp":
+                    if isinstance(func.value, ast.Name) and func.value.id in tempfile_aliases:
+                        bad = True
+                elif isinstance(func, ast.Name) and func.id in mktemp_aliases:
+                    bad = True
+                if bad:
+                    offenders.append("%s:%d" % (rel, node.lineno))
+    assert not offenders, "测试里出现 tempfile.mktemp（请改用 tmp_path 或 TemporaryDirectory）：%s" % offenders

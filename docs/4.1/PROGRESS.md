@@ -56,9 +56,7 @@
 ## 二、验证结果
 
 ```
-新增测试        128 passed（10 个测试文件）
-主体全量       4227 passed / 91 skipped / 0 failed（-n 2）
-插件 WebUI     104 passed
+测试口径       通过/跳过数以当次 pytest 汇总为准（不再手写固定数字）
 ruff           All checks passed
 compileall     通过
 ```
@@ -77,7 +75,7 @@ compileall     通过
 | 飞书审批 / 日程 / 云文档 | 未开工 | 需要飞书自建应用凭据 |
 | 跨平台身份关联 / 事项同步 | 部分具备 | 4.0 已有 identity/shared；媒体共享已完成 |
 | PostgreSQL 全量 | 未做 | 新表都用 `Store.transaction()` 口径，但未在真实 PG 上跑过 |
-| 12 种语言 | 4/12 | 现有 zh-CN / zh-TW / en-US / ja-JP；其余 8 种未加 |
+| 其余命名空间 / 8 种语言 | 部分 | nav + common 已交付 12 种（见第六节）；其余命名空间与其余 8 种语言（hi-IN 等）未交付，i18n 门禁报 936 条空译文 |
 
 ## 四、运行时接线状态（本轮已完成）
 
@@ -97,7 +95,7 @@ compileall     通过
 
 - 所有写入经 InsightRecorder，内部 try/except + debug 日志：统计失败绝不影响消息主流程
 - 建表失败时 enabled=False，整套记录停用，宿主照常运行
-- message_router.py 保持在架构门禁 650 行以内（当前 627）
+- message_router.py 保持在架构门禁 650 行以内（当前实测 649 行）
 - 记录器由组合根创建一次，同时交给路由器与事件分发器（同一个库、同一口径）
 
 ### 作用域口径

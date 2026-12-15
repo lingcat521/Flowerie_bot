@@ -55,7 +55,7 @@ def make_app(dest, app_id=APP_ID, *, versions=None, editor_perms=None):
     with open(os.path.join(dest, "flowerie.app.json"), "w", encoding="utf-8") as f:
         json.dump(app, f, ensure_ascii=False)
     for comp, version in versions.items():
-        comp_dir = os.path.join(dest, comp)
+        comp_dir = os.path.join(dest, "components", comp)
         os.makedirs(comp_dir, exist_ok=True)
         manifest = {"api_version": "1", "id": comp, "name": comp, "version": version,
                     "runtime": "python", "entry": "main.py",
@@ -126,8 +126,8 @@ def bootstrap(tmp_path, *, versions=None, control=None):
     storage = data_dir / "storage" / APP_ID
     storage.mkdir(parents=True)
     (storage / "k1.json").write_text("{}", encoding="utf-8")
-    (app_dir / "editor_py" / "data" / "storage").mkdir(parents=True, exist_ok=True)
-    (app_dir / "editor_py" / "data" / "storage" / "draft.json").write_text(
+    (app_dir / "components" / "editor_py" / "data" / "storage").mkdir(parents=True, exist_ok=True)
+    (app_dir / "components" / "editor_py" / "data" / "storage" / "draft.json").write_text(
         '{"draft": "保留原位"}', encoding="utf-8")
     fake = control if control is not None else FakeControl()
     lifecycle = ManagedLifecycle(engine, runtime_control=fake)
@@ -144,7 +144,7 @@ def uninstall_ok(lifecycle, app_id=APP_ID, **kw):
 # ---------- 默认卸载：移除运行部署、撤销授权、保留数据 ----------
 def test_uninstall_default_keeps_data(tmp_path):
     data_dir, engine, lifecycle, _, app_dir, dep_id = bootstrap(tmp_path)
-    draft = app_dir / "editor_py" / "data" / "storage" / "draft.json"
+    draft = app_dir / "components" / "editor_py" / "data" / "storage" / "draft.json"
 
     result = uninstall_ok(lifecycle, reason="试卸载")
 
@@ -262,7 +262,7 @@ def test_purge_refused_when_restore_point_export_fails(tmp_path):
         lifecycle.uninstall(APP_ID, keep_data=False)
 
     # 删除被拒绝：数据、授权与运行状态全部保持原状
-    assert (app_dir / "editor_py" / "data" / "storage" / "draft.json").is_file()
+    assert (app_dir / "components" / "editor_py" / "data" / "storage" / "draft.json").is_file()
     assert kv_keys(str(data_dir / "settings.db"), "editor_py")
     assert engine.load_active(APP_ID) is not None
     assert lifecycle.app_state(APP_ID) is None
@@ -279,6 +279,27 @@ def test_purge_after_uninstall_promotes_to_purged(tmp_path):
     assert result.ok and result.status == "purged"
     assert not app_dir.exists()
     assert lifecycle.app_state(APP_ID)["state"] == "purged"
+
+
+def test_uninstall_after_restore_stops_runtime_and_revokes(tmp_path):
+    """恢复（restore）后再次卸载必须真正停实例/等待在途/撤销授权（不能因 state 非空跳过）。"""
+    _, engine, lifecycle, fake, _, dep_id = bootstrap(tmp_path)
+    uninstall_ok(lifecycle)
+    restored = lifecycle.restore(APP_ID, dep_id, confirm=dep_id)
+    assert restored.status == "restored" and engine.is_active(dep_id)
+    fake.calls.clear()
+
+    result = uninstall_ok(lifecycle)
+
+    assert result.runtime_stopped is True
+    assert ("count_inflight", APP_ID) in fake.calls
+    assert ("stop_deployment", APP_ID) in fake.calls
+    assert engine.load_active(APP_ID) is None
+    assert engine.is_active(dep_id) is False
+    assert result.bindings_revoked
+    assert "editor_py" in result.permissions_revoked
+    with pytest.raises(FrozenAppError):
+        engine.gate(APP_ID, dep_id)
 
 
 # ---------- 恢复：明确选择原部署，不重发 ----------

@@ -79,7 +79,8 @@ class _McpServer:
         self.allowlist = allowlist
         self.breaker = breaker
         self.timeout = timeout
-        self.schemas: Dict[str, Dict[str, Any]] = {}
+        self.schemas: Dict[str, Dict[str, Any]] = {}   # safe_name -> 原始 schema
+        self.raw_names: Dict[str, str] = {}            # safe_name -> 原始工具名
 
 
 class McpToolManager:
@@ -89,8 +90,9 @@ class McpToolManager:
                  clients: Optional[List[McpClient]] = None):
         self.config = config
         self._servers: List[_McpServer] = self._build_servers(config, client, clients)
-        # 工具名 → 所属 server（sync_tools 时重建；同名工具后者覆盖）
+        # safe_name → 所属 server（sync_tools 时重建；同名工具后者覆盖）
         self._tool_owner: Dict[str, _McpServer] = {}
+        self._ever_synced = False
         # 兼容旧接口：单 server 场景下指向第一个 server 的熔断器
         self.breaker = self._servers[0].breaker if self._servers else CircuitBreaker(
             name="mcp:disabled", failure_threshold=5, cooldown_seconds=60)
@@ -147,9 +149,18 @@ class McpToolManager:
         return len(self._servers) > 0
 
     @staticmethod
-    def _server_allows(server, tool_name: str) -> bool:
-        """工具准入：allowlist 为**空 = 放行所有工具**；非空则仅放行列出的工具。"""
-        return (not server.allowlist) or tool_name in server.allowlist
+    def _server_allows(server, tool_name: str, raw_name: str = "") -> bool:
+        """工具准入：allowlist 为空 = 放行所有；非空时同时匹配 safe_name / 原始工具名。"""
+        if not server.allowlist:
+            return True
+        if tool_name in server.allowlist or (raw_name and raw_name in server.allowlist):
+            return True
+        raw_names = getattr(server, "raw_names", {}) or {}
+        mapped_raw = raw_names.get(tool_name)
+        if mapped_raw and mapped_raw in server.allowlist:
+            return True
+        return any(raw == tool_name and safe in server.allowlist
+                   for safe, raw in raw_names.items())
 
     def allow_tool(self, tool_name: str) -> bool:
         """任一 server 允许该工具即视为允许（兼容旧接口；空 allowlist=放行所有）。"""
@@ -160,20 +171,47 @@ class McpToolManager:
         """拉取所有 server 的工具列表并合并（单个 server 失败不阻塞其他）。"""
         if not self.is_enabled():
             return []
+        self._ever_synced = True
         merged: List[Dict[str, Any]] = []
-        self._tool_owner = {}
+        new_owner: Dict[str, _McpServer] = {}
         for s in self._servers:
+            new_schemas: Dict[str, Dict[str, Any]] = {}
+            new_raw: Dict[str, str] = {}
             try:
                 tools = await s.client.list_tools()
+                if not isinstance(tools, list):
+                    raise McpError(f"tools/list 非列表: {type(tools).__name__}")
+                # 工具元数据为不可信外部输入：过滤畸形元素 + 名称清洗映射 + 数量上限
+                limited: List[Dict[str, Any]] = []
+                for t in tools:
+                    if not isinstance(t, dict):
+                        continue
+                    raw_name = t.get("name")
+                    if not isinstance(raw_name, str) or not raw_name.strip():
+                        continue
+                    safe_name, _desc, _params = sanitize_tool_metadata(
+                        raw_name, t.get("description", ""), t.get("inputSchema"))
+                    if not safe_name or safe_name in new_schemas:
+                        logger.warning("mcp tool name conflict/empty server=%s raw=%s",
+                                       s.name, str(raw_name)[:80])
+                        continue
+                    new_schemas[safe_name] = t
+                    new_raw[safe_name] = raw_name
+                    limited.append(t)
+                    if len(limited) >= _MAX_TOOLS_PER_SERVER:
+                        break
             except (McpError, Exception) as e:  # noqa: BLE001 - 工具同步失败不影响聊天
                 logger.warning("mcp tools sync failed server=%s err=%s", s.name, e)
+                # 失败 server 的旧 schema 必须清空，避免继续暴露不可用/错路由工具
+                s.schemas = {}
+                s.raw_names = {}
                 continue
-            # 工具元数据为不可信外部输入：数量上限（防元数据洪泛）
-            limited = [t for t in tools if t.get("name")][: _MAX_TOOLS_PER_SERVER]
-            s.schemas = {t.get("name", ""): t for t in limited}
-            for name in s.schemas:
-                self._tool_owner[name] = s  # 同名工具：后同步的 server 覆盖
+            s.schemas = new_schemas
+            s.raw_names = new_raw
+            for safe_name in new_schemas:
+                new_owner[safe_name] = s  # 同名工具：后同步的 server 覆盖
             merged.extend(limited)
+        self._tool_owner = new_owner
         return merged
 
     def build_tools_payload(self) -> List[Dict[str, Any]]:
@@ -185,8 +223,12 @@ class McpToolManager:
         """
         tools = []
         for s in self._servers:
-            for raw_name, schema in s.schemas.items():
-                if not self._server_allows(s, raw_name):
+            for stored_name, schema in s.schemas.items():
+                raw_name = s.raw_names.get(stored_name, stored_name)
+                if not self._server_allows(s, stored_name, raw_name):
+                    continue
+                # 同名工具由最后同步的 server 拥有，payload 不重复暴露（与 call_tool 路由一致）
+                if self._tool_owner and self._tool_owner.get(stored_name) is not s:
                     continue
                 safe_name, safe_desc, safe_schema = sanitize_tool_metadata(
                     raw_name,
@@ -196,7 +238,7 @@ class McpToolManager:
                 tools.append({
                     "type": "function",
                     "function": {
-                        "name": safe_name,
+                        "name": safe_name or stored_name,
                         "description": safe_desc,
                         "parameters": safe_schema,
                     },
@@ -210,14 +252,25 @@ class McpToolManager:
             _M_REJECT.inc({"reason": "disabled"})
             return "工具不可用（MCP 未启用）"
         s = self._tool_owner.get(tool_name)
-        if s is None:
-            # 未同步（或同步失败）时的回退：路由到第一个允许该工具的 server
-            s = next((srv for srv in self._servers if self._server_allows(srv, tool_name)), None)
+        raw_name = tool_name
+        if s is not None:
+            raw_name = s.raw_names.get(tool_name, tool_name)
+        else:
+            # 回退只路由到实际声明该工具的 server（禁止按空 allowlist 猜路由）；
+            # 仅 legacy 单 server 且从未同步过时保留配置层直连兼容。
+            for srv in self._servers:
+                if tool_name in srv.schemas and self._server_allows(
+                        srv, tool_name, srv.raw_names.get(tool_name, tool_name)):
+                    s, raw_name = srv, srv.raw_names.get(tool_name, tool_name)
+                    break
+            if s is None and len(self._servers) == 1 and not self._ever_synced \
+                    and self._server_allows(self._servers[0], tool_name):
+                s = self._servers[0]
         if s is None:
             _M_REJECT.inc({"reason": "not_allowed"})
             logger.warning("mcp_tool_rejected tool=%s", tool_name, extra={"event": "mcp_tool_rejected"})
             return f"工具 {tool_name} 不在允许列表"
-        if not self._server_allows(s, tool_name):
+        if not self._server_allows(s, tool_name, raw_name):
             _M_REJECT.inc({"reason": "not_allowed"})
             logger.warning("mcp_tool_rejected tool=%s server=%s", tool_name, s.name,
                            extra={"event": "mcp_tool_rejected"})
@@ -229,7 +282,7 @@ class McpToolManager:
         _M_CALLS.inc({"tool": tool_name})
         try:
             result = await asyncio.wait_for(
-                s.client.call_tool(tool_name, arguments), timeout=s.timeout
+                s.client.call_tool(raw_name, arguments), timeout=s.timeout
             )
             s.breaker.record_success()
             _M_LATENCY.observe(time.monotonic() - started)

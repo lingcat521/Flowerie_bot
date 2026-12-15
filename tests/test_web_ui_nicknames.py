@@ -8,10 +8,14 @@ from src.services.webui_render.nicknames import render_nicknames_tab
 
 # webui_panels 包 __init__ 会拉 pydantic 链——直载模块（本地无 pydantic-core）
 _spec = importlib.util.spec_from_file_location(
-    "_np", Path(__file__).resolve().parents[1] / "src/services/webui_panels/nickname_panel.py")
+    "_flowerie_nickname_panel_test",
+    Path(__file__).resolve().parents[1] / "src/services/webui_panels/nickname_panel.py")
 _np = importlib.util.module_from_spec(_spec)
-sys.modules["_np"] = _np
-_spec.loader.exec_module(_np)
+sys.modules["_flowerie_nickname_panel_test"] = _np
+try:
+    _spec.loader.exec_module(_np)
+finally:
+    sys.modules.pop("_flowerie_nickname_panel_test", None)
 apply_nicknames_form = _np.apply_nicknames_form
 
 

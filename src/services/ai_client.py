@@ -105,14 +105,18 @@ class AIClient:
         # 逻辑请求开始时创建并跨 retry 复用，重试不会重新获得新额度。
         if tools and tool_caller is not None and int(max_tool_calls) > 0:
             quota = tool_quota if tool_quota is not None else {"max": int(max_tool_calls), "used": 0}
-            return await self._chat_with_tools(
-                user_message, context, user_id, group_id, is_mentioned,
-                custom_prompt, tools, tool_caller, quota,
-                persona_text=persona_text, meme_context=meme_context,
-                retrieved_memory=retrieved_memory,
-                bot_nickname=bot_nickname, default_nickname=default_nickname,
-                group_style_rules=group_style_rules, profile_context=profile_context, images=images,
-            )
+            try:
+                return await self._chat_with_tools(
+                    user_message, context, user_id, group_id, is_mentioned,
+                    custom_prompt, tools, tool_caller, quota,
+                    persona_text=persona_text, meme_context=meme_context,
+                    retrieved_memory=retrieved_memory,
+                    bot_nickname=bot_nickname, default_nickname=default_nickname,
+                    group_style_rules=group_style_rules, profile_context=profile_context, images=images,
+                )
+            except Exception as e:  # noqa: BLE001 - 工具路径异常收敛为失败返回 None
+                logger.warning("AI tool path error: %s", e)
+                return None, None
         if not context or len(context.strip()) < 5:
             context = "（暂无历史聊天记录）"
 
@@ -125,7 +129,6 @@ class AIClient:
                 retrieved_memory=retrieved_memory,
                 bot_nickname=bot_nickname, default_nickname=default_nickname,
                 group_style_rules=group_style_rules, profile_context=profile_context)
-
 
         # 多模态组装（拆到 multimodal.py：本地图 base64 / GIF 首帧 / 多段 content）
         _user_content = build_user_content(user_message, images)
@@ -178,7 +181,6 @@ class AIClient:
                 if not content:
                     logger.warning("API returned empty content")
                     return None, None
-
                 if standalone:
                     return content, None
                 if (view := current_view.get()) is not None and view.blocks(content):
@@ -187,7 +189,6 @@ class AIClient:
             else:
                 logger.error(f"API unexpected response: {data}")
                 return None, None
-
         except (httpx.HTTPError, httpx.TimeoutException, ConnectionError) as e:
             logger.error(f"API network error: {e}")
             return None, None
@@ -280,22 +281,26 @@ class AIClient:
                 payload["tools"] = tools
             try:
                 r = await self.client.post(self.config.DEEPSEEK_API_URL, headers=headers, json=payload)
-            except (httpx.HTTPError, httpx.TimeoutException, ConnectionError) as e:
+                if r.status_code != 200:
+                    logger.error("DeepSeek API HTTP %s: %s", r.status_code, r.text[:200])
+                    if r.status_code == 429:
+                        self._api_backoff = 8.0
+                    elif 400 <= r.status_code < 500:
+                        self._retryable = False
+                    return {"error": True}
+                data = r.json()
+            except (ValueError, TypeError) as e:
+                logger.error("API invalid response: %s", e)
+                return {"error": True}
+            except Exception as e:  # noqa: BLE001
                 logger.error("API network error: %s", e)
                 return {"error": True}
-            if r.status_code != 200:
-                logger.error("DeepSeek API HTTP %s: %s", r.status_code, r.text[:200])
-                if r.status_code == 429:
-                    self._api_backoff = 8.0
-                elif 400 <= r.status_code < 500:
-                    self._retryable = False
-                return {"error": True}
-            data = r.json()
-            if not data.get("choices"):
+            if not isinstance(data, dict) or not isinstance(data.get("choices"), list) or not data["choices"]:
                 logger.error("API unexpected response: %s", str(data)[:200])
                 return {"error": True}
-            return data["choices"][0].get("message") or {}
-
+            first = data["choices"][0]
+            msg = first.get("message") if isinstance(first, dict) else None
+            return msg if isinstance(msg, dict) else {}
         use_tools = bool(tools) and tool_caller is not None
         max_tool_calls = int((tool_quota or {}).get("max", 0)) if use_tools else 0
         if use_tools and max_tool_calls > 0:
@@ -305,6 +310,8 @@ class AIClient:
                 if msg.get("error"):
                     return None
                 tool_calls = msg.get("tool_calls") or []
+                if not isinstance(tool_calls, list):
+                    tool_calls = []
                 if not tool_calls:
                     return msg.get("content") or ""
                 messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": tool_calls})
@@ -323,10 +330,12 @@ class AIClient:
                         })
                         quota_exhausted = True
                         continue
+                    raw_args = fn.get("arguments")
                     try:
-                        args = json.loads(fn.get("arguments") or "{}")
-                    except json.JSONDecodeError:
+                        args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args or "{}")
+                    except (json.JSONDecodeError, TypeError, ValueError):
                         args = {}
+                    args = args if isinstance(args, dict) else {}
                     tool_quota["used"] = int(tool_quota.get("used", 0)) + 1
                     logger.info(
                         "ai_tool_call_started tool=%s group=%s user=%s used=%d/%d",
@@ -335,7 +344,11 @@ class AIClient:
                                "group_id": group_id, "user_id": user_id,
                                "used": tool_quota["used"], "max": max_tool_calls},
                     )
-                    result = await tool_caller(name, args)
+                    try:
+                        result = await tool_caller(name, args)
+                    except Exception as e:  # noqa: BLE001 - 单次工具异常回填错误文本继续循环
+                        logger.warning("ai_tool_call_error tool=%s err=%s", name, e)
+                        result = f"工具调用失败：{type(e).__name__}"
                     ok_flag = not str(result or "").startswith(("工具不可用", "工具 ", "[工具调用已跳过"))
                     logger.info(
                         "ai_tool_call_completed tool=%s ok=%s group=%s user=%s used=%d/%d",

@@ -160,6 +160,13 @@ class DigestStore:
                 "CREATE TABLE IF NOT EXISTS digest ("
                 " group_id INTEGER PRIMARY KEY, last_date TEXT NOT NULL,"
                 " checkpoint TEXT NOT NULL, updated_at REAL NOT NULL)")
+            # archive 模式的按日游标：记录已消费到当天第几条（rows 偏移）及是否完成，
+            # 支撑超长单日分块摘要与同一天重复触发的去重。
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS digest_archive_progress ("
+                " group_id INTEGER PRIMARY KEY, day_key TEXT NOT NULL,"
+                " next_offset INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0,"
+                " updated_at REAL NOT NULL)")
             self._conn.commit()
         return self._conn
 
@@ -187,6 +194,30 @@ class DigestStore:
         conn.execute(
             "INSERT OR REPLACE INTO digest (group_id, last_date, checkpoint, updated_at)"
             " VALUES (?, ?, ?, ?)", (group_id, last_date, checkpoint, time.time()))
+        conn.commit()
+
+    def load_progress(self, group_id: int) -> Optional[Tuple[str, int, bool]]:
+        """archive 模式游标：返回 (day_key, next_offset, complete) 或 None。"""
+        conn = self._ensure()
+        if conn is None:
+            return None
+        row = conn.execute(
+            "SELECT day_key, next_offset, complete FROM digest_archive_progress"
+            " WHERE group_id = ?", (group_id,)).fetchone()
+        if not row:
+            return None
+        return str(row[0]), int(row[1]), bool(row[2])
+
+    def save_progress(self, group_id: int, day_key: str,
+                      next_offset: int, complete: bool = False) -> None:
+        conn = self._ensure()
+        if conn is None:
+            return
+        conn.execute(
+            "INSERT OR REPLACE INTO digest_archive_progress"
+            " (group_id, day_key, next_offset, complete, updated_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (group_id, day_key, int(next_offset), 1 if complete else 0, time.time()))
         conn.commit()
 
     def close(self) -> None:
@@ -262,6 +293,126 @@ class DailyDigestService:
         """把缓冲渲染成对话文本（总字符上限内），返回 (文本, 字符数, 已纳入消息数)。"""
         text, total, used_rows = self._render_day_rows(buf)
         return text, total, len(used_rows)
+
+    def _format_day_row(self, row) -> Optional[str]:
+        _ts, uid, text = row
+        t = str(text).replace("\n", " ")[:200]
+        if not t:
+            return None
+        who = "花璃" if uid == 0 else "用户" + str(uid)
+        return "[" + who + "] " + t
+
+    def _render_chunk_rows(self, rows):
+        """渲染一段 archive 行并返回 (文本, 字符数, 已纳入行, 已消费行数)。
+
+        消费行数包含被跳过的空文本行，且单行超上限时截断该行以保证每轮至少
+        推进一条——归档游标绝不能卡在原地（否则同一天尾部永远无法消费）。
+        """
+        lines, total, used_rows = [], 0, []
+        consumed = 0
+        for idx, row in enumerate(rows):
+            line = self._format_day_row(row)
+            if line is None:
+                consumed = idx + 1
+                continue
+            if total + len(line) > self.max_chars:
+                if used_rows:
+                    break
+                line = line[: max(1, int(self.max_chars))]
+            lines.append(line)
+            total += len(line)
+            used_rows.append(row)
+            consumed = idx + 1
+        return "\n".join(lines), total, used_rows, consumed
+
+    @staticmethod
+    def _archive_text_key(uid, text) -> Tuple[int, str]:
+        """archive / buffer 两侧统一的匹配键：换行按存档转义规则归一化，忽略时钟。"""
+        norm = (str(text or "")
+                .replace("\r\n", "\n").replace("\r", "\n")
+                .replace("\n", "⏎").strip())
+        try:
+            uid_int = int(uid or 0)
+        except (TypeError, ValueError):
+            uid_int = 0
+        return uid_int, norm
+
+    def _consume_archive_buffer(self, group_id: int, buf, snapshot,
+                                consumed_ids: set, used_rows) -> None:
+        """摘要成功消费 archive 行后，按 (uid, 归一化文本) 从内存缓冲摘掉对应项。
+
+        不依赖秒级时间戳（digest_feed 不传 raw_time）、也不要求两侧换行编码一致；
+        只消费快照里命中的条目，AI 调用期间新到的消息保持不动。
+        """
+        if buf is None or not snapshot or not used_rows:
+            return
+        from collections import Counter
+        need = Counter(self._archive_text_key(r[1], r[2]) for r in used_rows)
+        for srow in snapshot:
+            sid = id(srow)
+            if sid in consumed_ids:
+                continue
+            key = self._archive_text_key(srow[1], srow[2])
+            if need.get(key, 0) > 0:
+                consumed_ids.add(sid)
+                need[key] -= 1
+        if consumed_ids:
+            kept = [row for row in buf if id(row) not in consumed_ids]
+            buf.clear()
+            buf.extend(kept)
+            if not buf:
+                self._buffers.pop(group_id, None)
+
+    def archive_pending_days(self, now: Optional[float] = None) -> List[Tuple[int, str]]:
+        """archive 源中 ≤ 上一个完整自然日、尚未在 DigestStore 完成的 (group, day_key)。"""
+        now = now if now is not None else time.time()
+        base = getattr(self.config, "ARCHIVE_BASE_DIR", "./data/archive") or "./data/archive"
+        if not os.path.isdir(base):
+            return []
+        latest = self._archive_day_key(now)
+        pending: List[Tuple[int, str]] = []
+        try:
+            entries = os.listdir(base)
+        except OSError:
+            return []
+        for name in entries:
+            if not name.isdigit():
+                continue
+            gdir = os.path.join(base, name)
+            if not os.path.isdir(gdir):
+                continue
+            gid = int(name)
+            try:
+                row = self.store.load(gid)
+                progress = self.store.load_progress(gid)
+            except sqlite3.Error:
+                row, progress = None, None
+            last_date = row[0] if row else ""
+            try:
+                files = sorted(os.listdir(gdir))
+            except OSError:
+                continue
+            for fname in files:
+                if not fname.endswith(".txt"):
+                    continue
+                day_key = fname[:-4]
+                try:
+                    parsed = datetime.strptime(day_key, "%Y-%m-%d").strftime("%Y-%m-%d")
+                except ValueError:
+                    continue
+                if parsed != day_key or day_key > latest:
+                    continue
+                if progress and progress[0] == day_key and progress[2]:
+                    continue  # 当天已处理完成
+                if last_date and day_key < last_date:
+                    continue
+                if last_date and day_key == last_date:
+                    # 只有存在未完成游标时才续跑；旧版已落 last_date 的当天视为完成
+                    if not (progress and progress[0] == day_key and not progress[2]):
+                        continue
+                pending.append((gid, parsed))
+        pending.sort(key=lambda item: (item[1], item[0]))
+        return pending
 
     def _archive_day_key(self, now: float) -> str:
         """archive 模式摘要的是上一个完整自然日（00:00 定时触发时是昨天）。"""
@@ -344,10 +495,19 @@ class DailyDigestService:
                            extra={"event": "digest_export_failed", "group": group_id})
             return None
 
-    def _land_checkpoint(self, group_id: int, day_key: str, digest_text: str) -> None:
-        """落地：deque 头部 compact 标记条目（旧摘要先移除保持唯一）+ SQLite。"""
+    def _land_checkpoint(self, group_id: int, day_key: str, digest_text: str,
+                         advance_date: bool = True) -> None:
+        """落地：deque 头部 compact 标记条目（旧摘要先移除保持唯一）+ SQLite。
+
+        advance_date=False 用于 archive 当天尚未分块消费完：只更新 checkpoint，
+        last_date 保持原值直到整日全部行摘要完成。
+        """
         checkpoint = frame_summary(digest_text)
-        self.store.save(group_id, day_key, checkpoint)
+        if advance_date:
+            self.store.save(group_id, day_key, checkpoint)
+        else:
+            row = self.store.load(group_id)
+            self.store.save(group_id, row[0] if row else "", checkpoint)
         if self.context is not None:
             try:
                 self.context.set_digest_checkpoint(group_id, checkpoint)
@@ -366,15 +526,26 @@ class DailyDigestService:
         try:
             now = now if now is not None else time.time()
             source = str(getattr(self.config, "DIGEST_SOURCE", "buffer") or "buffer").lower()
-            targets = [g for g, b in self._buffers.items()
-                       if len(b) >= self.min_messages]
+            buffered = [g for g, b in self._buffers.items()
+                        if len(b) >= self.min_messages]
+            targets: List[Tuple[int, Optional[str]]] = []
             if source == "archive":
+                pending_gids = set()
+                for gid, day_key in self.archive_pending_days(now):
+                    targets.append((gid, day_key))
+                    pending_gids.add(gid)
                 archive_day = self._archive_day_key(now)
                 for gid in self._archive_groups(archive_day):
-                    if gid not in targets:
-                        targets.append(gid)
-            for gid in targets[: self.max_groups]:
-                outcome = await self._digest_group(gid, now)
+                    if gid not in pending_gids:
+                        targets.append((gid, None))
+                        pending_gids.add(gid)
+                for gid in buffered:
+                    if gid not in pending_gids:
+                        targets.append((gid, None))
+            else:
+                targets = [(gid, None) for gid in buffered]
+            for gid, day_key in targets[: self.max_groups]:
+                outcome = await self._digest_group(gid, now, archive_day_key=day_key)
                 if outcome in ("processed", "exported"):
                     result["groups_processed"] += 1
                     if outcome == "exported":
@@ -387,7 +558,8 @@ class DailyDigestService:
             self._running = False
         return result
 
-    async def _digest_group(self, group_id: int, now: float) -> str:
+    async def _digest_group(self, group_id: int, now: float,
+                            archive_day_key: Optional[str] = None) -> str:
         """单群摘要：返回 processed / exported / skipped / failed。
 
         数据源（DIGEST_SOURCE）：
@@ -396,23 +568,19 @@ class DailyDigestService:
         """
         source = str(getattr(self.config, "DIGEST_SOURCE", "buffer") or "buffer").lower()
         if source == "archive":
-            day_key = self._archive_day_key(now)
-        else:
-            day_key = _digest_day_key(now, self.tz)
-        rows = None
-        if source == "archive":
+            day_key = archive_day_key or self._archive_day_key(now)
             base = getattr(self.config, "ARCHIVE_BASE_DIR", "./data/archive") or "./data/archive"
             rows = load_archive_day(base, group_id, day_key, self.tz)
+            if rows:
+                return await self._digest_archive_day(group_id, day_key, rows, now)
+        else:
+            day_key = _digest_day_key(now, self.tz)
+        # ---- 内存缓冲路径（buffer 模式；archive 无存档/无料时回落） ----
         buf = self._buffers.get(group_id)
         snapshot = list(buf or ())
-        from_archive = bool(rows)
-        # archive 没料（开关没开/没写成功）时回落内存缓冲（双层设计，不硬耦合存档）
-        if not rows:
-            if buf is None or len(buf) < self.min_messages:
-                return "skipped"
-            rows = snapshot
-        elif len(rows) < self.min_messages:
+        if buf is None or len(buf) < self.min_messages:
             return "skipped"
+        rows = snapshot
         # 快照选择区间（对应 DSH 语义）：取走期间群照常收新消息，
         # 新消息不进本轮摘要、留在缓冲下一轮——绝不锁群
         day_text, chars, used_rows = self._render_day_rows(rows)
@@ -445,46 +613,116 @@ class DailyDigestService:
                 await self.on_checkpoint(group_id, day_key, int(now))
             except Exception as exc:
                 logger.warning("agenda_checkpoint_failed error=%s", type(exc).__name__)
-        if buf is not None:
-            # 只消费实际纳入摘要的行；archive 来源按 (ts, uid, text) 匹配内存缓冲，
-            # 绝不因 from_archive=True 就清空整个缓冲。
-            if from_archive:
-                from collections import Counter
-
-                def _row_key(row):
-                    return (int(float(row[0] or 0)), int(row[1] or 0),
-                            str(row[2] or "").replace("\n", " ")[:200])
-
-                need = Counter(_row_key(r) for r in used_rows)
-                consumed = set()
-                for srow in snapshot:
-                    k = _row_key(srow)
-                    if need.get(k, 0) > 0:
-                        consumed.add(id(srow))
-                        need[k] -= 1
-            else:
-                consumed = {id(row) for row in used_rows}
-            if consumed:
-                # A full deque can evict any part of the snapshot during the AI call.
-                # 保留 AI 调用期间新到消息；按对象身份移除，重复文本也不误删。
-                kept = [row for row in buf if id(row) not in consumed]
-                buf.clear()
-                buf.extend(kept)
-            if not buf:
-                self._buffers.pop(group_id, None)
+        consumed = {id(row) for row in used_rows}
+        if consumed:
+            # A full deque can evict any part of the snapshot during the AI call.
+            # 保留 AI 调用期间新到消息；按对象身份移除，重复文本也不误删。
+            kept = [row for row in buf if id(row) not in consumed]
+            buf.clear()
+            buf.extend(kept)
+        if not buf:
+            self._buffers.pop(group_id, None)
         exported = self._export_txt(group_id, day_key, digest)
         logger.info("digest_done group=%s chars=%d->%d export=%s",
                     group_id, chars, len(digest), exported or "(off)",
                     extra={"event": "digest_done", "group": group_id})
-        # 群友画像：复用同一段当天文本多跑一次提取（PROFILE_ENABLED 时才真正执行）。
-        # 放在摘要成功之后：摘要永远是主流程，画像失败/未配置都不影响它。
+        await self._maybe_profile(group_id, day_text)
+        return "exported" if exported else "processed"
+
+    async def _digest_archive_day(self, group_id: int, day_key: str, rows, now: float) -> str:
+        """archive 源单日摘要：按游标分块直到当天全部消费，完成后才推进画像。"""
+        if len(rows) < self.min_messages:
+            return "skipped"
+        prior_row = self.store.load(group_id)
+        prior = prior_row[1] if prior_row else None
+        progress = self.store.load_progress(group_id)
+        if progress and progress[0] == day_key:
+            if progress[2]:
+                return "skipped"
+            offset = max(0, int(progress[1]))
+        elif prior_row and prior_row[0] == day_key:
+            # 旧版落库：last_date 已是当天且无进度行 → 视为已完成，不重复消耗 AI/画像
+            return "skipped"
+        else:
+            offset = 0
+        if offset >= len(rows):
+            return "skipped"
+        buf = self._buffers.get(group_id)
+        snapshot = list(buf or ())
+        consumed_snapshot_ids: set = set()
+        chunks = 0
+        complete = False
+        last_digest = None
+        all_texts: List[str] = []
+        total_chars = 0
+        while offset < len(rows):
+            day_text, chars, used_rows, consumed = self._render_chunk_rows(rows[offset:])
+            if consumed <= 0:
+                break
+            if chars <= 0:
+                offset += consumed
+                complete = offset >= len(rows)
+                self.store.save_progress(group_id, day_key, offset, complete=complete)
+                continue
+            if not self.budget_allowed(group_id):
+                logger.info("digest_budget_skipped group=%s", group_id,
+                            extra={"event": "digest_budget_skipped", "group": group_id})
+                if chunks == 0:
+                    return "skipped"
+                break
+            # 续块合并了既往摘要，收敛门槛按「既往 + 本块」计算，避免合法 merge 被拒
+            source_chars = chars + (len(prior) if prior else 0)
+            digest = await self._summarize(group_id, day_text, prior)
+            if digest is None:
+                return "failed"
+            if not is_shrunk(digest, source_chars):
+                logger.warning("digest_not_smaller group=%s (%d >= %d), skipped",
+                               group_id, len(digest), source_chars,
+                               extra={"event": "digest_not_smaller", "group": group_id})
+                return "failed"
+            next_offset = offset + consumed
+            complete = next_offset >= len(rows)
+            try:
+                # 当天全部行消费完才推进 last_date；未完成时只落 checkpoint 供续块 merge
+                self._land_checkpoint(group_id, day_key, digest, advance_date=complete)
+            except (OSError, sqlite3.Error) as exc:
+                logger.warning("digest_save_failed group=%s: %s", group_id, exc)
+                return "failed"
+            offset = next_offset
+            self.store.save_progress(group_id, day_key, offset, complete=complete)
+            chunks += 1
+            total_chars += chars
+            last_digest = digest
+            all_texts.append(day_text)
+            if buf is not None:
+                self._consume_archive_buffer(
+                    group_id, buf, snapshot, consumed_snapshot_ids, used_rows)
+            prior_row = self.store.load(group_id)
+            prior = prior_row[1] if prior_row else prior
+        if chunks == 0 or last_digest is None:
+            return "skipped"
+        if complete and getattr(self, "on_checkpoint", None):
+            try:
+                await self.on_checkpoint(group_id, day_key, int(now))
+            except Exception as exc:
+                logger.warning("agenda_checkpoint_failed error=%s", type(exc).__name__)
+        exported = self._export_txt(group_id, day_key, last_digest)
+        logger.info("digest_done group=%s chars=%d->%d chunks=%d export=%s",
+                    group_id, total_chars, len(last_digest), chunks, exported or "(off)",
+                    extra={"event": "digest_done", "group": group_id})
+        if complete:
+            # 群友画像只在当天全部摘要完成后跑一次；同日重跑由游标/完成标记跳过
+            await self._maybe_profile(group_id, "\n".join(all_texts))
+        return "exported" if exported else "processed"
+
+    async def _maybe_profile(self, group_id: int, day_text: str) -> None:
+        """摘要成功后的画像提取钩子（不影响摘要主流程）。"""
         if self.profile_service is not None and self.profile_service.enabled():
             try:
                 await self.profile_service.extract_from_day(group_id, day_text)
             except Exception as exc:  # noqa: BLE001 - 画像失败不影响摘要主流程
                 logger.warning("profile_hook_failed group=%s: %s", group_id, exc,
                                extra={"event": "profile_hook_failed", "group": group_id})
-        return "exported" if exported else "processed"
 
     def catch_up_pending(self, now: Optional[float] = None) -> List[int]:
         """启动时的补跑判定：上次摘要日期不是今天且缓冲够量的群（冷启动不拖慢）。"""
@@ -497,9 +735,59 @@ class DailyDigestService:
                 pending.append(gid)
         return pending
 
+    async def catch_up(self, now: Optional[float] = None) -> dict:
+        """补跑上次停机/失败欠下的摘要。
+
+        - archive：遍历存档目录中 ≤ 上一个完整自然日、DigestStore 尚未完成的
+          (group, day_key)，按日期先后逐个补摘要（停机跨多天也不漏）；
+        - buffer：用 catch_up_pending 挑出跨天仍够量且未摘要的群。
+        """
+        if self._running:
+            return {"status": "skipped", "reason": "already_running"}
+        self._running = True
+        result = {"status": "done", "groups_processed": 0, "groups_skipped": 0,
+                  "groups_failed": 0, "exported": 0}
+        try:
+            now = now if now is not None else time.time()
+            source = str(getattr(self.config, "DIGEST_SOURCE", "buffer") or "buffer").lower()
+            targets: List[Tuple[int, Optional[str]]] = []
+            if source == "archive":
+                for gid, day_key in self.archive_pending_days(now):
+                    targets.append((gid, day_key))
+            else:
+                for gid in self.catch_up_pending(now):
+                    targets.append((gid, None))
+            for gid, day_key in targets[: self.max_groups]:
+                outcome = await self._digest_group(gid, now, archive_day_key=day_key)
+                if outcome in ("processed", "exported"):
+                    result["groups_processed"] += 1
+                    if outcome == "exported":
+                        result["exported"] += 1
+                elif outcome == "skipped":
+                    result["groups_skipped"] += 1
+                else:
+                    result["groups_failed"] += 1
+        finally:
+            self._running = False
+        return result
+
     # ---------- 定点循环 ----------
     async def run_loop(self) -> None:
-        """每天定点（本地时区 DIGEST_AT_HOUR:MINUTE，默认 00:00）执行一轮。"""
+        """每天定点（本地时区 DIGEST_AT_HOUR:MINUTE，默认 00:00）执行一轮。
+
+        启动后先补跑停机期间漏掉的日期（catch_up），再进入定点睡眠循环。
+        """
+        try:
+            stats = await self.catch_up()
+            self.last_run = {"at": time.time(), "result": stats}
+            if stats.get("groups_processed") or stats.get("groups_failed"):
+                logger.info("digest_catch_up %s", stats,
+                            extra={"event": "digest_catch_up"})
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:  # noqa: BLE001 - 补跑失败不阻止定时循环
+            logger.error("digest_catch_up_error: %s", exc,
+                         extra={"event": "digest_error"})
         while True:
             try:
                 delay = _seconds_to_next(self.at_hour, self.at_minute, self.tz)
@@ -507,9 +795,14 @@ class DailyDigestService:
             except asyncio.CancelledError:
                 break
             try:
-                stats = await self.run_once()
+                # 先补跑遗留未完成日期；没有可补的再走本轮常规摘要
+                stats = await self.catch_up()
+                if not stats.get("groups_processed") and not stats.get("groups_failed"):
+                    stats = await self.run_once()
                 self.last_run = {"at": time.time(), "result": stats}
                 logger.info("digest_run %s", stats, extra={"event": "digest_run"})
+            except asyncio.CancelledError:
+                break
             except Exception as exc:  # noqa: BLE001 - 单轮失败不杀循环
                 self.last_run = {"at": time.time(), "status": "failed"}
                 logger.error("digest_loop_error: %s", exc,

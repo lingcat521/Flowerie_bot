@@ -28,10 +28,10 @@
 
 ## 验证
 
-- 本地：`pytest -n 2` → 4289 passed / 91 skipped / 0 failed；`ruff check .` 全过
-- CI：ruff + SDK 矩阵 + Plugin WebUI + 全量 pytest → 4367 passed / 26 skipped
+- 本地：`pytest -n 2`（通过/跳过数以当次运行日志为准）；`ruff check .` 全过
+- CI：ruff + SDK 矩阵 + Plugin WebUI + 全量 pytest（通过/跳过数见当次 CI 日志）
 - Acceptance：37 PASS / 0 FAIL
-- 架构门禁：`message_router.py` 627 行（上限 650）
+- 架构门禁：`message_router.py` 在上限 650 行内（当前实测 649 行，以 `wc -l` 为准）
 
 ## 支持边界（如实登记）
 

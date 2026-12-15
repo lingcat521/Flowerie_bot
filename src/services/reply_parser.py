@@ -41,7 +41,8 @@ def extract_multi_messages(text: str) -> Optional[List[str]]:
     msgs = data.get("messages")
     if not isinstance(msgs, list):
         return None
-    out = [str(m).strip() for m in msgs if str(m).strip()]
+    # 只接受字符串元素：None/dict/数字等非字符串不 str() 成 "None"/repr 发给用户
+    out = [m.strip() for m in msgs if isinstance(m, str) and m.strip()]
     return out or None
 
 def _line_end(text: str, position: int) -> int:
@@ -132,18 +133,22 @@ def parse_reply_content(content: str, config) -> Tuple[Optional[Any], Optional[s
     # 注意：空文本不在这里判 None（原语义：只有整条为空才返回 None，
     # 记忆行剥离后的空串仍返回 ''，避免把「只发记忆指令」误判成「没有回复」）
 
-    # 2) 文本分句（可选的表达增强，与标记无关）
+    # 2) 文本分句（可选的表达增强，与标记无关）；契约只有三条规则：
+    #    > SPLIT_REPLY_DISABLE_AT 整条发送不拆 / < SPLIT_REPLY_LOWER 按空格与标点拆 /
+    #    中间区间整条发送。整条发送不再套旧 MAX_REPLY_LENGTH 截断（否则 >100 仍变 40 字+"..."）。
     frags = None
     if getattr(config, "SPLIT_REPLY_ENABLED", False):
         lower = int(getattr(config, "SPLIT_REPLY_LOWER", 40) or 40)
+        disable_at = int(getattr(config, "SPLIT_REPLY_DISABLE_AT", 100) or 100)
         n = len(reply_content)
-        if n < lower:
+        if n <= disable_at and n < lower:
             _f = fragment_split(reply_content)
             if len(_f) > 1:
                 frags = _f
                 logger.debug("fragment_reply count=%d", len(_f))
-    if frags is None:
-        # >=lower: keep the legacy cap (MAX_REPLY_LENGTH + ellipsis)
+        # n > disable_at 或 lower <= n <= disable_at：整条发送（frags 保持 None）
+    else:
+        # 仅分句关闭时保留历史长度上限（MAX_REPLY_LENGTH + 省略号）
         max_len = int(getattr(config, "MAX_REPLY_LENGTH", 40) or 40)
         if len(reply_content) > max_len:
             reply_content = reply_content[:max_len] + "..."

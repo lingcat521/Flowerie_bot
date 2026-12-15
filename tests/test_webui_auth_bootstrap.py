@@ -9,30 +9,50 @@
 """
 import asyncio
 
+import pytest
+
 from src.config import Settings
 from src.repositories.settings_repository import SettingsRepository
-from src.services.config_service import ConfigService
+from src.services.config_service import ConfigService, is_hashed_password, verify_password
 from src.services.env_template import default_env_text
 from src.services.web_ui import WebUIServer
 from tests.test_config_service import FakeSettings
 from tests.test_web_ui import FakeRequest, _resp_data, _resp_text
 
 
-def _make(cfg_over=None):
-    import tempfile
-    tmp = tempfile.TemporaryDirectory()
-    repo = SettingsRepository(tmp.name + "/s.db")
-    cfg = FakeSettings(WEB_UI_USERNAME="admin", WEB_UI_PASSWORD="")
-    for k, v in (cfg_over or {}).items():
-        setattr(cfg, k, v)
-    svc = ConfigService(cfg, repo)
-    server = WebUIServer(cfg, svc)
-    return server, repo, cfg, tmp
+@pytest.fixture
+def make_server(tmp_path):
+    repos = []
+
+    def _make(cfg_over=None):
+        repo = SettingsRepository(str(tmp_path / ("s%d.db" % len(repos))))
+        cfg = FakeSettings(WEB_UI_USERNAME="admin", WEB_UI_PASSWORD="")
+        for k, v in (cfg_over or {}).items():
+            setattr(cfg, k, v)
+        svc = ConfigService(cfg, repo)
+        server = WebUIServer(cfg, svc)
+        repos.append(repo)
+        return server, repo, cfg
+
+    yield _make
+    for repo in repos:
+        try:
+            repo.close()
+        except Exception:  # noqa: BLE001 - 清理路径不抛
+            pass
+
+
+class _YieldingRequest(FakeRequest):
+    """json() 真正让出事件循环，让两个 /register 在 pre-check 之后交错。"""
+
+    async def json(self):
+        await asyncio.sleep(0)
+        return self._body
 
 
 # ---------- 未初始化 → 允许首次注册 ----------
-async def test_first_bootstrap_register_success():
-    server, repo, cfg, tmp = _make()
+async def test_first_bootstrap_register_success(make_server):
+    server, repo, cfg = make_server()
     assert server.config_service.admin_initialized() is False
     resp = await server._handle_register(FakeRequest(
         body={"username": "boss", "password": "newpass123"}))
@@ -41,7 +61,6 @@ async def test_first_bootstrap_register_success():
     # 注册后登录成功
     resp = await server._handle_login(FakeRequest(body={"username": "boss", "password": "newpass123"}))
     assert resp.status == 200
-    tmp.cleanup()
 
 
 async def test_generated_env_allows_first_registration(tmp_path):
@@ -61,8 +80,8 @@ async def test_generated_env_allows_first_registration(tmp_path):
 
 
 # ---------- 已初始化 → 公开注册永久关闭（核心绕过测试） ----------
-async def test_second_admin_rejected_after_bootstrap():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_second_admin_rejected_after_bootstrap(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     assert server.config_service.admin_initialized() is True
     # 攻击者不知道管理员密码：直接注册新账号 → 403（不再提供任何注册机会）
     resp = await server._handle_register(FakeRequest(
@@ -78,12 +97,11 @@ async def test_second_admin_rejected_after_bootstrap():
     # 原管理员仍可登录
     resp = await server._handle_login(FakeRequest(body={"username": "admin", "password": "secret123"}))
     assert resp.status == 200
-    tmp.cleanup()
 
 
-async def test_registration_disabled_after_bootstrap():
+async def test_registration_disabled_after_bootstrap(make_server):
     """Bootstrap 语义：一旦初始化，即使 .env 凭据后来被删（异常状态），也不重开注册。"""
-    server, repo, cfg, tmp = _make()
+    server, repo, cfg = make_server()
     assert server.config_service.admin_initialized() is False
     await server._handle_register(FakeRequest(
         body={"username": "boss", "password": "newpass123"}))
@@ -94,29 +112,36 @@ async def test_registration_disabled_after_bootstrap():
         body={"username": "hacker", "password": "newpass123"}))
     # admin_bootstrap 已置 initialized：注册仍然关闭（CAS 状态持久，不因凭据删除而重开）
     assert resp.status == 403
-    tmp.cleanup()
 
 
-async def test_registration_race_only_one_succeeds():
-    """两个并发 /register：原子 CAS 保证只有一个成功。"""
-    server, repo, cfg, tmp = _make()
+async def test_registration_race_only_one_succeeds(make_server):
+    """两个并发 /register：真正交错在 pre-check 与 CAS 之间，仍只有一个成功。"""
+    server, repo, cfg = make_server()
 
     async def try_register(name):
-        return await server._handle_register(FakeRequest(
+        return await server._handle_register(_YieldingRequest(
             body={"username": name, "password": "newpass123"}))
 
     results = await asyncio.gather(try_register("alpha"), try_register("beta"))
     statuses = sorted(r.status for r in results)
-    # 一个成功（200），另一个要么 CAS 冲突（400）要么注册已关闭（403）
-    assert statuses[0] == 200 and statuses[1] in (400, 403)
-    # 只创建了一个管理员凭据
+    # 两个请求都通过了 pre-check（yield 在 CAS 之前），第二个被 CAS/Bootstrap Lock 拒绝
+    assert statuses == [200, 400], statuses
     assert server.config_service.admin_initialized() is True
-    tmp.cleanup()
+    assert repo.get_bootstrap_state() == "initialized"
+    winner = repo.get_config("WEB_UI_USERNAME")
+    assert winner in ("alpha", "beta")
+    stored = repo.get_config("WEB_UI_PASSWORD")
+    assert is_hashed_password(stored) and verify_password("newpass123", stored)
+    # 只有一个管理员能够登录
+    for name, expected in (("alpha", winner == "alpha"), ("beta", winner == "beta")):
+        resp = await server._handle_login(FakeRequest(
+            body={"username": name, "password": "newpass123"}))
+        assert (resp.status == 200) is expected, (name, resp.status)
 
 
 # ---------- 面板注册页 ----------
-async def test_panel_register_page_closed_when_initialized():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_panel_register_page_closed_when_initialized(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     resp = await server._handle_panel_register_page(FakeRequest())
     text = await _resp_text(resp)
     assert "注册已关闭" in text
@@ -126,12 +151,11 @@ async def test_panel_register_page_closed_when_initialized():
         "username": "attacker", "password": "xxx123456"}))
     text = await _resp_text(resp)
     assert "注册已关闭" in text
-    tmp.cleanup()
 
 
 # ---------- 注销重置必须管理员（密码验证；未登录不能重置） ----------
-async def test_reset_requires_admin_authentication():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_reset_requires_admin_authentication(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     # 未登录（无 token）→ 重定向，不能重置
     resp = await server._handle_panel_unregister(FakeRequest(form={"password": "secret123"}))
     assert resp.status == 302
@@ -151,12 +175,11 @@ async def test_reset_requires_admin_authentication():
     resp = await server._handle_register(FakeRequest(
         body={"username": "reborn", "password": "newpass123"}))
     assert resp.status == 200
-    tmp.cleanup()
 
 
 # ---------- 登录态修改账号（唯一改密路径） ----------
-async def test_change_credentials_requires_auth_and_current_password():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_change_credentials_requires_auth_and_current_password(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     # 未登录 → 重定向
     resp = await server._handle_panel_change_credentials(FakeRequest(form={
         "username": "x", "password": "newpass123", "current_password": "secret123"}))
@@ -177,23 +200,21 @@ async def test_change_credentials_requires_auth_and_current_password():
     assert resp.status == 200
     resp = await server._handle_login(FakeRequest(body={"username": "admin", "password": "secret123"}))
     assert resp.status == 401
-    tmp.cleanup()
 
 
 # ---------- 迁移兼容：已有数据自动视为 INITIALIZED ----------
-async def test_legacy_data_migrated_to_initialized():
+async def test_legacy_data_migrated_to_initialized(make_server):
     """历史版本已有的注册账号（明文/哈希 .env 或 db）→ 升级后不开放注册。"""
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "legacy123"})
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "legacy123"})
     assert server.config_service.admin_initialized() is True
     resp = await server._handle_register(FakeRequest(
         body={"username": "attacker", "password": "xxx123456"}))
     assert resp.status == 403
-    tmp.cleanup()
 
 
 # ---------- 改密/注销后旧会话必须失效（黑盒：token 撤销） ----------
-async def test_change_credentials_invalidates_old_session():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_change_credentials_invalidates_old_session(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     resp = await server._handle_login(
         FakeRequest(body={"username": "admin", "password": "secret123"}))
     token = (await _resp_data(resp))["token"]
@@ -208,11 +229,10 @@ async def test_change_credentials_invalidates_old_session():
     # 新凭据可登录
     resp = await server._handle_login(FakeRequest(body={"username": "admin", "password": "newpass456"}))
     assert resp.status == 200
-    tmp.cleanup()
 
 
-async def test_unregister_invalidates_all_sessions():
-    server, repo, cfg, tmp = _make(cfg_over={"WEB_UI_PASSWORD": "secret123"})
+async def test_unregister_invalidates_all_sessions(make_server):
+    server, repo, cfg = make_server(cfg_over={"WEB_UI_PASSWORD": "secret123"})
     resp = await server._handle_login(
         FakeRequest(body={"username": "admin", "password": "secret123"}))
     token = (await _resp_data(resp))["token"]
@@ -223,4 +243,3 @@ async def test_unregister_invalidates_all_sessions():
     resp = await server._handle_panel(FakeRequest(cookies={"fb_token": token}))
     assert resp.status == 200  # 渲染登录页（未认证语义）
     assert "登录" in await _resp_text(resp)
-    tmp.cleanup()

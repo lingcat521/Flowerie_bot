@@ -78,8 +78,13 @@ def test_ns_actions_are_explicit(action, payload):
     mgr = PluginManager(config=_Cfg(), repository=_Repo())
     r = asyncio.run(mgr._run_action("p", action, payload))
     assert r.get("ok") is False, f"{action} 不应 ok"
-    assert r.get("error"), f"{action} 必须有错误说明"
-    assert "脚本" not in r.get("error", "") or True  # 错误必须是确定性文本
+    err = r.get("error")
+    assert isinstance(err, str) and err.strip(), f"{action} 必须有错误说明"
+    assert "脚本" not in err, f"{action} 错误文案含非确定性脚本描述: {err!r}"
+    # 确定性：同一动作在同等输入下必须返回完全一致的错误文本
+    mgr2 = PluginManager(config=_Cfg(), repository=_Repo())
+    r2 = asyncio.run(mgr2._run_action("p", action, payload))
+    assert r2.get("error") == err, f"{action} 错误文本应确定且可复现"
 
 
 def test_gap_sdk_modules_importable():

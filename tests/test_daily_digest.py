@@ -4,8 +4,6 @@
 deqne checkpoint 落地与渲染、txt 导出、失败保留缓冲、quiet 群跳过。
 全部用假对象（无真实网络），符合 CI 单元层口径。"""
 import os
-import pathlib
-import tempfile
 import time
 from types import SimpleNamespace
 
@@ -48,9 +46,7 @@ class _FakeCtx:
             self.checkpoints[gid] = text
 
 
-def _make(tmp_path=None, ai=None, export_dir=""):
-    if tmp_path is None:
-        tmp_path = pathlib.Path(tempfile.mkdtemp())
+def _make(tmp_path, ai=None, export_dir=""):
     cfg = SimpleNamespace(**{k: v for k, v in vars(_FakeCfg).items()
                              if not k.startswith("_")})
     cfg.DIGEST_EXPORT_DIR = export_dir or ""
@@ -96,15 +92,15 @@ def test_is_shrunk():
 
 # ---------- 缓冲 ----------
 
-def test_buffer_skips_blank_and_caps():
-    cfg, svc, store = _make(None)
+def test_buffer_skips_blank_and_caps(tmp_path):
+    cfg, svc, store = _make(tmp_path)
     svc.record_message(1, 10, "   ")  # 空文本不入缓冲
     _feed(svc, group_id=1, n=60)      # 超缓冲上限 50
     assert svc.buffered_count(1) == 50
 
 
-async def test_quiet_group_skipped():
-    cfg, svc, store = _make(None)
+async def test_quiet_group_skipped(tmp_path):
+    cfg, svc, store = _make(tmp_path)
     _feed(svc, n=2)  # 不足 min_messages=3
     stats = await svc.run_once(now=time.time())
     assert stats["groups_processed"] == 0
@@ -133,10 +129,10 @@ async def test_digest_lands_three_places(tmp_path):
     assert svc.buffered_count(100) == 0
 
 
-async def test_prior_checkpoint_is_merged_into_prompt():
+async def test_prior_checkpoint_is_merged_into_prompt(tmp_path):
     """嵌套合并语义：已有摘要必须作为 PRIOR 传给模型（连续运行不堆叠）。"""
     ai = _FakeAI()
-    cfg, svc, store = _make(None, ai=ai)
+    cfg, svc, store = _make(tmp_path, ai=ai)
     store.save(100, "2026-10-22", frame_summary("旧摘要：群里约定周末吃火锅"))
     _feed(svc, n=5)
     await svc.run_once(now=time.time())
@@ -146,11 +142,11 @@ async def test_prior_checkpoint_is_merged_into_prompt():
     assert "PRIOR" in prompt or "既往" in prompt
 
 
-async def test_not_shrunk_rejected_and_buffer_kept():
+async def test_not_shrunk_rejected_and_buffer_kept(tmp_path):
     """收敛检查：摘要更长则拒写且缓冲保留（下轮重试）。"""
     long_reply = "x" * 3000
     ai = _FakeAI(reply=long_reply)
-    cfg, svc, store = _make(None, ai=ai)
+    cfg, svc, store = _make(tmp_path, ai=ai)
     _feed(svc, n=5)  # 渲染后远短于 3000
     stats = await svc.run_once(now=time.time())
     assert stats["groups_failed"] == 1
@@ -160,20 +156,20 @@ async def test_not_shrunk_rejected_and_buffer_kept():
     assert row is None  # 没写脏库
 
 
-async def test_ai_failure_keeps_buffer():
+async def test_ai_failure_keeps_buffer(tmp_path):
     class _BoomAI:
         async def chat_once(self, *a, **k):
             raise RuntimeError("provider down")
-    cfg, svc, store = _make(None, ai=_BoomAI())
+    cfg, svc, store = _make(tmp_path, ai=_BoomAI())
     _feed(svc, n=5)
     stats = await svc.run_once(now=time.time())
     assert stats["groups_failed"] == 1 and svc.buffered_count(100) == 5
 
 
-async def test_new_digest_replaces_old_checkpoint():
+async def test_new_digest_replaces_old_checkpoint(tmp_path):
     """merge 语义：第二轮摘要覆盖第一轮（deque/库里永远只有一份）。"""
     ai = _FakeAI("第一轮摘要")
-    cfg, svc, store = _make(None, ai=ai)
+    cfg, svc, store = _make(tmp_path, ai=ai)
     _feed(svc, n=4, prefix="day1")
     await svc.run_once(now=time.time())
     first = store.load(100)[1]
@@ -187,8 +183,8 @@ async def test_new_digest_replaces_old_checkpoint():
     assert len(store.load_all()) == 1
 
 
-def test_restore_checkpoints():
-    cfg, svc, store = _make(None)
+def test_restore_checkpoints(tmp_path):
+    cfg, svc, store = _make(tmp_path)
     store.save(100, "2026-10-22", "cp-100")
     store.save(200, "2026-10-22", "cp-200")
     ctx = _FakeCtx()

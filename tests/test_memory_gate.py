@@ -1,7 +1,5 @@
 """MEMORY_ENABLED gate 回归：关闭时不读/写长期记忆（参数曾丢失——CI 黑盒抓出）。"""
 import asyncio
-import os
-import tempfile
 
 from src.services.memory_manager import MemoryManager
 
@@ -46,15 +44,14 @@ class StubRepo:
         pass
 
 
-def make_mgr(enabled):
-    fd, db = tempfile.mkstemp(suffix=".db")
-    os.close(fd)
+def make_mgr(tmp_path, enabled):
+    db = str(tmp_path / "memory.db")
     repo = StubRepo()
     return MemoryManager(db, 0, None, 30, repository=repo, memory_enabled=enabled), repo
 
 
-def test_disabled_skips_reads_and_writes():
-    mm, repo = make_mgr(False)
+def test_disabled_skips_reads_and_writes(tmp_path):
+    mm, repo = make_mgr(tmp_path, False)
     assert mm.get_memory_context(1, 2) == ""
     assert repo.calls == []                      # 未读
     asyncio.run(mm.append_memory_text(1, 2, "我喜欢奶茶"))
@@ -62,8 +59,8 @@ def test_disabled_skips_reads_and_writes():
     mm.close()
 
 
-def test_enabled_reads_and_writes():
-    mm, repo = make_mgr(True)
+def test_enabled_reads_and_writes(tmp_path):
+    mm, repo = make_mgr(tmp_path, True)
     from src.repositories.base import MemoryNote
     mm.repository.notes = [MemoryNote(text="奶茶", user_id=1, group_id=2)]
     mm.get_memory_context(1, 2)

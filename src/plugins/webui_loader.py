@@ -93,9 +93,25 @@ def guess_mime(path: str) -> str:
 
 
 def static_root(webui_root: str, declared: Optional[str]) -> str:
-    """静态资源根目录：manifest 的 `web_ui.static`（默认 "static"），同样要过路径校验。"""
+    """静态资源根目录：manifest 的 `web_ui.static`（默认 "static"），同样要过路径校验。
+
+    必须校验真实位置与符号链接：static 根本身是指向宿主目录的符号链接时，
+    resolve_within() 会把 realpath(root) 当作信任边界，导致任意宿主文件被读出。
+    """
     rel = str(declared or "static").strip() or "static"
-    parts = rel.split("/")
-    if any(p in ("", ".", "..") for p in parts) or rel.startswith("/") or "\\" in rel:
+    if (rel.startswith(("/", "\\")) or "\\" in rel or "\x00" in rel
+            or len(rel) > 200):
         raise PluginWebuiPathError("web_ui.static 非法：%r" % declared)
-    return os.path.join(webui_root, rel)
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") or p.startswith(".") for p in parts):
+        raise PluginWebuiPathError("web_ui.static 非法：%r" % declared)
+    base = os.path.realpath(webui_root)
+    cur = base
+    for part in parts:
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise PluginWebuiPathError("web_ui.static 不能包含符号链接：%r" % declared)
+    real = os.path.realpath(cur)
+    if real == base or not real.startswith(base + os.sep):
+        raise PluginWebuiPathError("web_ui.static 越出插件 WebUI 根目录：%r" % declared)
+    return cur

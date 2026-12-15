@@ -436,6 +436,12 @@ def load_component(app_dir: str, name: str) -> ComponentInfo:
     else:
         try:
             info.manifest = PluginManifest.load(manifest_path)
+            if info.manifest.id != name:
+                # 组件目录名 / 应用清单组件键 / manifest.id 必须一致，否则打包路径与运行身份错位
+                info.errors.append(CheckIssue(
+                    KIND_BAD_MANIFEST, SEV_ERROR, name, field="manifest.id",
+                    message="manifest.id=%r 与组件目录名/组件键 %r 不一致"
+                            % (info.manifest.id, name)))
             if info.manifest.api_version != "1":
                 info.errors.append(CheckIssue(KIND_BAD_MANIFEST, SEV_ERROR, name,
                                               field="manifest.api_version",
@@ -567,9 +573,16 @@ def _check_bindings_and_contracts(spec: ParsedAppSpec, components: Dict[str, Com
                 field="bindings[%d]" % i, method=service, message=detail))
 
     # 2) 契约不一致：requires 的方法不在（绑定 provider 的）provides 同名声明里
-    binding_by_service: Dict[str, Dict[str, Any]] = {}
+    #    绑定按 (consumer, service, major) 精确匹配：不同 consumer 可绑定同一服务到不同 provider
+    bindings_by_key: Dict[Tuple[str, str, int], List[Dict[str, Any]]] = {}
     for binding in spec.bindings:
-        binding_by_service.setdefault(str(binding.get("service") or ""), binding)
+        consumer = str(binding.get("consumer") or "")
+        service = str(binding.get("service") or "")
+        try:
+            major = int(binding.get("major"))
+        except (TypeError, ValueError):
+            major = 0
+        bindings_by_key.setdefault((consumer, service, major), []).append(binding)
     for name, info in components.items():
         if info.services is None:
             continue
@@ -579,7 +592,8 @@ def _check_bindings_and_contracts(spec: ParsedAppSpec, components: Dict[str, Com
                 major = int(req.get("major") or 0)
             except (TypeError, ValueError):
                 major = 0
-            binding = binding_by_service.get(service)
+            matches = bindings_by_key.get((name, service, major)) or []
+            binding = matches[0] if matches else None
             provider_name = str((binding or {}).get("provider") or "")
             provider = components.get(provider_name)
             if provider is None:

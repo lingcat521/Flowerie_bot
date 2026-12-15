@@ -57,32 +57,48 @@ WORKSPACE_PRESENTATION = {
 
 
 def workspace_page_kind(path: str) -> str:
-    parts = path.strip("/").split("/")
+    """按固定路由段位识别页面类型（/panel/platforms/{pid} 的 pid 是用户数据，不参与关键字匹配）。"""
+    parts = [part for part in str(path or "").strip("/").split("/") if part]
+    if not parts:
+        return "platform"
     last = parts[-1]
     if path == "/panel/x" or last == "studio":
         return "x-studio"
     if last == "workflows":
         return "workflows"
-    if last == "business" and len(parts) == 6 and parts[2] in {"qq", "wechat", "instagram", "feishu"}:
-        return parts[2] + "-business"
-    if "apps" in parts:
-        if last == "apps":
-            return "apps"
-        if last == "install":
-            return "apps"
-        section = parts[3] if len(parts) > 3 else ""
-        return section if section in ("upgrade", "rollback", "scope", "uninstall") else "app-detail"
-    if "system" in parts:
-        return "system"
-    if "accounts" in parts:
-        if last == "accounts":
+    if len(parts) >= 3 and parts[0] == "panel" and parts[1] == "platforms":
+        pid = parts[2]
+        if len(parts) == 3:
+            return "account-new" if pid == "new" else "platform"
+        if parts[3] != "accounts":
+            return "platform"
+        if len(parts) == 4:
             return "account-picker"
-        if last == "new":
-            return "connection-new" if "connections" in parts else "account-new"
-        for key in ("diagnostics", "connections", "config", "chats"):
-            if key in parts:
-                return key
-        return "account-overview"
+        if len(parts) == 5:
+            return "account-new" if parts[4] == "new" else "account-overview"
+        section = parts[5]
+        if section == "connections" and len(parts) >= 7 and parts[6] == "new":
+            return "connection-new"
+        if section == "business":
+            return f"{pid}-business" if pid in {"qq", "wechat", "instagram", "feishu"} else "platform"
+        return {
+            "overview": "account-overview",
+            "chats": "chats",
+            "connections": "connections",
+            "diagnostics": "diagnostics",
+            "config": "config",
+        }.get(section, "account-overview")
+    if len(parts) >= 2 and parts[0] == "panel" and parts[1] == "apps":
+        if len(parts) == 2:
+            return "apps"
+        if len(parts) == 3:
+            return "apps" if parts[2] == "install" else "app-detail"
+        section = parts[3]
+        return section if section in ("upgrade", "rollback", "scope", "uninstall") else "app-detail"
+    if len(parts) >= 2 and parts[0] == "panel" and parts[1] == "system":
+        return "system"
     if last == "new":
         return "account-new"
-    return "overview" if last == "overview" else "platform"
+    if last == "overview":
+        return "overview"
+    return "platform"

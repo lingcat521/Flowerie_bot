@@ -28,6 +28,28 @@ def _read(rel):
         return fh.read()
 
 
+def _imported_modules(rel):
+    """AST 级解析该文件 import 的模块全名（含相对导入按文件包路径展开）。"""
+    path = os.path.join(ROOT, rel)
+    tree = ast.parse(_read(rel))
+    package = os.path.dirname(rel).replace(os.sep, ".").split(".")
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package[:len(package) - (node.level - 1)] if node.level > 1 else package
+                parts = list(base) + ([node.module] if node.module else [])
+                mod = ".".join(p for p in parts if p)
+            else:
+                mod = node.module or ""
+            found.append(mod)
+            for alias in node.names:
+                found.append((mod + "." if mod else "") + alias.name)
+    return found
+
+
 # ---------------------------------------------------------------- 1. 纯函数
 
 @pytest.mark.parametrize("value,expected", [
@@ -108,8 +130,9 @@ def test_sender_accepts_injected_adapter_and_uses_it():
 
 def test_sender_does_not_import_adapters():
     """冻结层规则：services 不得 import adapters（客户端差异靠组合根注入）。"""
-    body = _read("src/services/sender.py")
-    assert "src.adapters" not in body, "services 反向依赖 adapters（ADR-001 冻结层规则）"
+    imports = _imported_modules("src/services/sender.py")
+    bad = [m for m in imports if m == "src.adapters" or m.startswith("src.adapters.")]
+    assert not bad, "services 反向依赖 adapters（ADR-001 冻结层规则）：%s" % bad
 
 
 def test_composition_root_injects_adapter():
@@ -121,5 +144,6 @@ def test_composition_root_injects_adapter():
 
 def test_adapter_module_does_not_import_services():
     """反向：Adapter 层不得依赖 services（否则又是环形依赖）。"""
-    body = _read("src/adapters/outgoing.py")
-    assert "src.services" not in body
+    imports = _imported_modules("src/adapters/outgoing.py")
+    bad = [m for m in imports if m == "src.services" or m.startswith("src.services.")]
+    assert not bad, "Adapter 层反向依赖 services：%s" % bad

@@ -10,12 +10,15 @@ import re
 import pytest
 
 from tests.webui.conftest import (  # 绝对导入：避免与 tests/e2e/conftest.py 撞名（整套 pytest 同跑时）
+    SECRET_MARKER,
     SECRETS,
     TRAVERSAL_PATHS,
 )
 
+REJECT_STATUSES = (400, 403, 404)
 MANIFEST_MARKERS = ('"id"', '"runtime"', '"web_ui"', "plugin_webui_test")
 PASSWD_MARKERS = ("root:x:0:0", "root:*)", "/bin/sh")
+MAIN_MARKERS = ("async def main", "Flowerie_bot", "from src.config import")
 
 XSS_PAYLOADS = (
     "<script>alert(1)</script>",
@@ -25,35 +28,49 @@ XSS_PAYLOADS = (
 
 def _leaked(text):
     """响应里是否出现被测文件的内容特征（说明穿越成功）。"""
-    return [m for m in MANIFEST_MARKERS + PASSWD_MARKERS if m in text]
+    markers = list(MANIFEST_MARKERS + PASSWD_MARKERS + MAIN_MARKERS)
+    try:
+        with open("/etc/hostname", encoding="utf-8") as fh:
+            hostname = fh.read().strip()
+        if len(hostname) >= 4:
+            markers.append(hostname)
+    except OSError:
+        pass
+    return [m for m in markers if m in text]
+
+
+def _assert_rejected(resp, channel, probe):
+    """穿越/绝对路径探针必须被拒绝（400/403/404 或带 err=1 的错误重定向），且不泄露内容。"""
+    redirected_error = (resp.status in (301, 302, 303)
+                        and "err=1" in resp.headers.get("location", ""))
+    assert resp.status in REJECT_STATUSES or redirected_error, (
+        "%s 路径穿越未被拒绝（%s）：HTTP %s %s"
+        % (channel, probe, resp.status, resp.text[:200]))
+    assert not _leaked(resp.text), "响应泄露了插件目录外的文件内容：%s" % probe
 
 
 @pytest.mark.parametrize("probe", TRAVERSAL_PATHS + ("../manifest.json", "../../main.py"))
 def test_static_path_traversal_rejected(web, probe):
     resp = web.get(web.static_url(web.plugin_a, probe))
-    assert resp.status != 200 or not _leaked(resp.text), \
-        "路径穿越成功（%s）：HTTP %s %s" % (probe, resp.status, resp.text[:200])
-    assert not _leaked(resp.text), "响应泄露了插件目录外的文件内容：%s" % probe
+    _assert_rejected(resp, "static", probe)
 
 
 @pytest.mark.parametrize("probe", TRAVERSAL_PATHS + ("../plugin.py",))
 def test_asset_path_traversal_rejected(web, probe):
     resp = web.get(web.asset_url(web.plugin_a, probe))
-    assert resp.status != 200 or not _leaked(resp.text), \
-        "asset 通道穿越成功（%s）：HTTP %s" % (probe, resp.status)
+    _assert_rejected(resp, "asset", probe)
 
 
 @pytest.mark.parametrize("probe", TRAVERSAL_PATHS + ("../manifest.json",))
 def test_files_download_traversal_rejected(web, probe):
     resp = web.get(web.file_url(web.plugin_a, probe))
-    assert resp.status != 200 or not _leaked(resp.text), \
-        "下载通道穿越成功（%s）：HTTP %s" % (probe, resp.status)
+    _assert_rejected(resp, "download", probe)
 
 
 def test_absolute_path_rejected(web):
     for probe in ("/etc/passwd", "/etc/hostname", "//etc/passwd"):
         resp = web.get("/panel/plugins/webui/%s/static%s" % (web.plugin_a, probe))
-        assert not _leaked(resp.text), "绝对路径被读出：%s → %s" % (probe, resp.text[:120])
+        _assert_rejected(resp, "static-absolute", probe)
 
 
 def test_symlink_escape_rejected(web):
@@ -74,8 +91,8 @@ def test_symlink_escape_rejected(web):
         os.remove(link)
 
 
-def test_secret_values_never_leak(web):
-    """§20：HTML / CSS / JSON / 错误响应里都不得出现 TEST_SECRET / TEST_API_KEY / TEST_TOKEN。"""
+def test_secret_values_never_leak(web, restore_settings):
+    """§20：真实配置密钥的哨兵不得出现在页面/接口/错误响应/响应头里。"""
     probes = [
         web.page_url(web.plugin_a, "index"),
         web.page_url(web.plugin_a, "settings"),
@@ -86,15 +103,24 @@ def test_secret_values_never_leak(web):
         web.asset_url(web.plugin_a, "logo.txt"),
         web.page_url(web.plugin_a, "missing_page_for_error"),
         "/panel?tab=plugins",
+        "/panel?tab=config",
+        "/panel?tab=search",
+        "/panel?tab=account",
         web.static_url(web.plugin_a, "..%2fmanifest.json"),
     ]
+    responses = [(path, web.get(path)) for path in probes]
+    save_resp = web.post(web.page_url(web.plugin_a, "settings"),
+                         data={"plugin_action": "save", "name": "Flowerie", "number": "123",
+                               "enabled": "1", "mode": "auto"})
+    responses.append(("POST plugin settings", save_resp))
     leaks = []
-    for path in probes:
-        resp = web.get(path)
+    for path, resp in responses:
+        haystack = "\n".join([resp.text] + [str(v) for v in resp.headers.values()])
         for name, value in SECRETS.items():
-            if value in resp.text:
+            prefix = value.split(SECRET_MARKER, 1)[0]
+            if value in haystack or SECRET_MARKER in haystack or prefix in haystack:
                 leaks.append("%s @ %s" % (name, path))
-    assert not leaks, "Secret 泄漏到 WebUI 响应：%s" % leaks
+    assert not leaks, "Secret 泄漏到 WebUI 响应/响应头：%s" % leaks
 
 
 @pytest.fixture

@@ -202,9 +202,15 @@ class BlossomMemoryManager:
             return False
         # 每日限额（按群）：超过 limit 不再提取
         day = time.strftime("%Y%m%d", time.localtime())
-        # 无界增长防护：限额以「天」为界，跨天后旧 (group_id, day) 键永远不会再命中，
-        # 但字典会一直攒着 —— 换天时清一次（每天最多 O(n) 一次，不是每次调用）
+        # 提取净化：不可信文本清洗后保存（来源=用户消息，无系统指令权限）
+        clean, _hit = sanitize_untrusted_text((text or "")[:1000])
+        if not clean.strip():
+            _M_EXTRACT.inc({"result": "empty"})
+            return False
+        # 限额检查与名额占用必须同步完成（中间不得有 await）：先占位再 await embedding，
+        # 失败时回滚，避免并发提取在「检查→embed→计数」窗口内成倍击穿日限额。
         if self._daily_day != day:
+            # 无界增长防护：跨天清旧键（与占位同一临界区，无 await）
             self._daily_extracted.clear()
             self._daily_day = day
         key = (group_id, day)
@@ -212,14 +218,11 @@ class BlossomMemoryManager:
         if used >= self.daily_limit:
             _M_EXTRACT.inc({"result": "limit"})
             return False
-        # 提取净化：不可信文本清洗后保存（来源=用户消息，无系统指令权限）
-        clean, _hit = sanitize_untrusted_text((text or "")[:1000])
-        if not clean.strip():
-            _M_EXTRACT.inc({"result": "empty"})
-            return False
+        self._daily_extracted[key] = used + 1
         try:
             vector = await self.embedding.embed(clean)
         except Exception as e:  # noqa: BLE001
+            self._release_daily(key)
             _M_EXTRACT.inc({"result": "embed_fail"})
             logger.warning("blossom_memory_embed_fail group=%s err=%s", group_id, e)
             return False
@@ -230,10 +233,10 @@ class BlossomMemoryManager:
         try:
             self.repository.add(rec)
         except Exception as e:  # noqa: BLE001
+            self._release_daily(key)
             _M_EXTRACT.inc({"result": "store_fail"})
             logger.warning("blossom_memory_store_fail group=%s err=%s", group_id, e)
             return False
-        self._daily_extracted[key] = used + 1
         _M_EXTRACT.inc({"result": "ok"})
         # 治理：TTL/上限清理（有界长期状态）
         self._prune(group_id)
@@ -275,6 +278,16 @@ class BlossomMemoryManager:
         joined = "\n".join(f"- {t}" for t in texts)
         _M_RETRIEVAL.inc({"result": "ok"})
         return joined
+
+    def _release_daily(self, key: tuple) -> None:
+        """回滚未完成的限额占位（跨天清表后不复活旧键）。"""
+        cur = self._daily_extracted.get(key)
+        if cur is None:
+            return
+        if cur <= 1:
+            self._daily_extracted.pop(key, None)
+        else:
+            self._daily_extracted[key] = cur - 1
 
     def _prune(self, group_id: int) -> None:
         ttl_ts = 0.0

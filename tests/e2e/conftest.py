@@ -47,7 +47,7 @@ def webui_server(e2e_root):
     try:
         yield handle
     finally:
-        handle.stop()
+        handle.cleanup()
 
 
 @pytest.fixture(scope="session")
@@ -88,7 +88,7 @@ def chain_runner(e2e_root):
     finally:
         for handle, _ids in cache.values():
             if handle is not None:
-                handle.stop()
+                handle.cleanup()
 
 
 # --------------------------------------------------------------------- 浏览器

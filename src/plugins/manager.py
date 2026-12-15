@@ -28,7 +28,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import httpx
 
 from src.config import build_legacy_mcp_auth, parse_mcp_servers
-from src.core.reply_splitter import fragment_split
 from src.plugins import comm
 from src.plugins.action_ai_memory import AiMemoryActionsMixin
 from src.plugins.action_comm import SendActionsMixin
@@ -146,6 +145,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         self._legacy_hop: Dict[str, int] = {}
         #: pid -> 新通道服务端维护的在途调用深度栈（不信任插件自报 hop_count）
         self._comm_depth: Dict[str, List[int]] = {}
+        #: (pid, trace_id) -> 该插件最近一次收到的事件 hop（有界缓存；同 trace 续发沿用深度）
+        self._event_hop_seen: Dict[Tuple[str, str], int] = {}
         self._started = False
         # 本实例（bot）已发送的 message_id 记录：插件只能撤回这些消息（防删他人消息）
         self._sent_message_ids: list = []
@@ -407,6 +408,13 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                     if record["entry"] in known:
                         self._mark_status(record["entry"], "invalid")
                 continue
+            if str(record.get("entry") or "") != manifest.id:
+                # 目录名必须与 manifest.id 一致：enable/refresh/uninstall 都按 plugins/<id>
+                # 定位目录，允许不一致会导致注册后永远找不到目录（也无法卸载）。
+                logger.warning("plugin_discover_invalid dir=%s reason=directory name != manifest id %s",
+                               record.get("entry"), manifest.id,
+                               extra={"event": "plugin_invalid"})
+                continue
             if manifest.id in known or manifest.id in discovered:
                 continue
             self.repository.upsert_plugin({
@@ -476,6 +484,15 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
     def _register_installed(self, manifest: PluginManifest, source: str) -> Tuple[bool, str]:
         existing = self.repository.get_plugin(manifest.id)
         if existing:
+            # 安装器已把新文件落盘到 plugins_dir/<id>；注册表冲突时回滚本次目录，
+            # 避免被拒绝的安装包覆盖/占据磁盘并继承旧注册行的审批权限。
+            _safe_id = os.path.basename(str(manifest.id or ""))
+            install_root = str(getattr(self.installer, "plugins_dir", self._plugin_dir()))
+            if _PLUGIN_ID_RE.fullmatch(_safe_id):
+                base = os.path.realpath(install_root)
+                target = os.path.realpath(os.path.join(base, _safe_id))
+                if os.path.commonpath([base, target]) == base and os.path.isdir(target):
+                    shutil.rmtree(target, ignore_errors=True)
             return False, f"插件 {manifest.id} 已存在于注册表（请先卸载）"
         self.repository.upsert_plugin({
             "id": manifest.id, "manifest_json": manifest.to_json(),
@@ -513,6 +530,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         row = self.repository.get_plugin(plugin_id)
         if row is None:
             return False, "插件不存在"
+        self._scheduler.cancel_for(plugin_id)
         self._stop_runtime(plugin_id)
         self._manifest_cache.pop(plugin_id, None)
         self._manifest_raw.pop(plugin_id, None)
@@ -603,6 +621,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
         row = self.repository.get_plugin(plugin_id)
         if row is None:
             return False, "插件不存在"
+        self._scheduler.cancel_for(plugin_id)
         self._stop_runtime(plugin_id)
         self.repository.upsert_plugin({
             "id": plugin_id, "manifest_json": row["manifest_json"],
@@ -744,17 +763,15 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             # 路由表里保留这个实例并把状态置为 stopped：调用方拿到的是
             # PLUGIN_UNAVAILABLE（插件停用）而不是 PLUGIN_NOT_FOUND（插件不存在）——§十七 区分这两者
             rt.status = "stopped"
-            # 同步关掉子进程 transport **再**调度异步 shutdown：
-            # 这里是即发即忘（无运行中循环时协程根本不会被执行），若把关闭留给
-            # rt.shutdown() → _cleanup()，transport 就可能活到事件循环关闭之后才被 GC，
-            # BaseSubprocessTransport.__del__ 会抛 "RuntimeError: Event loop is closed"。
-            rt.close_transport_now()
-            # 保存引用：任务必须有人收（它对应的 runtime 已从 _runtimes 摘除，
-            # manager.shutdown() 的循环看不到它）
+            # 先调度优雅 shutdown（会发 shutdown 请求让插件执行 on_shutdown 再清理）；
+            # 只有在没有运行中事件循环、协程根本无法执行时，才同步关 transport 兜底，
+            # 避免 transport 活到事件循环关闭后才被 GC 报 "Event loop is closed"。
             task = asyncio_create_task(rt.shutdown())
             if task is not None:
                 self._shutdown_tasks.add(task)
                 task.add_done_callback(self._shutdown_tasks.discard)
+            else:
+                rt.close_transport_now()
 
     def _mark_status(self, plugin_id: str, status: str) -> None:
         row = self.repository.get_plugin(plugin_id)
@@ -931,7 +948,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                 if not okay:
                     return False
                 if isinstance(match.get("args"), (list, tuple)) and match.get("args"):
-                    if len(cmd_args) < len(match["args"]):
+                    expected = [str(a) for a in match["args"]]
+                    if len(cmd_args) < len(expected) or cmd_args[:len(expected)] != expected:
                         return False
                 continue
             elif key == "args":
@@ -1070,10 +1088,44 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             event.setdefault("event_id", comm.new_call_id())
             event.setdefault("trace_id", comm.new_trace_id())
             caller_stack = self._comm_depth.get(plugin_id) or []
-            event["hop_count"] = max(caller_stack) if caller_stack else 0
+            trace_key = str(event.get("trace_id") or "")
+            seen_hop = self._event_hop_seen.get((plugin_id, trace_key), 0) if trace_key else 0
+            base_hop = max(max(caller_stack) if caller_stack else 0, seen_hop)
+            event["hop_count"] = base_hop
             event.setdefault("payload", {})
             event.setdefault("metadata", {})
-            return await self._comm_bus.emit(plugin_id, event, approved=approved)
+            # 事件转发同样计入服务端 hop 栈：接收方在 await 投递期间 emit 时，
+            # base_hop 取到 next_hop(base)，A↔B 事件互发最终触发 PLUGIN_CALL_LOOP。
+            pushed = comm.next_hop(base_hop)
+            stacks = []
+            target_pids = []
+            for inst in self._comm_router.all_instances():
+                if inst.plugin_id == plugin_id:
+                    continue
+                target_pids.append(inst.plugin_id)
+                stack = self._comm_depth.setdefault(inst.plugin_id, [])
+                stack.append(pushed)
+                stacks.append((inst.plugin_id, stack))
+            try:
+                result = await self._comm_bus.emit(plugin_id, event, approved=approved)
+            finally:
+                for pid, stack in stacks:
+                    try:
+                        stack.remove(pushed)
+                    except ValueError:
+                        pass
+                    if not stack:
+                        self._comm_depth.pop(pid, None)
+            if trace_key and isinstance(result, dict) and result.get("ok"):
+                failed = {str(f.get("plugin_id") or "")
+                          for f in (result.get("failed") or []) if isinstance(f, dict)}
+                for pid in set(target_pids):
+                    if pid in failed:
+                        continue
+                    if len(self._event_hop_seen) >= 512:
+                        self._event_hop_seen.pop(next(iter(self._event_hop_seen)), None)
+                    self._event_hop_seen[(pid, trace_key)] = pushed
+            return result
         return await self._comm_bus.cancel(
             plugin_id, str((args or {}).get("request_id") or ""),
             str((args or {}).get("reason") or ""))
@@ -1126,7 +1178,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
 
     # ---------- v2.1 缺口池：消息/好友语义（本地实现 + 受控 not supported） ----------
     _MSG_FRIEND_EXT = frozenset({"edit_message", "forward_message", "split_message",
-                                        "merge_message", "favorite_message", "mark_message",
+                                 "split_reply",
+                                 "merge_message", "favorite_message", "mark_message",
                                         "read_status", "search_message", "quote_chain",
                                         "friend_detail", "friend_remark", "friend_delete",
                                         "friend_group", "friend_category", "friend_online"})
@@ -1402,8 +1455,9 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                     "api_version": mf.api_version, "declarations": bool(mf.declarations)}
         if action == "plugin_health":
             rt = self._runtimes.get(plugin_id)
+            proc = getattr(rt, "proc", None)
             return {"ok": True, "running": rt is not None,
-                    "pid": getattr(rt, "process", None) and getattr(rt.process, "pid", None),
+                    "pid": proc.pid if proc is not None else None,
                     "status": "running" if rt else "stopped"}
         if action == "plugin_config":
             try:
@@ -1510,7 +1564,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             p2 = dict(payload)
             p2["key"] = f"tag:{p2.get('key') or p2.get('name') or ''}"
             p2["value"] = p2.get("value") or "1"
-            return await self._sender_forward(plugin_id, "kv_set", p2)
+            return await self._run_action(plugin_id, "kv_set", p2)
         if action in ("memory_search", "memory_semantic"):
             mm = self.blossom_memory
             if mm is None:
@@ -1647,7 +1701,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
 
     async def _ext_ai(self, plugin_id: str, action: str, payload: dict) -> dict:
         """AI 语义（真实现：复用生产 AiClient/Vision/花语客户端/指标/预算配置）。"""
-        ai = getattr(self, "ai_client", None)
+        ai = getattr(self, "_ai_client", None)
         cfg = self.config
         if action == "ai_models":
             names = {}
@@ -1774,7 +1828,12 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
               "image_screenshot", "audio_info", "video_info"}
         if action in NS:
             return {"ok": False, "error": f"{action}: 网关 v1 无对应能力（not supported）"}
-        alias = {"reaction": "react", "emoji": "react", "like": "like"}
+        if action == "emoji":
+            p2 = dict(payload)
+            if p2.get("react_type") is None and p2.get("emoji") is not None:
+                p2["react_type"] = p2["emoji"]
+            return await self._sender_forward(plugin_id, "react", p2)
+        alias = {"reaction": "react", "like": "like"}
         if action in alias:
             return await self._sender_forward(plugin_id, alias[action], payload)
         if action == "poke":
@@ -1915,7 +1974,7 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             if not text.strip():
                 return {"ok": False, "error": "split_reply: text 不能为空"}
             limit = max(1, min(2000, int(payload.get("limit", 40) or 40)))
-            segs = fragment_split(text)
+            segs = self._split_reply_text(text, limit)
             if not segs:
                 return {"ok": False, "error": "split_reply: 切分结果为空"}
             return {"ok": True, "segments": segs, "count": len(segs), "limit": limit}
@@ -1975,6 +2034,29 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
             except Exception as e:  # noqa: BLE001
                 return {"ok": False, "error": f"friend_detail: {type(e).__name__}: {e}"}
         return {"ok": False, "error": f"{action}: 未知语义"}
+
+    @staticmethod
+    def _split_reply_text(text: str, limit: int) -> List[str]:
+        """边界感知切分（段长 ≤ limit，内容零丢失）：换行→句尾标点→逗号→空格→硬切。"""
+        if len(text) <= limit:
+            return [text] if text else []
+        segs: List[str] = []
+        rest = text
+        while len(rest) > limit:
+            window = rest[:limit]
+            cut = 0
+            for seps in ("\n", "。！？!?；;", "，,", " "):
+                idx = max((window.rfind(ch) for ch in seps), default=-1)
+                if idx >= 0:
+                    cut = idx + 1
+                    break
+            if cut <= 0:
+                cut = limit
+            segs.append(rest[:cut])
+            rest = rest[cut:]
+        if rest:
+            segs.append(rest)
+        return segs
 
     async def _action_send_many(self, payload: Dict[str, Any]) -> dict:
         """send_many 的实现：Core 侧统一编排多条发送。"""
@@ -2256,6 +2338,8 @@ class PluginManager(SendActionsMixin, GroupAdminActionsMixin, StorageActionsMixi
                         buf.extend(chunk)
         except httpx.HTTPError as e:
             return {"ok": False, "error": f"下载失败: {type(e).__name__}"}
+        except (ValueError, UnicodeError) as e:
+            return {"ok": False, "error": f"下载失败（URL 不合法或无法编码）: {type(e).__name__}"}
         data = bytes(buf)
         _safe_id = os.path.basename(str(plugin_id or ""))          # CodeQL 可见的净化
         if not _PLUGIN_ID_RE.fullmatch(_safe_id):

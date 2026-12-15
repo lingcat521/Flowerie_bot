@@ -171,6 +171,11 @@ class SettingsRepository:
             return row["content"] if row else None
 
     def set_prompt(self, scope: str, content: str, group_id: Optional[int] = None) -> None:
+        if scope not in ("global", "group"):
+            raise ValueError(f"非法 Prompt 作用域: {scope!r}（允许 global/group）")
+        if scope == "group" and group_id is None:
+            # SQLite 复合主键中 NULL 互不相等：group_id=NULL 的行写入后永远查不到，直接拒绝
+            raise ValueError("scope='group' 的 Prompt 必须提供非空 group_id")
         import time
         with self._lock:
             now = time.time()

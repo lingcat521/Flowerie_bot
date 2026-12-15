@@ -301,6 +301,16 @@ class AccountScopeSender:
             user_id=str(identity.get("user_id") or ""),
         ) if self.protocol == "onebot12" else None
 
+    def update_self_identity(self, identity: Optional[Dict[str, Any]]) -> None:
+        """首帧识别到账号自身身份后刷新 OB12 序列化器的 self（身份可为空后补）。"""
+        if self.protocol != "onebot12":
+            return
+        identity = identity or {}
+        self._serializer = OneBot12ActionSerializer(
+            platform=str(identity.get("platform") or ""),
+            user_id=str(identity.get("user_id") or ""),
+        )
+
     async def send_group(self, session_key: SessionKey, message: str) -> bool:
         """发群消息；成功 True，失败/async 受理/异常兜底 False（不抛）。【既有 bool 语义】"""
         return (await self._send_receipt("group", session_key, message)).as_bool()
@@ -485,9 +495,14 @@ class AccountRuntimeAssembler:
         return None
 
     def webhook_routes(self) -> Dict[str, str]:
-        """从 http_webhook 连接的 http_event_url 提取 path → account_id 路由表。"""
+        """从 http_webhook 连接的 http_event_url 提取 path → account_id 路由表。
+
+        重复 path 会记录冲突告警并从路由表剔除（不再静默保留第一个账号，避免
+        第二个账号的事件被错误归属到第一个账号）；管理员需为各账号配置唯一 path。
+        """
         from urllib.parse import urlsplit
         routes: Dict[str, str] = {}
+        conflicted: set = set()
         for runtime in self._runtimes:
             conn = runtime.connection
             record = runtime.connection_record
@@ -504,8 +519,20 @@ class AccountRuntimeAssembler:
                 path = urlsplit(event_url).path or ""
             except ValueError:
                 continue
-            if path and path != "/" and path not in routes:
-                routes[path] = runtime.account_id
+            if not path or path == "/":
+                continue
+            if path in conflicted:
+                logger.warning("webhook_route_conflict path=%s account=%s（重复 path，已忽略）",
+                               path, runtime.account_id)
+                continue
+            if path in routes:
+                first = routes.pop(path)
+                conflicted.add(path)
+                logger.warning(
+                    "webhook_route_conflict path=%s accounts=%s,%s（重复事件回调 path 已停用，"
+                    "请为账号配置独立 path）", path, first, runtime.account_id)
+                continue
+            routes[path] = runtime.account_id
         return routes
 
     # ---------- 装配 ----------
@@ -724,27 +751,38 @@ class AccountRuntimeAssembler:
 def router_event_handler(router: AccountRouter, ai_call: AICall) -> EventOutCallback:
     """把 AccountRouter 包成 on_event_out 回调（组合根一行接入事件分流）。
 
-    返回 ``async (runtime, event) -> None``：调 ``router.process_event``，回执记日志；
-    router 自身保证不抛（account_scope 契约），此处再加一层兜底。
+    返回 ``async (runtime, event) -> bool``：调 ``router.process_event``，回执记日志。
+    内部错误/未路由（scope 缺失、process_event 抛异常、message 事件未被处理、
+    回执 reason=internal_error）向上抛出，让外层 BusinessEventDispatcher 知道
+    交还失败而保留 pending，不再把失败事件误标 done 永久吞掉重放。
     """
-    async def on_event_out(runtime: AccountRuntime, event: InternalEvent) -> None:
+    async def on_event_out(runtime: AccountRuntime, event: InternalEvent) -> bool:
         if runtime.scope is None:
             logger.warning("router_event_handler: scope 缺失 account=%s", runtime.account_id)
-            return
+            raise RuntimeError("router_event_handler: scope missing")
         try:
             receipt = await router.process_event(runtime.scope, event, ai_call=ai_call)
-        except Exception as exc:  # noqa: BLE001 - 分流失败不得拖停其他账号
+        except Exception as exc:  # noqa: BLE001 - 分流失败不得拖停其他账号，但要向上报失败
             logger.error("router_event_failed account=%s err=%s", runtime.account_id, exc,
                          extra={"event": "account_scope_error", "account_id": runtime.account_id})
-            return
+            raise
         if receipt is None:
+            if event.kind == "message":
+                logger.warning("router_event_unhandled account=%s kind=%s", runtime.account_id, event.kind)
+                raise RuntimeError("router_event_handler: message event unhandled")
             logger.debug("router_event_unhandled account=%s kind=%s", runtime.account_id, event.kind)
-            return
+            return True
+        if receipt.get("reason") == "internal_error":
+            logger.error("router_event_internal_error account=%s session=%s",
+                         runtime.account_id, receipt.get("session_key"),
+                         extra={"event": "account_scope_error", "account_id": runtime.account_id})
+            raise RuntimeError("router_event_handler: internal_error")
         if receipt.get("ok"):
             logger.info("router_event_ok account=%s session=%s", runtime.account_id,
                         receipt.get("session_key"))
         else:
             logger.debug("router_event_rejected account=%s reason=%s",
                          runtime.account_id, receipt.get("reason"))
+        return True
 
     return on_event_out

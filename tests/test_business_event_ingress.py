@@ -104,8 +104,17 @@ async def _make_b2_world(
         plugin_manager=plugin_manager,
     )
     manager = UniversalConnectionManager()
+    dispatch_done = asyncio.Queue()
+
+    async def _tracked_dispatch(runtime, event):
+        try:
+            return await dispatcher.dispatch(runtime, event)
+        finally:
+            dispatch_done.put_nowait(event)
+
+    dispatcher._test_dispatch_done = dispatch_done
     assembler = AccountRuntimeAssembler(
-        stores.repo, stores.config, stores.creds, manager, router=router, on_event_out=dispatcher.dispatch
+        stores.repo, stores.config, stores.creds, manager, router=router, on_event_out=_tracked_dispatch
     )
     runtimes = await assembler.assemble_all()
     return gateway, repo, dispatcher, counting_ai, assembler, runtimes
@@ -145,6 +154,19 @@ async def _wait_for(predicate, timeout=10.0):
             return result
         await asyncio.sleep(0.02)
     return None
+
+
+async def _wait_dispatches(dispatcher, count=1, timeout=10.0):
+    """等待业务分发器完整跑完 N 次事件（确定性替代固定 sleep 观察窗）。"""
+    queue = getattr(dispatcher, "_test_dispatch_done", None)
+    assert queue is not None, "测试世界未注入 dispatch 完成队列"
+    completed = []
+    deadline = time.monotonic() + timeout
+    while len(completed) < count:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"等待事件分发完成超时（已收到 {len(completed)}/{count}）"
+        completed.append(await asyncio.wait_for(queue.get(), remaining))
+    return completed
 
 
 # ---------------------------------------------------------------- 入站：落库 + 会话
@@ -208,7 +230,7 @@ async def test_business_on_no_double_answer(stores, tmp_path):
         handled_events.append((runtime.account_id, event, session_key))
         return True  # 业务已接管
 
-    gateway, repo, _dispatcher, ai, assembler, runtimes = await _make_b2_world(
+    gateway, repo, dispatcher, ai, assembler, runtimes = await _make_b2_world(
         stores, tmp_path=tmp_path, toggle=lambda _aid: True, business_handler=_handler
     )
     try:
@@ -224,8 +246,8 @@ async def test_business_on_no_double_answer(stores, tmp_path):
         assert session_key is not None
         assert session_key.external_id == "556677"  # 字符串
 
-        # 精确无双答断言：原路由未被调用（ai_call 次数为 0）且网关无任何出站
-        await asyncio.sleep(0.5)  # 给异步投递留足窗口
+        # 等该次 dispatch 完整结束（含 mark_delivered / 潜在降级分支）再断言无双答
+        await _wait_dispatches(dispatcher, 1)
         assert ai.calls == 0, "业务已处理时原路由仍调用 AI（双答）"
         assert gateway.sent_messages == [], "业务已处理时仍有出站消息（双答）"
     finally:
@@ -243,7 +265,7 @@ async def test_self_echo_updates_receipt_only(stores, tmp_path):
         handler_calls.append((runtime.account_id, event))
         return True
 
-    gateway, repo, _dispatcher, ai, assembler, runtimes = await _make_b2_world(
+    gateway, repo, dispatcher, ai, assembler, runtimes = await _make_b2_world(
         stores, tmp_path=tmp_path, toggle=lambda _aid: True, business_handler=_should_not_run
     )
     try:
@@ -264,7 +286,8 @@ async def test_self_echo_updates_receipt_only(stores, tmp_path):
         assert echo.direction == "echo"
         assert echo.text == "我自己的回声"
 
-        await asyncio.sleep(0.5)
+        # 等该事件 dispatch 完整结束再断言没有后续副作用
+        await _wait_dispatches(dispatcher, 1)
         # 不建会话：无会话行
         assert repo.get_session(_session_key()) is None, "回声创建了业务会话"
         # 不入箱：本会话只有 echo 回执行，没有 inbound 收件行
@@ -334,7 +357,7 @@ async def test_toggle_failure_degrades_to_legacy_router(stores, tmp_path):
 # ---------------------------------------------------------------- 重放：不重复触发
 async def test_replayed_event_not_retriggered(stores, tmp_path):
     """同事件投两次：record_message 第二次返 False，业务与路由均不重复触发。"""
-    gateway, repo, _dispatcher, ai, assembler, runtimes = await _make_b2_world(
+    gateway, repo, dispatcher, ai, assembler, runtimes = await _make_b2_world(
         stores, tmp_path=tmp_path, toggle=lambda _aid: False
     )
     try:
@@ -343,10 +366,11 @@ async def test_replayed_event_not_retriggered(stores, tmp_path):
         frame = _at_message(message_id=7002)
         await gateway.push_event(frame)
         await _wait_for(lambda: gateway.sent_messages[:1])
+        await _wait_dispatches(dispatcher, 1)
 
         # 第二次投递同一上游消息（重放）
         await gateway.push_event(frame)
-        await asyncio.sleep(0.5)
+        await _wait_dispatches(dispatcher, 1)
 
         # 分发器级重放判定：同上游 ID 再落库被唯一约束拒绝
         assert (

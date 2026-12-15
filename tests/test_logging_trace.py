@@ -141,13 +141,47 @@ def test_metrics_never_raise():
     assert not errors
 
 
-def test_init_logging_text_and_json():
-    """两种格式均可初始化且输出正常（不污染其他测试的 root logger 太多）。"""
+def test_init_logging_text_and_json(capsys, tmp_path):
+    """text/json 两种格式均验证真实输出，且完整恢复 root handlers/level 与日志文件位置。"""
+    import json
+
     root = logging.getLogger()
     old_level = root.level
+    old_handlers = list(root.handlers)
+    noisy_names = ("httpx", "httpcore", "websockets", "aiohttp", "openai", "urllib3")
+    old_noisy = {name: logging.getLogger(name).level for name in noisy_names}
+    # 先摘掉旧 handlers（init_logging 会 remove+close 当前 handlers），结束后原样恢复
+    for handler in old_handlers:
+        root.removeHandler(handler)
     try:
-        init_logging(level="INFO", fmt="json")
+        log_file = tmp_path / "bot.log"
+        init_logging(level="INFO", fmt="json", log_file=str(log_file))
         root.debug("不应出现")
-        root.info("json line")
+        root.info("json line", extra={"event": "test_event"})
+        out = capsys.readouterr().out
+        lines = [line for line in out.splitlines() if line.strip()]
+        assert len(lines) == 1, out
+        payload = json.loads(lines[0])
+        assert payload["msg"] == "json line" and payload["level"] == "INFO"
+        assert payload["event"] == "test_event"
+        assert "不应出现" not in out
+        assert log_file.is_file() and "json line" in log_file.read_text(encoding="utf-8")
+
+        init_logging(level="DEBUG", fmt="text", log_file=None)
+        root.debug("text debug line")
+        out2 = capsys.readouterr().out
+        assert "text debug line" in out2
+        assert "| DEBUG" in out2
+        assert "不应出现" not in out2
     finally:
+        for handler in list(root.handlers):
+            root.removeHandler(handler)
+            try:
+                handler.close()
+            except Exception:  # noqa: BLE001
+                pass
+        for handler in old_handlers:
+            root.addHandler(handler)
         root.setLevel(old_level)
+        for name, level in old_noisy.items():
+            logging.getLogger(name).setLevel(level)

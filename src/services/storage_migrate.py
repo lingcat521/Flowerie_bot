@@ -3,30 +3,47 @@
 用法：
     python -m src.services.storage_migrate --sqlite ./data/memory.db --postgres postgres://u:p@h/db [--blossom ./data/blossom_memory.db]
 
-- 拷贝 memory / memory_kv / blossom_memory（存在才迁移）
-- 每表按 (user_id,group_id[,key]) 幂等（ON CONFLICT DO NOTHING）
+- 拷贝 memory / memory_kv / memory_kv_history / blossom_memory（存在才迁移）
+- 每表幂等：有唯一键的按 (user_id,group_id[,key]) ON CONFLICT DO NOTHING；
+  无唯一键的 memory_kv_history 按整行内容 NOT EXISTS 去重
 - 迁移失败：事务回滚，源数据不动（safe failure）
 - 校验：迁移后行数一致（不一致报错并回滚）
 """
 import argparse
 import json
+import os
 import sqlite3
 import sys
+
+
+def _read_sqlite_rows(sqlite_path: str, table: str):
+    """读取 SQLite 表；仅当源库确实没有该表时返回 None。
+
+    锁库（database is locked）、IO/权限错误等 OperationalError 必须向上抛出，
+    不能被吞成「源无此表」——否则零拷贝迁移也会被当成成功。
+    """
+    if not os.path.isfile(sqlite_path):
+        raise sqlite3.OperationalError(f"SQLite 源库不存在或不可读: {sqlite_path}")
+    conn = sqlite3.connect(sqlite_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?",
+            (table,),
+        ).fetchone()
+        if exists is None:
+            return None
+        return conn.execute(f"SELECT * FROM {table}").fetchall()
+    finally:
+        conn.close()
 
 
 def migrate_table(sqlite_path: str, pg_url: str, table: str, key_columns: str) -> dict:
     """迁移单表；返回 {"copied": n}；失败抛 RuntimeError（调用方负责回滚）。"""
     import psycopg
 
-    conn = sqlite3.connect(sqlite_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(f"SELECT * FROM {table}").fetchall()
-    except sqlite3.OperationalError:
-        return {"copied": 0}  # 源无此表
-    finally:
-        conn.close()
-    if not rows:
+    rows = _read_sqlite_rows(sqlite_path, table)
+    if rows is None or not rows:
         return {"copied": 0}
     cols = list(rows[0].keys())
     placeholders = ",".join(["%s"] * len(cols))
@@ -94,21 +111,24 @@ def _sync_bigserial_sequences(pg, tables) -> None:
 
 
 def _migrate_with_rollback(sqlite_path, pg_url, table, keys, cast, *, pg=None):
-    conn = sqlite3.connect(sqlite_path)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(f"SELECT * FROM {table}").fetchall()
-    except sqlite3.OperationalError:
+    rows = _read_sqlite_rows(sqlite_path, table)
+    if rows is None:
         return {"copied": 0, "skipped": True}
-    finally:
-        conn.close()
     if not rows:
         return {"copied": 0}
     cols = list(rows[0].keys())
     col_sql = ",".join(cols)
     placeholders = ",".join(["%s"] * len(cols))
-    conflict = f" ON CONFLICT ({keys}) DO NOTHING" if keys else ""
-    insert = f"INSERT INTO {table} ({col_sql}) VALUES ({placeholders}){conflict}"
+    if keys:
+        insert = (f"INSERT INTO {table} ({col_sql}) VALUES ({placeholders})"
+                  f" ON CONFLICT ({keys}) DO NOTHING")
+    else:
+        # 目标表没有唯一约束（memory_kv_history）：按整行内容存在性去重，
+        # 重跑迁移不会把历史行再插一遍（幂等 + 可重试）。
+        cond = " AND ".join(f"{c} IS NOT DISTINCT FROM %s" for c in cols)
+        insert = (f"INSERT INTO {table} ({col_sql}) SELECT {placeholders}"
+                  f" WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {cond})"
+                  " ON CONFLICT DO NOTHING")
 
     def _copy(target_pg) -> int:
         copied = 0
@@ -117,7 +137,7 @@ def _migrate_with_rollback(sqlite_path, pg_url, table, keys, cast, *, pg=None):
                 vals = [r[c] for c in cols]
                 if cast is not None:
                     vals = cast(r, cols, vals)
-                cur.execute(insert, vals)
+                cur.execute(insert, vals if keys else vals + vals)
                 if cur.rowcount:
                     copied += 1
         return copied

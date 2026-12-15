@@ -233,8 +233,12 @@ def test_export_contains_no_kv_values(site: dict, tmp_path: Path):
     assert payload["sanitization"]
     keys_blob = json.dumps(payload["plugins"])
     assert "key00" in keys_blob  # 键名保留
-    assert "value" not in json.dumps(payload["plugins"][0]) or True  # 键名里无 value 字段
+    alpha_entry = next(p for p in payload["plugins"] if p["plugin_id"] == "alpha")
+    assert "value" not in alpha_entry  # 恢复点不含原始 value 字段
+    assert alpha_entry["kv_sample_keys"] == ["key00", "key01", "key02", "key03", "key04"]
+    assert STORAGE_VALUE not in json.dumps(alpha_entry)
     for entry in payload["plugins"]:
+        assert "value" not in entry
         assert "approved_permissions" in entry, "已批准权限快照必须随恢复点导出"
 
 
@@ -404,16 +408,32 @@ def test_inventory_is_readonly(site: dict, tmp_path: Path):
     before_db = (db.stat().st_mtime_ns, db.read_bytes())
 
     result = _build(site)
+    result.generated_at = 1700000000.0
     export_restore_point(result, tmp_path / "out")
-    # 再跑一遍（含导出）确保幂等只读
+    # 再跑一遍（含导出）确保幂等只读（注入不同时间，避免同秒文件名碰撞干扰断言）
     result2 = _build(site)
+    result2.generated_at = 1700000001.0
     export_restore_point(result2, tmp_path / "out")
 
     assert snapshot(plugins) == before_plugins
     assert (db.stat().st_mtime_ns, db.read_bytes()) == before_db
     # 恢复点落在 out_dir，不落在被盘点目录里
     assert not (plugins / "restore_point_").exists()
-    assert result2.restore_point_path != result.restore_point_path or True
+    assert result2.restore_point_path != result.restore_point_path
+    assert Path(result.restore_point_path).parent == tmp_path / "out"
+    assert Path(result2.restore_point_path).parent == tmp_path / "out"
+
+
+def test_restore_point_same_timestamp_exports_do_not_overwrite(tmp_path):
+    """同秒导出的两份恢复点必须各有独立路径，不能静默覆盖前一份快照。"""
+    out_dir = tmp_path / "out"
+    first = InventoryResult(plugins=[], generated_at=1700000000.25)
+    second = InventoryResult(plugins=[], generated_at=1700000000.75)
+    p1 = export_restore_point(first, out_dir)
+    p2 = export_restore_point(second, out_dir)
+    assert p1 != p2, "同一秒内的两次导出发生路径碰撞/覆盖"
+    assert p1.exists() and p2.exists()
+    assert {p.name for p in out_dir.glob("restore_point_*.json")} == {p1.name, p2.name}
 
 
 # ---------- 10. errors 通道 ----------

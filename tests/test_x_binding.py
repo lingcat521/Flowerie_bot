@@ -100,6 +100,27 @@ async def _bind(binding: XBinding, account_id: str = ACC1):
                                       code_verifier="v")
 
 
+
+@pytest.fixture(autouse=True)
+def _close_httpx_clients(monkeypatch):
+    """测试结束统一关闭本用例创建的 httpx.AsyncClient（含同步用例里的客户端）。"""
+    created = []
+    real_init = httpx.AsyncClient.__init__
+
+    def tracking_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", tracking_init)
+    yield
+    for client in created:
+        if not client.is_closed:
+            try:
+                asyncio.run(client.aclose())
+            except Exception:  # noqa: BLE001 - 清理路径不抛
+                pass
+
+
 # --------------------------------------------------------------------------- 真库夹具
 
 class _Stores:
@@ -219,7 +240,7 @@ async def test_bind_account_full_flow_real_vault(stores, tmp_path):
 
 
 async def test_bind_account_token_failure_leaves_no_identity(stores):
-    """换 token 失败（400）：不创建任何身份记录，结果带 revoked。"""
+    """换 token 失败（400）：不创建任何身份记录，且不把既有账号误标为授权失效。"""
     transport = CountingTransport({
         "POST /2/oauth2/token": [json_response(400, {"error": "invalid_grant"})],
     })
@@ -229,7 +250,8 @@ async def test_bind_account_token_failure_leaves_no_identity(stores):
     result = await binding.bind_account(code="bad", redirect_uri="http://localhost/cb",
                                         code_verifier="v")
 
-    assert not result.ok and result.revoked
+    assert not result.ok and not result.revoked
+    assert result.account_id and oauth.is_authorized(result.account_id)
     assert "400" in result.error
     assert stores.repo.list() == []
     assert stores.repo.list_platforms() == []
@@ -307,10 +329,8 @@ async def test_rebind_restores_status_after_invalidate(stores):
     assert second.ok
     assert stores.repo.get(ACC1).status == "active"
     assert stores.repo.get_connection(first.connection_id).status == "online"
-    # 注：wave 1 的 XOAuth 进程内失效标记只增不减（无公开清除接口），重绑后需
-    # 新实例（等价进程重启）才判为已授权——已登记为原子能力缺口。
-    fresh = XOAuth(transport.client(), stores.vault, ConfigGrantedScopes(stores.config))
-    assert fresh.is_authorized(ACC1)
+    # v4.1 起换 token 成功会自动清除原实例上的失效标记（无需新建实例）
+    assert oauth.is_authorized(ACC1) is True
 
 
 # --------------------------------------------------------------------------- 串行刷新

@@ -10,6 +10,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from src.services.web_ui_assets import render_knowledge_tab
+from src.services.webui_render.util import parse_ascii_int
 
 
 class KnowledgePanelMixin:
@@ -54,7 +55,8 @@ class KnowledgePanelMixin:
             updates["MEME_LEARNING_ENABLED"] = str(form.getall("MEME_LEARNING_ENABLED")[-1])
         ok, message = self.config_service.update_many(updates)
         gid_raw = str(form.get("gid", "") or "").strip()
-        gid_q = f"&gid={gid_raw}" if gid_raw.isdigit() else ""
+        gid_val = parse_ascii_int(gid_raw)
+        gid_q = f"&gid={gid_val}" if gid_val is not None else ""
         return web.HTTPFound(f"/panel?tab=knowledge{gid_q}&msg={quote(message)}&err={'1' if not ok else ''}")
 
     async def _handle_panel_knowledge_view(self, request: web.Request) -> web.Response:
@@ -62,9 +64,10 @@ class KnowledgePanelMixin:
             return web.HTTPFound("/panel")
         form = await request.post()
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        if group_id is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群号必须是数字") + "&err=1")
-        return web.HTTPFound(f"/panel?tab=knowledge&gid={gid_raw}")
+        return web.HTTPFound(f"/panel?tab=knowledge&gid={group_id}")
 
     async def _handle_panel_knowledge_add(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -73,16 +76,16 @@ class KnowledgePanelMixin:
         if self._meme_manager is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群聊知识系统未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        if group_id is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群号必须是数字") + "&err=1")
-        group_id = int(gid_raw)
         term = str(form.get("term", "") or "")
         meaning = str(form.get("meaning", "") or "")
         examples = str(form.get("examples", "") or "")
         confidence = str(form.get("confidence", "") or "medium").strip()
         ok, msg = self._meme_manager.add_knowledge(
             group_id, term, meaning, examples=examples, source="manual", confidence=confidence)
-        return web.HTTPFound(f"/panel?tab=knowledge&gid={gid_raw}&msg={quote(msg)}&err={'1' if not ok else ''}")
+        return web.HTTPFound(f"/panel?tab=knowledge&gid={group_id}&msg={quote(msg)}&err={'1' if not ok else ''}")
 
     async def _handle_panel_knowledge_save(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -92,10 +95,10 @@ class KnowledgePanelMixin:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群聊知识系统未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
         id_raw = str(form.get("id", "") or "").strip()
-        if not gid_raw.isdigit() or not id_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        knowledge_id = parse_ascii_int(id_raw)
+        if group_id is None or knowledge_id is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("参数非法") + "&err=1")
-        group_id = int(gid_raw)
-        knowledge_id = int(id_raw)
         ok, msg = self._meme_manager.update_knowledge(
             knowledge_id, group_id,
             meaning=str(form.get("meaning", "") or ""),
@@ -103,7 +106,7 @@ class KnowledgePanelMixin:
             confidence=str(form.get("confidence", "") or "").strip(),
             status=str(form.get("status", "") or "").strip(),
         )
-        return web.HTTPFound(f"/panel?tab=knowledge&gid={gid_raw}&msg={quote(msg)}&err={'1' if not ok else ''}")
+        return web.HTTPFound(f"/panel?tab=knowledge&gid={group_id}&msg={quote(msg)}&err={'1' if not ok else ''}")
 
     async def _handle_panel_knowledge_delete(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -113,10 +116,12 @@ class KnowledgePanelMixin:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群聊知识系统未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
         id_raw = str(form.get("id", "") or "").strip()
-        if not gid_raw.isdigit() or not id_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        knowledge_id = parse_ascii_int(id_raw)
+        if group_id is None or knowledge_id is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("参数非法") + "&err=1")
-        ok, msg = self._meme_manager.delete_knowledge(int(id_raw), int(gid_raw))
-        return web.HTTPFound(f"/panel?tab=knowledge&gid={gid_raw}&msg={quote(msg)}&err={'1' if not ok else ''}")
+        ok, msg = self._meme_manager.delete_knowledge(knowledge_id, group_id)
+        return web.HTTPFound(f"/panel?tab=knowledge&gid={group_id}&msg={quote(msg)}&err={'1' if not ok else ''}")
 
     async def _handle_panel_knowledge_clear(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
@@ -125,7 +130,8 @@ class KnowledgePanelMixin:
         if self._meme_manager is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群聊知识系统未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        if group_id is None:
             return web.HTTPFound("/panel?tab=knowledge&msg=" + quote("群号必须是数字") + "&err=1")
-        ok, msg = self._meme_manager.clear_group(int(gid_raw))
-        return web.HTTPFound(f"/panel?tab=knowledge&gid={gid_raw}&msg={quote(msg)}&err={'1' if not ok else ''}")
+        ok, msg = self._meme_manager.clear_group(group_id)
+        return web.HTTPFound(f"/panel?tab=knowledge&gid={group_id}&msg={quote(msg)}&err={'1' if not ok else ''}")

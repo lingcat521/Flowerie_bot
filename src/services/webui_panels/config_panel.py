@@ -95,6 +95,7 @@ class ConfigPanelMixin:
         if search_key in updates:
             if form.get("clear_search_key") == "true":
                 updates[search_key] = ""
+                updates["clear_search_key"] = "true"
             elif not updates[search_key].strip():
                 del updates[search_key]
         for key in ANALYSIS_API_KEYS:

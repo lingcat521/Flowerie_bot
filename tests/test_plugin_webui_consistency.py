@@ -28,9 +28,23 @@ def _renderer_types() -> set:
 
 def _doc_component_types() -> set:
     text = (ROOT / "docs/plugins/plugin-webui.md").read_text(encoding="utf-8")
-    # 仅 §4 组件表区域（展示/表单/操作/容器小节；权限表里也有 `web_ui` 行，排除）
-    seg = text.split("### 展示")[1].split("## 5.")[0]
-    return set(re.findall(r"^\| `([a-z_]+)` \|", seg, re.M))
+    lines = text.splitlines()
+    # 按标题锚点定位「渲染器全集」组件表，不依赖具体小节编号/标题措辞；
+    # 只读取该标题到下一个标题之间的表格行（权限表等其他表格不会被误收）。
+    start = next(
+        (i for i, line in enumerate(lines)
+         if line.startswith("#") and "渲染器全集" in line),
+        None,
+    )
+    assert start is not None, "文档缺少「渲染器全集」组件表标题锚点"
+    types = set()
+    for line in lines[start + 1:]:
+        if line.startswith("#"):
+            break
+        m = re.match(r"^\| `([a-z_]+)` \|", line)
+        if m:
+            types.add(m.group(1))
+    return types
 
 
 def test_doc_components_match_renderer():

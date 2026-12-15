@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 import zipfile
 from io import BytesIO
 from typing import Any, Callable
@@ -62,6 +63,8 @@ _APP_ID_PATTERN = r"[A-Za-z0-9_.\-]{1,64}"
 _MAX_EXTRACT_BYTES = 256 * 1024 * 1024  # 解包后总大小上限（256MB）
 _MAX_EXTRACT_FILES = 1000
 _MAX_EXTRACT_DEPTH = 8
+_STAGING_TTL_SECONDS = 24 * 60 * 60  # 未确认暂存目录 TTL（24 小时）
+_STAGING_MAX_ENTRIES = 16  # 暂存目录数量上限（超额按最旧清理）
 
 # 引擎实例缓存：同一路径只开一次（apps.db 连接线程安全；测试经 app 容器注入）
 _engine_cache: dict[str, DeploymentEngine] = {}
@@ -151,11 +154,15 @@ def _msg_html(text: str, ok: bool) -> str:
 _STAGING_TOKEN_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
+def _staging_root(engine: DeploymentEngine) -> str:
+    return os.path.realpath(os.path.join(str(engine.data_dir), "app_uploads"))
+
+
 def _staging_dir(engine: DeploymentEngine, token: str) -> str:
     token = str(token or "")
     if not _STAGING_TOKEN_RE.fullmatch(token):
         raise ValueError("非法暂存令牌")
-    root = os.path.realpath(os.path.join(str(engine.data_dir), "app_uploads"))
+    root = _staging_root(engine)
     target = os.path.realpath(os.path.join(root, token))
     try:
         inside = os.path.commonpath([root, target]) == root
@@ -164,6 +171,54 @@ def _staging_dir(engine: DeploymentEngine, token: str) -> str:
     if not inside or target == root:
         raise ValueError("非法暂存路径")
     return target
+
+
+def _remove_staging(engine: DeploymentEngine, token: str) -> None:
+    """删除指定暂存目录（拒绝非法 token 与符号链接）。"""
+    token = str(token or "")
+    if not _STAGING_TOKEN_RE.fullmatch(token):
+        return
+    root = _staging_root(engine)
+    candidate = os.path.join(root, token)
+    if os.path.islink(candidate):
+        return
+    try:
+        target = _staging_dir(engine, token)
+    except ValueError:
+        return
+    shutil.rmtree(target, ignore_errors=True)
+
+
+def _cleanup_stale_uploads(engine: DeploymentEngine, *, now: float | None = None,
+                           max_age: float = _STAGING_TTL_SECONDS,
+                           max_entries: int = _STAGING_MAX_ENTRIES) -> None:
+    """TTL + 数量配额清理 app_uploads 暂存目录；不跟随/不删除符号链接。"""
+    root = _staging_root(engine)
+    if not os.path.isdir(root):
+        return
+    current = time.time() if now is None else now
+    survivors: list[tuple[float, str]] = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if not _STAGING_TOKEN_RE.fullmatch(entry.name):
+                continue
+            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                continue
+            mtime = entry.stat(follow_symlinks=False).st_mtime
+        except OSError:
+            continue
+        if current - mtime > max_age:
+            shutil.rmtree(entry.path, ignore_errors=True)
+        else:
+            survivors.append((mtime, entry.path))
+    survivors.sort(key=lambda item: item[0])
+    while len(survivors) > max_entries:
+        _mtime, path = survivors.pop(0)
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _extract_zip(data: bytes, dest: str) -> None:
@@ -233,6 +288,17 @@ def _plan_from_staging(engine: DeploymentEngine, app_root: str) -> InstallPlan:
     return engine.build_plan(app_root, active=active)
 
 
+def _manifest_conflicts(plan: InstallPlan) -> list[str]:
+    """应用清单本身非法（format/id/data_version/components/bindings）→ 不可进入预览。"""
+    return [str(c) for c in getattr(plan, "conflicts", [])
+            if getattr(c, "kind", "") == "app_manifest"]
+
+
+def _manifest_error_text(conflicts: list[str]) -> str:
+    detail = "; ".join(conflicts[:3])
+    return f"离线包清单不合法，无法生成升级计划：{detail}" if detail else "离线包清单不合法，无法生成升级计划"
+
+
 def _staging_plan(engine: DeploymentEngine, app_id: str, staging: str) -> tuple[InstallPlan | None, list[str]]:
     """加载暂存计划并校验归属；返回 ``(plan, errors)``，plan 为 None 表示不可用。"""
     try:
@@ -241,7 +307,17 @@ def _staging_plan(engine: DeploymentEngine, app_id: str, staging: str) -> tuple[
         return None, ["预览已过期或不存在，请重新上传离线包"]
     if not staging or not os.path.isdir(app_root):
         return None, ["预览已过期或不存在，请重新上传离线包"]
-    plan = _plan_from_staging(engine, _app_root(app_root) or app_root)
+    try:
+        plan = _plan_from_staging(engine, _app_root(app_root) or app_root)
+    except Exception as exc:  # noqa: BLE001 - 不可信清单/字段异常统一收敛为可读错误
+        _remove_staging(engine, staging)
+        detail = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
+        return None, [f"离线包内容不合法，无法生成升级计划：{detail}" if detail
+                      else "离线包内容不合法，无法生成升级计划"]
+    manifest_conflicts = _manifest_conflicts(plan)
+    if manifest_conflicts:
+        _remove_staging(engine, staging)
+        return None, [_manifest_error_text(manifest_conflicts)]
     if plan.app_id != app_id:
         return None, [f"暂存包的应用 ID 为 {plan.app_id}，与当前应用 {app_id} 不一致，已拒绝"]
     return plan, []
@@ -253,6 +329,7 @@ def _staging_plan(engine: DeploymentEngine, app_id: str, staging: str) -> tuple[
 async def handle_apps_list(request: web.Request) -> web.Response:
     """应用列表页：已安装应用（活跃修订优先）+ 上传安装离线包入口。"""
     engine = get_app_engine(request)
+    _cleanup_stale_uploads(engine)
     body = render_apps_list(collect_apps(engine),
                             msg=request.query.get("msg", ""), ok=True)
     return _page(request, body, page_title="插件应用",
@@ -262,6 +339,7 @@ async def handle_apps_list(request: web.Request) -> web.Response:
 async def handle_app_upload(request: web.Request) -> web.Response:
     """上传离线包（multipart）：解包到暂存目录 → 生成计划 → 302 到升级页预览。"""
     engine = get_app_engine(request)
+    _cleanup_stale_uploads(engine)
     try:
         form, filename, data = await read_upload_form(request, "package", UPLOAD_MAX_BYTES)
         target_app = str(form.get("app_id", "")).strip()
@@ -278,9 +356,24 @@ async def handle_app_upload(request: web.Request) -> web.Response:
             message = "无法读取压缩包，请检查文件完整性、压缩格式和可用存储空间"
         body = render_apps_list(collect_apps(engine))
         return _page(request, body, page_title="插件应用", msg_html=_msg_html(message, False))
-    plan = _plan_from_staging(engine, app_root)
+    try:
+        plan = _plan_from_staging(engine, app_root)
+    except Exception as exc:  # noqa: BLE001 - 清单字段非法等异常 → 可读错误并清理本次暂存
+        _remove_staging(engine, token)
+        detail = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else ""
+        message = (f"离线包内容不合法，无法生成升级计划：{detail}" if detail
+                   else "离线包内容不合法，无法生成升级计划")
+        body = render_apps_list(collect_apps(engine))
+        return _page(request, body, page_title="插件应用",
+                     msg_html=_msg_html(message, False))
+    manifest_conflicts = _manifest_conflicts(plan)
+    if manifest_conflicts:
+        _remove_staging(engine, token)
+        body = render_apps_list(collect_apps(engine))
+        return _page(request, body, page_title="插件应用",
+                     msg_html=_msg_html(_manifest_error_text(manifest_conflicts), False))
     if target_app and plan.app_id != target_app:
-        shutil.rmtree(_staging_dir(engine, token), ignore_errors=True)
+        _remove_staging(engine, token)
         view = build_app_detail(engine, target_app)
         errors = [f"上传包的应用 ID 为 {plan.app_id}，与当前应用 {target_app} 不一致，已拒绝安装"]
         body = render_upgrade_page(target_app, view, errors=errors)
@@ -304,6 +397,7 @@ async def handle_app_upgrade(request: web.Request) -> web.Response:
     """升级页 GET：上传表单 + 可选的暂存计划差异预览（差异表来自真实 build_plan）。"""
     app_id = request.match_info["app_id"]
     engine = get_app_engine(request)
+    _cleanup_stale_uploads(engine)
     view = build_app_detail(engine, app_id)
     staging = (request.query.get("staging") or "").strip()
     plan = None
@@ -320,6 +414,7 @@ async def handle_app_upgrade_confirm(request: web.Request) -> web.Response:
     """确认切换（两步中的第二步）：prepare_switch → activate，失败如实渲染。"""
     app_id = request.match_info["app_id"]
     engine = get_app_engine(request)
+    _cleanup_stale_uploads(engine)
     view = build_app_detail(engine, app_id)
     form = await request.post()
     staging = str(form.get("staging", "")).strip()
@@ -340,6 +435,9 @@ async def handle_app_upgrade_confirm(request: web.Request) -> web.Response:
                                    errors=[f"切换失败：{exc}"])
         return _page(request, body, page_title=f"升级 — {app_id}",
                      msg_html=_msg_html(f"切换失败：{exc}", False))
+    finally:
+        # prepare_switch 已复制到 candidates/，暂存目录无论成功失败都不再需要。
+        _remove_staging(engine, staging)
     message = f"已激活修订 r{result.deployment.revision}（操作编号 {result.op_id}）"
     raise web.HTTPFound(f"{app_url(app_id)}?msg={quote(message)}")
 

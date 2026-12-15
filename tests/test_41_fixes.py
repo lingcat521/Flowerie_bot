@@ -1,8 +1,6 @@
 """Regression tests for the v4.1.0 audit fixes (handler + data wiring)."""
 from __future__ import annotations
 
-import tempfile
-
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -143,8 +141,8 @@ async def test_media_private_room_must_be_real_private_session(env, client):
     assert resp.status == 303
 
 
-def test_shared_memory_lower_trust_model_cannot_overwrite_user():
-    store = Store(tempfile.mktemp(suffix=".db"))
+def test_shared_memory_lower_trust_model_cannot_overwrite_user(tmp_path):
+    store = Store(str(tmp_path / "shared_memory.db"))
     try:
         cfg = type("C", (), {"MEMORY_ENABLED": True, "BOT_QQ": 10001})()
         sm = SharedMemory(store, None, cfg, clock=lambda: 1000.0)
@@ -158,8 +156,8 @@ def test_shared_memory_lower_trust_model_cannot_overwrite_user():
         store.close()
 
 
-def test_relations_pseudo_peers_filtered_and_per_group_room():
-    store = Store(tempfile.mktemp(suffix=".db"))
+def test_relations_pseudo_peers_filtered_and_per_group_room(tmp_path):
+    store = Store(str(tmp_path / "relations.db"))
     try:
         rel = Relations(store, clock=lambda: 1000.0)
         rel.record("qq:1|group:10", "u1", "bot", "reply", 1.0)

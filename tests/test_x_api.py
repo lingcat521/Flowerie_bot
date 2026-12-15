@@ -29,6 +29,27 @@ ACC1 = "acc_00000001"
 
 # --------------------------------------------------------------------------- 桩
 
+
+@pytest.fixture(autouse=True)
+def _close_httpx_clients(monkeypatch):
+    """测试结束统一关闭本用例创建的 httpx.AsyncClient（含同步用例里的客户端）。"""
+    created = []
+    real_init = httpx.AsyncClient.__init__
+
+    def tracking_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", tracking_init)
+    yield
+    for client in created:
+        if not client.is_closed:
+            try:
+                asyncio.run(client.aclose())
+            except Exception:  # noqa: BLE001 - 清理路径不抛
+                pass
+
+
 class StubCreds:
     """同步凭据桩（dict 后端，密钥为占位串）。"""
 
@@ -176,15 +197,17 @@ async def test_exchange_code_success():
     assert "code_verifier=verifier-xyz" in body
 
 
-async def test_exchange_code_failure_marks_revoked():
+async def test_exchange_code_400_keeps_existing_authorization():
+    """换 token 400 是本次授权请求参数/授权码错误，不代表已保存账号授权失效。"""
     transport = CountingTransport({"POST /2/oauth2/token": [json_response(400, {"error": "invalid_grant"})]})
     creds = StubCreds({"x_client_id": "cid-test", "x_client_secret": "test-secret"})
     oauth = XOAuth(transport.client(), creds)
+    assert oauth.is_authorized(ACC1) is True
     result = await oauth.exchange_code(ACC1, "bad-code", "http://localhost/cb", "v")
     assert not result.ok
-    assert result.revoked
+    assert not result.revoked
     assert "400" in result.error
-    assert oauth.is_authorized(ACC1) is False
+    assert oauth.is_authorized(ACC1) is True
 
 
 # --------------------------------------------------------------------------- refresh

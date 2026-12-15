@@ -1,14 +1,10 @@
 """v2.14.0 私聊：按 QQ 号隔离的上下文/记忆/人格/AI，以及 Web UI 面板。"""
-import os
-import sys
 import types
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from src.core.private_chat import allowed_qqs, handle_private_event, is_allowed, private_key  # noqa: E402
-from src.services.webui_render.private_chat import render_private_tab  # noqa: E402
+from src.core.private_chat import allowed_qqs, handle_private_event, is_allowed, private_key
+from src.services.webui_render.private_chat import render_private_tab
 
 
 class Cfg:

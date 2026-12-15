@@ -19,9 +19,15 @@ class _NoImage:
         return True
 
 
-def _make(handler):
+def _make(handler, ip="93.184.216.34"):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return VisionService(_Cfg(), lambda: client), client
+    svc = VisionService(_Cfg(), lambda: client)
+
+    async def _resolve(host, port):
+        return [ip]
+
+    svc._resolve_ips = _resolve
+    return svc, client
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 128
@@ -31,7 +37,7 @@ def test_redirect_followed_with_validation(tmp_path):
     seen = []
 
     def handler(request):
-        seen.append(str(request.url))
+        seen.append((request.headers.get("host"), request.url.host, str(request.url)))
         if request.url.path.startswith("/img"):
             return httpx.Response(302, headers={"location": "https://cdn.example.com/real.png"})
         return httpx.Response(200, content=PNG)
@@ -39,7 +45,12 @@ def test_redirect_followed_with_validation(tmp_path):
     svc, client = _make(handler)
     out = asyncio.run(svc._download_image("https://multimedia.example.com/img?x=1", timeout=10))
     assert out == PNG
-    assert seen == ["https://multimedia.example.com/img?x=1", "https://cdn.example.com/real.png"]
+    # 连接 pin 到已校验 IP（保留原始 Host 头），重定向每一跳重新校验并 pin
+    assert [(h, host) for h, host, _u in seen] == [
+        ("multimedia.example.com", "93.184.216.34"),
+        ("cdn.example.com", "93.184.216.34"),
+    ]
+    assert seen[0][2].endswith("/img?x=1") and seen[1][2].endswith("/real.png")
     asyncio.run(client.aclose())
 
 
@@ -47,7 +58,7 @@ def test_redirect_to_private_rejected():
     seen = []
 
     def handler(request):
-        seen.append(str(request.url))
+        seen.append((request.headers.get("host"), request.url.host, str(request.url)))
         if request.url.path.startswith("/a"):
             return httpx.Response(302, headers={"location": "http://169.254.169.254/meta"})
         return httpx.Response(200, content=PNG)
@@ -55,7 +66,8 @@ def test_redirect_to_private_rejected():
     svc, client = _make(handler)
     out = asyncio.run(svc._download_image("https://pub.example.com/a", timeout=10))
     assert out is None            # 内网元数据跳转被拒 → 不下载
-    assert seen == ["https://pub.example.com/a"]   # 只请求了第一跳
+    assert seen == [("pub.example.com", "93.184.216.34", seen[0][2])]   # 只请求了第一跳
+    assert seen[0][2].endswith("/a")
     asyncio.run(client.aclose())
 
 

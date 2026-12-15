@@ -117,7 +117,9 @@ class ScopedBudget:
         self.budget_notified: Dict[str, str] = {}  # composite -> 已提示日期
         self.user_ai_last_call = ExpiringMap(ttl_seconds=USER_STATE_TTL_SECONDS, max_size=4096)
         self._prev_user_call: Dict[tuple, float] = {}  # (composite, user_id) -> check 前时间戳
-        self._refund_tokens: Dict[tuple, list] = {}
+        self._refund_tokens: Dict[tuple, list] = {}  # 兼容 check()：对外每键最多保留最近 1 条 token
+        self._refund_pending: Dict[tuple, list] = {}  # 旧调用待退款队列（同样有界：每个 key 最多 4 条）
+        self._token_seq: int = 0
 
     def _rollover_to_today(self) -> str:
         today = datetime.now().strftime("%Y-%m-%d")
@@ -128,43 +130,76 @@ class ScopedBudget:
             self.budget_notified.clear()
         return today
 
-    def check(self, session_key: SessionKey, user_id: int, user_interval: bool = True) -> tuple:
-        """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user' / 'global' / 'group'。
+    @staticmethod
+    def _key_of(session_key: SessionKey) -> str:
+        return session_key.composite() if hasattr(session_key, "composite") else str(session_key)
 
-        语义与 BudgetManager.check 逐一一致（通过全部闸门后扣减），
-        差别仅是键从 int 群号换成 SessionKey.composite()、全局层换成账号总额。
+    def check_with_token(self, session_key: SessionKey, user_id: int,
+                         user_interval: bool = True) -> tuple:
+        """与 check 同语义，返回 (是否允许, 拒绝原因, token)；token 由调用方持有。
+
+        同 key/user 并发乱序退款时，token 只恢复自己那一次扣减与仍属于自己的用户时间戳，
+        不覆盖后来成功消息写入的更晚时间戳。
         """
-        key = session_key.composite()
+        key = self._key_of(session_key)
         self._rollover_to_today()
         if user_interval and _cfg(self.config, "USER_AI_CALL_MIN_INTERVAL",
                                   DEFAULT_USER_AI_CALL_MIN_INTERVAL) > 0:
             last = self.user_ai_last_call.get((key, user_id), 0.0)
             if time.time() - last < _cfg(self.config, "USER_AI_CALL_MIN_INTERVAL",
                                          DEFAULT_USER_AI_CALL_MIN_INTERVAL):
-                return False, "user"
+                return False, "user", None
         daily = _cfg(self.config, "DAILY_AI_CALL_BUDGET", DEFAULT_DAILY_AI_CALL_BUDGET)
         if daily > 0 and self.ai_budget_count + 1 > daily:
-            return False, "global"
+            return False, "global", None
         gcount = self.session_ai_budget_count.get(key, 0) + 1
         group_daily = _cfg(self.config, "GROUP_DAILY_AI_CALL_BUDGET",
                            DEFAULT_GROUP_DAILY_AI_CALL_BUDGET)
         if group_daily > 0 and gcount > group_daily:
-            return False, "group"
+            return False, "group", None
         self.ai_budget_count += 1
         self.session_ai_budget_count[key] = gcount
         prev_ts = None
+        written_ts = None
         if user_interval:
             prev_ts = self.user_ai_last_call.get((key, user_id), 0.0)
             self._prev_user_call[(key, user_id)] = prev_ts
-            self.user_ai_last_call.set((key, user_id), time.time())
-        self._refund_tokens.setdefault((key, user_id), []).append({
-            "date": self.ai_budget_date, "user_interval": bool(user_interval), "prev_ts": prev_ts,
-        })
-        return True, ""
+            written_ts = time.time()
+            self.user_ai_last_call.set((key, user_id), written_ts)
+        self._token_seq += 1
+        token = {
+            "id": self._token_seq,
+            "key": key,
+            "user_id": user_id,
+            "date": self.ai_budget_date,
+            "user_interval": bool(user_interval),
+            "prev_ts": prev_ts,
+            "written_ts": written_ts,
+        }
+        return True, "", token
+
+    def check(self, session_key: SessionKey, user_id: int, user_interval: bool = True) -> tuple:
+        """返回 (是否允许, 拒绝原因)。原因: ''(允许) / 'user' / 'global' / 'group'。
+
+        语义与 BudgetManager.check 逐一一致（通过全部闸门后扣减），
+        差别仅是键从 int 群号换成 SessionKey.composite()、全局层换成账号总额。
+        """
+        allowed, reason, token = self.check_with_token(session_key, user_id, user_interval=user_interval)
+        if allowed and token is not None:
+            key = (token["key"], user_id)
+            self._refund_tokens[key] = [token]
+            pending = self._refund_pending.get(key)
+            if pending is None:
+                pending = []
+                self._refund_pending[key] = pending
+            pending.append(token)
+            if len(pending) > 4:
+                del pending[:-4]
+        return allowed, reason
 
     def peek(self, session_key: SessionKey, user_id: int, user_interval: bool = True) -> tuple:
         """只读预检：与 check 同一套拒绝条件，但不消耗预算、不更新任何状态。"""
-        key = session_key.composite()
+        key = self._key_of(session_key)
         same_day = self.ai_budget_date == datetime.now().strftime("%Y-%m-%d")
         if user_interval and _cfg(self.config, "USER_AI_CALL_MIN_INTERVAL",
                                   DEFAULT_USER_AI_CALL_MIN_INTERVAL) > 0:
@@ -183,15 +218,44 @@ class ScopedBudget:
             return False, "group"
         return True, ""
 
-    def refund(self, session_key: SessionKey, user_id: int, user_interval: bool = True) -> None:
-        """回退一次 check() 的扣减（带日期/代次校验，跨天或重复调用不污染新账）。"""
-        key = session_key.composite()
-        stack = self._refund_tokens.get((key, user_id))
-        if not stack:
-            return
-        token = stack.pop()
-        if not stack:
-            self._refund_tokens.pop((key, user_id), None)
+    def refund(self, session_key: SessionKey, user_id: int, user_interval: bool = True, *,
+               token: dict | None = None) -> None:
+        """回退一次 check() 的扣减（带日期/代次校验，跨天或重复调用不污染新账）。
+
+        传 token 时精确匹配该次 check；未传时兼容旧调用（最近一条 token）。
+        """
+        key = self._key_of(session_key)
+        bucket = (key, user_id)
+        if token is None:
+            pending = self._refund_pending.get(bucket)
+            if pending:
+                token = pending.pop(0)
+                if not pending:
+                    self._refund_pending.pop(bucket, None)
+            else:
+                tokens = self._refund_tokens.get(bucket)
+                if not tokens:
+                    return
+                token = tokens.pop()
+                if not tokens:
+                    self._refund_tokens.pop(bucket, None)
+        else:
+            if token.get("key") != key or token.get("user_id") != user_id:
+                return
+            pending = self._refund_pending.get(bucket)
+            if pending:
+                kept_pending = [t for t in pending if t is not token and t.get("id") != token.get("id")]
+                if kept_pending:
+                    self._refund_pending[bucket] = kept_pending
+                else:
+                    self._refund_pending.pop(bucket, None)
+        tokens = self._refund_tokens.get(bucket)
+        if tokens:
+            kept = [t for t in tokens if t is not token and t.get("id") != token.get("id")]
+            if kept:
+                self._refund_tokens[bucket] = kept
+            else:
+                self._refund_tokens.pop(bucket, None)
         if (token.get("date") != datetime.now().strftime("%Y-%m-%d")
                 or self.ai_budget_date != token.get("date")):
             return
@@ -200,7 +264,10 @@ class ScopedBudget:
         if gcount > 0:
             self.session_ai_budget_count[key] = gcount - 1
         if user_interval and token.get("user_interval") and token.get("prev_ts") is not None:
-            self.user_ai_last_call.set((key, user_id), token["prev_ts"])
+            current = self.user_ai_last_call.get((key, user_id), 0.0)
+            written = token.get("written_ts")
+            if written is None or current == written:
+                self.user_ai_last_call.set((key, user_id), token["prev_ts"])
             self._prev_user_call.pop((key, user_id), None)
 
     def spend(self, session_key: SessionKey) -> None:
@@ -242,6 +309,8 @@ class ScopedPolicyState:
         # 账号级状态（原 GlobalState 中按账号隔离的部分）
         self.bot_last_reply: float = 0.0
         self.budget = ScopedBudget(config)
+        # (composite, user_id) -> 用户冷却写入时间戳队列（用于乱序失败时避免覆盖后续成功消息）
+        self._user_time_writes: Dict[tuple, list] = {}
 
     # ---------- 会话状态定位（int 群号键 -> composite 字符串键） ----------
     def get_session_state(self, session_key: SessionKey) -> GroupState:
@@ -320,14 +389,59 @@ class ScopedPolicyState:
 
     def update_user_time(self, session_key: SessionKey, user_id: int) -> None:
         state = self.get_session_state(session_key)
-        state.user_last_time.set(str(user_id), time.time())
+        now = time.time()
+        state.user_last_time.set(str(user_id), now)
+        bucket = (session_key.composite(), str(user_id))
+        writes = self._user_time_writes.get(bucket)
+        if writes is None:
+            writes = []
+            self._user_time_writes[bucket] = writes
+        writes.append(now)
+        if len(writes) > 8:
+            del writes[:-8]
 
     def get_user_time(self, session_key: SessionKey, user_id: int) -> float:
         state = self.get_session_state(session_key)
         return float(state.user_last_time.get(str(user_id), 0.0) or 0.0)
 
-    def restore_user_time(self, session_key: SessionKey, user_id: int, previous: float) -> None:
+    def confirm_user_time(self, session_key: SessionKey, user_id: int, written: float) -> None:
+        """消息成功完成：清除该次冷却写入记录（无泄漏）。"""
+        bucket = (session_key.composite(), str(user_id))
+        writes = self._user_time_writes.get(bucket)
+        if not writes:
+            return
+        kept = [ts for ts in writes if ts != written]
+        if kept:
+            self._user_time_writes[bucket] = kept
+        else:
+            self._user_time_writes.pop(bucket, None)
+
+    def restore_user_time(self, session_key: SessionKey, user_id: int, previous: float, *,
+                          expected: Optional[float] = None) -> None:
+        """恢复用户冷却时间。
+
+        传 expected 时仅当当前值仍是这次消息写入的值才恢复（防覆盖后续消息）；
+        旧 3 参调用按写入队列最早一条匹配当前值，当前值已被后续消息覆盖则跳过。
+        """
         state = self.get_session_state(session_key)
+        current = self.get_user_time(session_key, user_id)
+        bucket = (session_key.composite(), str(user_id))
+        writes = self._user_time_writes.get(bucket)
+        if expected is not None:
+            if writes:
+                kept = [ts for ts in writes if ts != expected]
+                if kept:
+                    self._user_time_writes[bucket] = kept
+                else:
+                    self._user_time_writes.pop(bucket, None)
+            if current != expected:
+                return
+        elif writes:
+            written = writes.pop(0)
+            if not writes:
+                self._user_time_writes.pop(bucket, None)
+            if current != written:
+                return
         if previous:
             state.user_last_time.set(str(user_id), previous)
         else:
@@ -479,29 +593,47 @@ class AccountRouter:
     绝不把异常抛给调用方（组合根只负责分发）。
     """
 
+    @staticmethod
+    def _external_component(value: Any) -> Optional[str]:
+        """外部 ID 归一为 SessionKey 合法字符串；空串/空白/分隔符视为不可路由。"""
+        if value is None:
+            return None
+        text = str(value)
+        if not text or not text.strip() or "|" in text:
+            return None
+        return text
+
     def session_key_for(self, scope: AccountScope, event: Any) -> Optional[SessionKey]:
         """InternalEvent → 账号作用域会话键（external_id 一律字符串，[DOC] design.md §1）。
 
         - group 场景：external_id=str(group_id)
         - private 场景：external_id=str(actor_id)（_actor 即对方账号）
         - scene="temp"（临时会话，context_group_id 语义）映射到 "temp"
+        空串/含分隔符等非法 ID 统一返回 None，不抛异常（绝不抛契约）。
         """
         account_id = scope.account_id
-        if event.scope == "temp" or event.scene in ("temp", "group_temp"):
-            if event.actor_id is None:
-                return None
-            return SessionKey(account_id, "temp", str(event.actor_id))
-        if event.scope == "group" or event.scene == "group":
-            if event.group_id is None:
-                return None
-            return SessionKey(account_id, "group", str(event.group_id))
-        if event.scope == "private" or event.scene in ("friend", "stranger"):
-            if event.actor_id is None:
-                return None
-            if event.scene == "temp":
-                return SessionKey(account_id, "temp", str(event.actor_id))
-            return SessionKey(account_id, "private", str(event.actor_id))
-        return None
+        try:
+            if event.scope == "temp" or event.scene in ("temp", "group_temp"):
+                ext = self._external_component(event.actor_id)
+                if ext is None:
+                    return None
+                return SessionKey(account_id, "temp", ext)
+            if event.scope == "group" or event.scene == "group":
+                ext = self._external_component(event.group_id)
+                if ext is None:
+                    return None
+                return SessionKey(account_id, "group", ext)
+            if event.scope == "private" or event.scene in ("friend", "stranger"):
+                ext = self._external_component(event.actor_id)
+                if ext is None:
+                    return None
+                if event.scene == "temp":
+                    return SessionKey(account_id, "temp", ext)
+                return SessionKey(account_id, "private", ext)
+            return None
+        except (TypeError, ValueError) as exc:
+            logger.warning("account_scope_invalid_session account=%s err=%s", account_id, exc)
+            return None
 
     async def process_event(self, scope: AccountScope, event: Any, *,
                             ai_call: AICall, config: Any = None) -> Optional[dict]:
@@ -514,24 +646,26 @@ class AccountRouter:
         if event.kind != "message":
             logger.debug("account_scope_ignore account=%s kind=%s", scope.account_id, event.kind)
             return None
-        session_key = self.session_key_for(scope, event)
-        if session_key is None:
-            logger.info("account_scope_unroutable account=%s scope=%s scene=%s",
-                        scope.account_id, event.scope, event.scene)
-            return None
-        if not event.actor_id:
-            logger.info("account_scope_rejected account=%s reason=no_actor",
-                        scope.account_id, extra={"event": "message_rejected"})
-            return None
+        session_key: Optional[SessionKey] = None
         try:
+            session_key = self.session_key_for(scope, event)
+            if session_key is None:
+                logger.info("account_scope_unroutable account=%s scope=%s scene=%s",
+                            scope.account_id, event.scope, event.scene)
+                return None
+            if not event.actor_id:
+                logger.info("account_scope_rejected account=%s reason=no_actor",
+                            scope.account_id, extra={"event": "message_rejected"})
+                return None
             return await self._process_message(scope, event, session_key, ai_call, config)
         except Exception as exc:  # noqa: BLE001 - 主链路绝不因单事件崩溃
+            composite = session_key.composite() if session_key is not None else ""
             logger.error("account_scope_error account=%s session=%s: %s",
-                         scope.account_id, session_key.composite(), exc,
+                         scope.account_id, composite, exc,
                          extra={"event": "account_scope_error", "account_id": scope.account_id,
-                                "session_key": session_key.composite()})
+                                "session_key": composite})
             return {"ok": False, "account_id": scope.account_id,
-                    "session_key": session_key.composite(), "reply": None,
+                    "session_key": composite, "reply": None,
                     "reason": "internal_error"}
 
     async def _process_message(self, scope: AccountScope, event: Any,
@@ -586,7 +720,7 @@ class AccountRouter:
                     self._note_account_decision(scope, insight_scope, event, text, "silent", "user_cooldown")
                     return self._receipt(scope, composite, "user_cooldown")
         # 预算闸门（唯一扣减点；reason沿用 BudgetManager 口径）；失败不更新用户冷却
-        allowed, budget_reason = policy.budget.check(session_key, user_id)
+        allowed, budget_reason, budget_token = policy.budget.check_with_token(session_key, user_id)
         if not allowed:
             logger.info("budget_rejected account=%s session=%s user=%s reason=%s",
                         scope.account_id, composite, user_id, budget_reason,
@@ -595,12 +729,16 @@ class AccountRouter:
             return self._receipt(scope, composite, f"budget:{budget_reason}")
         prev_user_ts = policy.get_user_time(session_key, user_id)
         policy.update_user_time(session_key, user_id)
+        written_user_ts = policy.get_user_time(session_key, user_id)
+
+        def rollback_budget():
+            policy.budget.refund(session_key, user_id, token=budget_token)
+            policy.restore_user_time(session_key, user_id, prev_user_ts, expected=written_user_ts)
 
         context_text = policy.get_context_text(session_key)
         user_message = text.strip() or ("用户刚刚@了你，但没有说话。" if summoned else "")
         if not user_message:
-            policy.budget.refund(session_key, user_id)
-            policy.restore_user_time(session_key, user_id, prev_user_ts)
+            rollback_budget()
             self._note_account_decision(scope, insight_scope, event, text, "silent", "empty_reply")
             return self._receipt(scope, composite, "empty_message")
 
@@ -611,16 +749,14 @@ class AccountRouter:
                          scope.account_id, composite, exc,
                          extra={"event": "ai_call_failed", "account_id": scope.account_id,
                                 "session_key": composite})
-            policy.budget.refund(session_key, user_id)
-            policy.restore_user_time(session_key, user_id, prev_user_ts)
+            rollback_budget()
             self._note_account_decision(scope, insight_scope, event, text, "silent", "ai_error")
             return self._receipt(scope, composite, "ai_error")
 
         # first_text 兼容 str / None / 多条 list（与 message_router 兜底同源）
         reply_text = first_text(reply)
         if not reply_text:
-            policy.budget.refund(session_key, user_id)
-            policy.restore_user_time(session_key, user_id, prev_user_ts)
+            rollback_budget()
             logger.debug("empty_reply account=%s session=%s", scope.account_id, composite)
             self._note_account_decision(scope, insight_scope, event, text, "silent", "empty_reply")
             return self._receipt(scope, composite, "empty_reply")
@@ -628,12 +764,12 @@ class AccountRouter:
         # 出站：沿原账号
         sent = await scope.send(session_key, reply_text)
         if not sent:
-            policy.budget.refund(session_key, user_id)
-            policy.restore_user_time(session_key, user_id, prev_user_ts)
+            rollback_budget()
             self._note_account_decision(scope, insight_scope, event, text, "silent", "send_failed")
             return self._receipt(scope, composite, "send_failed")
 
         # 记账：bot 冷却 + 连续回复惩罚 + 上下文 + 最近回复去重
+        policy.confirm_user_time(session_key, user_id, written_user_ts)
         policy.record_bot_reply(session_key)
         policy.add_context(session_key, 0, reply_text[:200], is_bot=True, digest_text=reply_text)
         policy.add_recent_reply(session_key, reply_text)

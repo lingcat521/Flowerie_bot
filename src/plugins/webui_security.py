@@ -56,7 +56,9 @@ TAG_ATTRS: Dict[str, frozenset] = {
 }
 URL_ATTRS = frozenset({"href", "src", "action", "poster", "formaction"})
 SAFE_SCHEMES = ("http:", "https:", "mailto:")
-SAFE_STYLE_BAD = ("expression(", "url(", "javascript", "@import", "behavior", "\\")
+SAFE_STYLE_BAD = ("expression(", "url(", "image-set(", "-webkit-image-set(",
+                  "cross-fade(", "src(", "javascript", "@import", "@font-face",
+                  "behavior", "-moz-binding", "\\")
 _ON_ATTR = re.compile(r"^on[a-z]+$", re.I)
 _ATTR_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_:.-]{0,63}$")
 
@@ -75,6 +77,28 @@ class PluginHtmlError(ValueError):
     """净化阶段的硬错误（超大/不可解析）。"""
 
 
+def _clean_url_path(s: str):
+    """解码 URL 的路径部分（去 query/fragment）并返回规范化文本；非法返回 None。"""
+    from urllib.parse import unquote
+    raw_path = s.split("#", 1)[0].split("?", 1)[0]
+    try:
+        decoded = unquote(raw_path)
+    except Exception:  # noqa: BLE001 - 解码失败按非法 URL 处理
+        return None
+    if "\\" in decoded or "\x00" in decoded:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in decoded):
+        return None
+    return decoded
+
+
+def _path_has_dot_segment(s: str) -> bool:
+    decoded = _clean_url_path(s)
+    if decoded is None:
+        return True
+    return any(part in (".", "..") for part in decoded.split("/"))
+
+
 def _safe_url(value: Any, *, allow_relative: bool = True, allow_absolute: bool = True) -> str:
     """URL 属性校验：危险 scheme 一律返回 ""。
 
@@ -83,6 +107,9 @@ def _safe_url(value: Any, *, allow_relative: bool = True, allow_absolute: bool =
     """
     s = html.unescape(str(value or "")).strip()
     if not s:
+        return ""
+    # 反斜杠会被浏览器当路径分隔符（/\evil.example 归一化为外站），统一拒绝
+    if "\\" in s:
         return ""
     # 浏览器会剥离 URL 首部/内部的 C0 控制字符与格式字符；这里一律拒绝，避免 \x01javascript: 绕过
     import unicodedata
@@ -94,10 +121,16 @@ def _safe_url(value: Any, *, allow_relative: bool = True, allow_absolute: bool =
         if low.startswith(bad):
             return ""
     if low.startswith(("http:", "https:", "mailto:")):
+        if _path_has_dot_segment(s):
+            return ""
         return html.escape(s, quote=True) if allow_absolute else ""
     if allow_relative and (s.startswith("/") or s.startswith("#") or s.startswith("?")) and not s.startswith("//"):
+        if _path_has_dot_segment(s):
+            return ""
         return html.escape(s, quote=True)
     if allow_relative and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s):
+        if _path_has_dot_segment(s):
+            return ""
         return html.escape(s, quote=True)   # 相对路径（pages/x.html）
     return ""
 
@@ -112,19 +145,77 @@ def _safe_action_url(value: Any, action_prefix: str) -> str:
         return ""
     if "\\" in s or "\x00" in s:
         return ""
-    path = s.split("#", 1)[0].split("?", 1)[0]
-    from urllib.parse import unquote
-    decoded = unquote(path)
-    if "\\" in decoded or ".." in decoded.split("/"):
+    decoded = _clean_url_path(s)
+    if decoded is None or "\\" in decoded:
+        return ""
+    if any(part in (".", "..") for part in decoded.split("/")):
         return ""
     if not decoded.startswith(action_prefix):
         return ""
     return safe
 
 
+def _strip_css_comments(text: str) -> str:
+    """去除 CSS 注释（仅用于危险构造检测；不改变正常输出里的注释）。"""
+    out = text
+    while "/*" in out:
+        start = out.find("/*")
+        end = out.find("*/", start + 2)
+        if end == -1:
+            out = out[:start]
+            break
+        out = out[:start] + out[end + 2:]
+    return out
+
+
+def _css_unescape(text: str) -> str:
+    """按 CSS 转义规则解码（\\hex / \\字符 / 续行），供检测与净化使用。"""
+    out: List[str] = []
+    i, n = 0, len(text)
+    hex_chars = "0123456789abcdefABCDEF"
+    while i < n:
+        ch = text[i]
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        i += 1
+        if i >= n:
+            break
+        if text[i] in "\r\n\f":
+            if text[i] == "\r" and i + 1 < n and text[i + 1] == "\n":
+                i += 2
+            else:
+                i += 1
+            continue
+        j = i
+        while j < n and j - i < 6 and text[j] in hex_chars:
+            j += 1
+        if j > i:
+            try:
+                cp = int(text[i:j], 16)
+            except ValueError:
+                cp = 0xFFFD
+            if cp == 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+                cp = 0xFFFD
+            out.append(chr(cp))
+            i = j
+            if i < n and text[i] in " \t\r\n\f":
+                if text[i] == "\r" and i + 1 < n and text[i + 1] == "\n":
+                    i += 2
+                else:
+                    i += 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def _safe_style(value: Any) -> str:
     s = str(value or "")
-    low = s.lower()
+    if "\\" in s:
+        return ""
+    low = _strip_css_comments(_css_unescape(s)).lower()
     if any(bad in low for bad in SAFE_STYLE_BAD):
         return ""
     if "{" in s or "}" in s or "<" in s or ">" in s:
@@ -173,12 +264,26 @@ class _Sanitizer(HTMLParser):
 
     def handle_startendtag(self, tag, attrs):
         tag = tag.lower()
-        if tag in ALLOWED_TAGS and tag not in VOID_TAGS:
-            if self.depth >= MAX_DEPTH:
-                return
-            self.out.append("<%s%s>" % (tag, self._render_attrs(tag, attrs)))
+        if tag in SUPPRESS_TAGS:
+            # 自闭合的 <svg/> / <template/> 没有后续闭合标签：只丢自己，绝不能进抑制计数
+            self.report.append("drop_tag:%s" % tag)
             return
-        self.handle_starttag(tag, attrs)
+        if tag == "link":
+            rendered = self._render_stylesheet_link(attrs)
+            if rendered:
+                self.out.append(rendered)
+            return
+        if tag in DROP_TAGS or tag not in ALLOWED_TAGS:
+            self.report.append("drop_tag:%s" % tag)
+            return
+        if tag in VOID_TAGS:
+            self.handle_starttag(tag, attrs)
+            return
+        if self.depth >= MAX_DEPTH:
+            self.report.append("depth_limit:%s" % tag)
+            return
+        # 非 void 标签的自闭合写成显式成对标签：良构、不残留未闭合 DOM
+        self.out.append("<%s%s></%s>" % (tag, self._render_attrs(tag, attrs), tag))
 
     def handle_endtag(self, tag):
         tag = tag.lower()
@@ -214,7 +319,15 @@ class _Sanitizer(HTMLParser):
             return ""
         safe = _safe_url(href, allow_relative=True, allow_absolute=False)
         prefix = self.style_prefix
-        if not safe or not prefix or not safe.startswith(prefix):
+        if not safe or not prefix or "\\" in href:
+            self.report.append("drop_url:href@link")
+            return ""
+        decoded = _clean_url_path(html.unescape(href).strip())
+        if decoded is None or not decoded.startswith(prefix):
+            self.report.append("drop_url:href@link")
+            return ""
+        rest = decoded[len(prefix):]
+        if not rest or any(part in ("", ".", "..") for part in rest.split("/")):
             self.report.append("drop_url:href@link")
             return ""
         return '<link rel="stylesheet" href="%s">' % safe
@@ -334,38 +447,111 @@ MAX_CSS_BYTES = 256 * 1024
 _CSS_IMPORT_RE = re.compile(r"@import[^;]*;?", re.I)
 _CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)([^)'\"]*)\1\s*\)", re.I)
 _CSS_DANGEROUS = ("expression(", "javascript:", "vbscript:", "behavior:", "-moz-binding")
+_CSS_OTHER_URL_FUNCS = ("image-set(", "-webkit-image-set(", "cross-fade(", "src(", "@font-face")
+_CSS_FINAL_BAD = ("@import", "url(", "image-set(", "-webkit-image-set(", "cross-fade(",
+                  "src(", "@font-face", "expression(", "javascript:", "vbscript:",
+                  "behavior:", "-moz-binding", "</style")
 
 
 def sanitize_plugin_css(raw: Any) -> Tuple[str, List[str]]:
     """插件 CSS 净化：去掉能外链/执行/越界的构造，返回 (css, 报告)。
 
     规则（任务书 §8/§13）：
+    - 先做 CSS 转义解码（防 @\\69 mport / url(\\68 ttps://...) 绕过）
     - 删除 `@import`（外部样式加载 → 数据外泄面）
-    - `url(...)` 只允许**站内相对路径**（禁止 http(s)://、//、data:、javascript:）
+    - `url(...)` 只允许**站内相对路径**（禁止 http(s)://、//、data:、javascript:、..）
     - 删除 `expression(` / `javascript:` / `behavior:` / `-moz-binding` 等历史执行面
-    - 大小上限；不做语法解析（CSS 由浏览器解释，本函数只做危险构造剔除）
+    - 拒绝 image-set()/src() 等其它可引用外部资源的构造（fail-closed）
+    - 危险串删除先于 URL/@import 扫描，且最终输出再做一次全量复查，避免删除拼接出新构造
+    - 大小上限
     """
     text = "" if raw is None else str(raw)
     if len(text.encode("utf-8", errors="ignore")) > MAX_CSS_BYTES:
         raise PluginHtmlError("CSS 超过 %d KB 上限" % (MAX_CSS_BYTES // 1024))
     report: List[str] = []
-    css = _CSS_IMPORT_RE.sub(lambda m: (report.append("drop_import"), "")[1], text)
+    if "\x00" in text:
+        report.append("drop_css_unsafe")
+        return "", report
+    css = _css_unescape(text)
+    view_low = _strip_css_comments(css).lower()
+    css_low = css.lower()
+    # 注释拆词（@im/**/port）在部分解析器下可能被拼接：仅当注释视图出现而原文没有时 fail-closed
+    for marker in ("@import", "url(") + _CSS_OTHER_URL_FUNCS:
+        if marker in view_low and marker not in css_low:
+            report.append("drop_css_unsafe")
+            return "", report
+    for bad in _CSS_OTHER_URL_FUNCS:
+        if bad in view_low:
+            report.append("drop_css_unsafe:%s" % bad)
+            return "", report
+
+    # 1) 先移除危险构造（反复直到稳定），这样后续删除 @import/url 不会拼回危险串
+    for _ in range(8):
+        changed = False
+        low = css.lower()
+        for bad in _CSS_DANGEROUS:
+            if bad in low:
+                report.append("drop_css_construct:%s" % bad)
+                css = re.sub(re.escape(bad), "", css, flags=re.I)
+                changed = True
+        if not changed:
+            break
+    if any(bad in css.lower() for bad in _CSS_DANGEROUS):
+        report.append("drop_css_unsafe")
+        return "", report
+
+    # 2) 删除 @import（循环到稳定，防删除拼接）
+    for _ in range(8):
+        new_css = _CSS_IMPORT_RE.sub(
+            lambda m: (report.append("drop_import"), "")[1], css)
+        if new_css == css:
+            break
+        css = new_css
+    if "@import" in css.lower():
+        report.append("drop_css_unsafe")
+        return "", report
+
+    # 3) url(...) 白名单：只允许站内相对路径；先替换成占位符，最终复查后再还原
+    urls: List[str] = []
 
     def _url_sub(match: "re.Match") -> str:
-        url = (match.group(2) or "").strip()
-        low = url.lower()
-        if (not url or low.startswith(("http:", "https:", "//", "data:", "javascript:", "vbscript:", "file:"))
-                or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url)):
+        raw_url = _strip_css_comments(match.group(2) or "").strip()
+        low = raw_url.lower()
+        path_part = raw_url.split("#", 1)[0].split("?", 1)[0]
+        bad = (not raw_url
+               or low.startswith(("http:", "https:", "//", "data:", "javascript:",
+                                  "vbscript:", "file:", "blob:"))
+               or bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw_url))
+               or "\\" in raw_url or "\x00" in raw_url
+               or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw_url)
+               or any(part in (".", "..") for part in path_part.split("/"))
+               or any(ch in raw_url for ch in ("'", '"', ")", "(")))
+        if bad:
             report.append("drop_url:%s" % low[:24])
             return "none"
-        return "url('%s')" % url.replace("'", "")
+        urls.append(raw_url)
+        return "\x00CSSURL%d\x00" % (len(urls) - 1)
 
     css = _CSS_URL_RE.sub(_url_sub, css)
-    for bad in _CSS_DANGEROUS:
-        if bad in css.lower():
-            report.append("drop_css_construct:%s" % bad)
-            css = re.sub(re.escape(bad), "", css, flags=re.I)
+
+    # 4) 删除 </style 闭合逃逸（循环到稳定）
     if "</style" in css.lower():
         report.append("drop_style_close")
-        css = re.sub(r"</style", "", css, flags=re.I)
+        for _ in range(8):
+            new_css = re.sub(r"</style", "", css, flags=re.I)
+            if new_css == css:
+                break
+            css = new_css
+
+    # 5) 最终 fail-closed 复查（此时不应再有任何 url()/@import/危险构造）
+    final_low = css.lower()
+    for marker in _CSS_FINAL_BAD:
+        if marker in final_low:
+            report.append("drop_css_unsafe")
+            return "", report
+    if "\\" in css:
+        report.append("drop_css_unsafe")
+        return "", report
+    for idx, raw_url in enumerate(urls):
+        css = css.replace("\x00CSSURL%d\x00" % idx, "url('%s')" % raw_url)
     return css, report

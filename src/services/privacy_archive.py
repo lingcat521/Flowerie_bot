@@ -8,6 +8,7 @@ ARCHIVE_ENABLED 默认关（隐私优先）；开启后写
 import os
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from src.utils.logging_setup import get_logger
 
@@ -27,8 +28,13 @@ def archive_message(config, group_id: int, user_id: int, text: str, raw_time: in
         group_dir = os.path.join(base, str(group_id))
         if not os.path.exists(group_dir):
             os.makedirs(group_dir, exist_ok=True)
-        # 日界与行内时间戳同源（raw_time）：午夜前后到达的消息不会进错日期文件
-        msg_time = datetime.fromtimestamp(raw_time)
+        # 日界与行内时间戳同源（raw_time），并统一使用 DIGEST_TIMEZONE
+        # （与 daily_digest 读档同一时区，避免写入端随宿主时区漂移）
+        tz_name = getattr(config, "DIGEST_TIMEZONE", "Asia/Shanghai") or "Asia/Shanghai"
+        try:
+            msg_time = datetime.fromtimestamp(raw_time, tz=ZoneInfo(tz_name))
+        except (KeyError, ValueError, OSError, TypeError):
+            msg_time = datetime.fromtimestamp(raw_time)
         filename = os.path.join(group_dir, f"{msg_time.strftime('%Y-%m-%d')}.txt")
         time_str = msg_time.strftime("%H:%M:%S")
         # 单条消息必须占且只占一行：转义换行防伪造存档行/回放归属错乱

@@ -102,8 +102,8 @@ def _render(template: str, params: Mapping[str, Any], escape: str) -> str:
     safe = {name: _escape_value(value, escape) for name, value in params.items()}
     try:
         return template.format_map(_SafeParams(safe))
-    except KeyError, IndexError, ValueError:
-        # 模板畸形（如单侧花括号）：降级为原文，不抛
+    except (KeyError, IndexError, ValueError, AttributeError, TypeError):
+        # 模板畸形（单侧花括号、{name.attr} 属性访问等）：降级为原文，不抛
         return template
 
 

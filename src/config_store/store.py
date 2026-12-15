@@ -67,6 +67,9 @@ def _is_secret_key(key: str) -> bool:
     if meta is not None:
         # 已登记内置键：按精确后缀 + 值类型判定，避免 *_MAX_TOKENS / *_NO_KEY 等误伤
         return meta.value_type == "str" and any(upper.endswith(s) for s in _SECRET_SUFFIXES)
+    # 凭据引用参数（ws_token_ref / access_token_ref 等）只存 cref_* 引用，不是秘密
+    if upper.endswith("_REF"):
+        return False
     # 连接参数等未登记键：保留宽松标记匹配（如 token / password）
     return any(marker in upper for marker in _SECRET_MARKERS)
 
@@ -74,6 +77,118 @@ def _is_secret_key(key: str) -> bool:
 def is_secret_key(key: str) -> bool:
     """公共脱敏判断（WebUI/导出共用同一口径）。"""
     return _is_secret_key(key)
+
+
+_EMBEDDED_SECRET_FIELDS = frozenset({
+    "token", "password", "secret", "api_key", "apikey", "access_token",
+    "refresh_token", "authorization", "credential", "credentials",
+})
+_EMBEDDED_SECRET_SUFFIXES = ("_token", "_secret", "_password", "_api_key", "_apikey")
+
+
+def _redact_embedded(value: Any, *, in_auth: bool = False) -> Any:
+    """递归脱敏可嵌套密钥的 JSON 结构（如 MCP_SERVERS 的 auth.*）。"""
+    if isinstance(value, dict):
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            low = str(k).lower()
+            child_auth = in_auth or low == "auth"
+            sensitive = (
+                low in _EMBEDDED_SECRET_FIELDS
+                or low.endswith(_EMBEDDED_SECRET_SUFFIXES)
+                or (child_auth and low == "value")
+            )
+            if sensitive and v not in (None, ""):
+                out[k] = REDACTED
+            else:
+                out[k] = _redact_embedded(v, in_auth=child_auth)
+        return out
+    if isinstance(value, list):
+        return [_redact_embedded(item, in_auth=in_auth) for item in value]
+    return value
+
+
+def _redact_for_key(key: str, value: Any) -> Any:
+    """按配置键脱敏：secret 键整体替换；内嵌 JSON/结构中的 auth 字段逐项替换。"""
+    if value is None:
+        return None
+    if _is_secret_key(key):
+        return REDACTED
+    if isinstance(value, str):
+        text = value
+        if key == "MCP_SERVERS":
+            if not text.strip():
+                return text
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError):
+                return REDACTED
+            redacted = _redact_embedded(parsed)
+            return text if redacted == parsed else json.dumps(redacted, ensure_ascii=False)
+        stripped = text.lstrip()
+        if stripped.startswith(("{", "[")):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                return text
+            if isinstance(parsed, (dict, list)):
+                redacted = _redact_embedded(parsed)
+                if redacted != parsed:
+                    return json.dumps(redacted, ensure_ascii=False)
+        return text
+    if isinstance(value, (dict, list)):
+        return _redact_embedded(value)
+    return value
+
+
+def redact_config_value(key: str, value: Any) -> Any:
+    """公共结构化脱敏（WebUI 展示/导出/审计共用）：secret 键与 MCP_SERVERS 内嵌密钥均不泄漏。"""
+    return _redact_for_key(key, value)
+
+
+def _is_ref_value(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith("cref_")
+
+
+def _audit_value_from_encoded(key: str, encoded: str | None) -> str | None:
+    """审计列存储的是 JSON 编码串：secret/结构化敏感值脱敏后再编码。"""
+    if encoded is None:
+        return None
+    if _is_secret_key(key):
+        return _encode(REDACTED)
+    try:
+        native = _decode(encoded)
+    except (TypeError, ValueError):
+        return encoded
+    redacted = _redact_for_key(key, native)
+    return _encode(redacted)
+
+
+def _audit_value_from_native(key: str, value: Any) -> str | None:
+    if value is None:
+        return None
+    if _is_secret_key(key):
+        return _encode(REDACTED)
+    return _encode(_redact_for_key(key, value))
+
+
+def _contains_redacted(value: Any) -> bool:
+    """导入时判断值是否含脱敏占位（含 MCP_SERVERS 等 JSON 内嵌字段）。"""
+    if isinstance(value, str):
+        if value == REDACTED:
+            return True
+        stripped = value.strip()
+        if stripped.startswith(("{", "[")):
+            try:
+                return _contains_redacted(json.loads(value))
+            except ValueError:
+                return False
+        return False
+    if isinstance(value, dict):
+        return any(_contains_redacted(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_contains_redacted(v) for v in value)
+    return False
 
 
 def _toml_string(text: str) -> str:
@@ -129,6 +244,12 @@ class ConfigStore:
             with self._conn:
                 self._conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield
+
+    @contextmanager
+    def transaction(self, *, write: bool = True):
+        """公开事务上下文：内部写方法复用同一事务，异常时整体回滚（含审计）。"""
+        with self._transaction(write=write):
+            yield
 
     def _pragma(self) -> None:
         with self._lock:
@@ -341,11 +462,8 @@ class ConfigStore:
                 " updated_by=excluded.updated_by",
                 (kind, sid, key, encoded, new_revision, now, actor),
             )
-            audit_old = old_row["value"] if old_row else None
-            audit_new = encoded
-            if _is_secret_key(key):
-                audit_old = _encode(REDACTED) if audit_old is not None else None
-                audit_new = _encode(REDACTED)
+            audit_old = _audit_value_from_encoded(key, old_row["value"] if old_row else None)
+            audit_new = _audit_value_from_encoded(key, encoded)
             self._conn.execute(
                 "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                 " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
@@ -376,9 +494,7 @@ class ConfigStore:
                 "DELETE FROM config_values WHERE scope_kind=? AND scope_id=? AND key=?",
                 (kind, sid, key),
             )
-            audit_old = old_row["value"]
-            if _is_secret_key(key):
-                audit_old = _encode(REDACTED)
+            audit_old = _audit_value_from_encoded(key, old_row["value"])
             self._conn.execute(
                 "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                 " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
@@ -458,11 +574,8 @@ class ConfigStore:
                     (kind, sid, key, encoded, entry["revision"], now,
                      entry["actor"]),
                 )
-                audit_old = _encode(entry["old"]) if entry["old"] is not None else None
-                audit_new = encoded
-                if _is_secret_key(key):
-                    audit_old = _encode(REDACTED) if audit_old is not None else None
-                    audit_new = _encode(REDACTED)
+                audit_old = _audit_value_from_native(key, entry["old"])
+                audit_new = _audit_value_from_native(key, entry["new"])
                 self._conn.execute(
                     "INSERT INTO config_audit (scope_kind, scope_id, key, old_value, new_value,"
                     " revision, actor, at) VALUES (?,?,?,?,?,?,?,?)",
@@ -485,11 +598,17 @@ class ConfigStore:
                     " FROM config_audit WHERE key=? ORDER BY id DESC LIMIT ?",
                     (key, limit),
                 ).fetchall()
+            def _view(key: str, raw: str | None) -> Any:
+                if raw is None:
+                    return None
+                value = _decode(raw)
+                return _redact_for_key(key, value) if value is not None else None
+
             return [{
                 "id": row["id"], "scope_kind": row["scope_kind"], "scope_id": row["scope_id"],
                 "key": row["key"],
-                "old_value": _decode(row["old_value"]) if row["old_value"] is not None else None,
-                "new_value": _decode(row["new_value"]) if row["new_value"] else None,
+                "old_value": _view(row["key"], row["old_value"]) if row["old_value"] is not None else None,
+                "new_value": _view(row["key"], row["new_value"]) if row["new_value"] else None,
                 "revision": row["revision"], "actor": row["actor"], "at": row["at"],
             } for row in rows]
 
@@ -527,7 +646,7 @@ class ConfigStore:
             return row["value"] if row else None
 
     def delete_connection_param(self, connection_id: str, key: str) -> bool:
-        with self._lock, self._conn:
+        with self._transaction(write=True):
             cur = self._conn.execute(
                 "DELETE FROM connection_params WHERE connection_id=? AND key=?",
                 (connection_id, key),
@@ -549,7 +668,7 @@ class ConfigStore:
             return {row["version"] for row in rows}
 
     def record_migration(self, version: str, notes: str = "") -> None:
-        with self._lock, self._conn:
+        with self._transaction(write=True):
             self._conn.execute(
                 "INSERT INTO migration_state (version, applied_at, notes) VALUES (?,?,?)"
                 " ON CONFLICT(version) DO UPDATE SET applied_at=excluded.applied_at,"
@@ -559,14 +678,14 @@ class ConfigStore:
 
     # ---------- 导出 / 导入 ----------
     def export_toml(self, redact: bool = True) -> str:
-        """导出为 TOML 文本。redact=True 时键名含 KEY/SECRET/TOKEN/PASSWORD 的取值导出为 '<redacted>'。"""
+        """导出为 TOML 文本。redact=True 时 secret 键与嵌套 auth 字段脱敏为 '<redacted>'。"""
         header = [
             "# Flowerie 配置导出（config_store）",
             "# 作用域节：[global] / [platform.<id>] / [account.<id>] / [conversation.<id>]"
             " / [connection_params.<id>]",
         ]
         if redact:
-            header.append(f"# 敏感键（KEY/SECRET/TOKEN/PASSWORD）已脱敏为 '{REDACTED}'，导入时自动跳过")
+            header.append(f"# 敏感键与内嵌认证字段已脱敏为 '{REDACTED}'，导入时自动跳过；cref_ 引用原样保留")
         lines = list(header) + [""]
 
         def _dump_scope(section: str, kind: str, sid: str) -> None:
@@ -584,6 +703,8 @@ class ConfigStore:
                 if redact and _is_secret_key(row["key"]):
                     value = REDACTED
                 else:
+                    if redact:
+                        value = _redact_for_key(row["key"], value)
                     meta = self.get_key_meta(row["key"])
                     if meta and meta.value_type == "json":
                         value = _encode(value)
@@ -608,7 +729,7 @@ class ConfigStore:
                     continue
                 lines.append(f"[connection_params.{_toml_string(conn_id)}]")
                 for key, value in params.items():
-                    if redact and _is_secret_key(key):
+                    if redact and _is_secret_key(key) and not _is_ref_value(value):
                         value = REDACTED
                     lines.append(f"{_toml_key(key)} = {_toml_value(value)}")
                 lines.append("")
@@ -638,8 +759,8 @@ class ConfigStore:
 
         def _config_items(kind: str, sid: str, body: dict) -> None:
             for key, value in fields(body, connection=False):
-                if isinstance(value, str) and value == REDACTED:
-                    continue  # 脱敏值不回填（凭据由 vault 单独管理）
+                if _contains_redacted(value):
+                    continue  # 脱敏值（含嵌套 auth）不回填，避免覆盖现有凭据
                 items.append({
                     "scope_kind": kind, "scope_id": sid, "key": key,
                     "value": value, "actor": default_actor,
@@ -660,7 +781,7 @@ class ConfigStore:
                     if not isinstance(sub, dict):
                         raise ValueError(f"connection_params 下的 {conn_id!r} 必须是键值表")
                     for key, value in fields(sub, connection=True):
-                        if isinstance(value, str) and value == REDACTED:
+                        if _contains_redacted(value):
                             continue
                         if isinstance(value, bool):
                             value = "true" if value else "false"
@@ -685,20 +806,43 @@ class ConfigStore:
                 config_items.append(item)
         with self._transaction(write=not dry_run):
             preview = self.batch_set(config_items, dry_run=dry_run, default_actor=default_actor)
-            apply_connections = not dry_run and all(entry["ok"] for entry in preview)
+            config_ok = all(entry["ok"] for entry in preview)
+            apply_connections = not dry_run and config_ok
             for item in connection_items:
                 entry: dict[str, Any] = {
                     "scope_kind": "connection_params", "scope_id": item["scope_id"],
                     "key": item["key"], "old": None, "new": item["value"],
-                    "revision": None, "ok": True, "error": None, "skipped": False,
+                    "revision": None, "ok": False, "error": None, "skipped": False,
                 }
-                current = self.get_connection_param(item["scope_id"], item["key"])
-                entry["old"] = current
-                if apply_connections:
+                entry["old"] = self.get_connection_param(item["scope_id"], item["key"])
+                if self._credential_ref_missing(item["value"]):
+                    entry["error"] = f"凭据引用不存在: {item['value']}"
+                    entry["skipped"] = True
+                elif not config_ok:
+                    entry["error"] = "配置项校验失败，连接参数未写入"
+                    entry["skipped"] = True
+                elif dry_run:
+                    entry["ok"] = True
+                else:
                     entry["revision"] = self.set_connection_param(
                         item["scope_id"], item["key"], item["value"])
+                    entry["ok"] = True
                 preview.append(entry)
         return preview
+
+    def _credential_ref_missing(self, value: str) -> bool:
+        if not _is_ref_value(value):
+            return False
+        with self._lock:
+            has_table = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_refs'"
+            ).fetchone()
+            if not has_table:
+                return False  # 凭据库尚未建立时无法校验（如全新机器导回）
+            found = self._conn.execute(
+                "SELECT 1 FROM credential_refs WHERE ref_id=?", (value,)
+            ).fetchone()
+            return found is None
 
     # ---------- 生命周期 ----------
     def close(self) -> None:

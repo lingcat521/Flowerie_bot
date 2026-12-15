@@ -122,21 +122,21 @@ def test_media_fixtures_parse_with_provenance():
     for rel in ("milky/segment_record.json", "milky/segment_video.json",
                 "milky/segment_xml.json", "napcat/message_media_segments.json"):
         path = os.path.join(FIXTURES, rel)
-        if not os.path.exists(path):
-            continue
-        raw = json.load(open(path, encoding="utf-8"))
+        assert os.path.isfile(path), "缺失媒体语料：%s" % rel
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
         assert raw["_provenance"]["evidence"], rel
         ev = (_milky(raw["data"]["segments"]) if rel.startswith("milky") else _onebot(raw["message"]))
         assert ev.records or ev.videos or ev.xmls, rel
         seen += 1
-    assert seen >= 4
+    assert seen == 4
 
 
 def test_napcat_media_fixture_has_all_three():
     import json
     path = os.path.join(FIXTURES, "napcat", "message_media_segments.json")
-    if not os.path.exists(path):
-        return
-    raw = json.load(open(path, encoding="utf-8"))
+    assert os.path.isfile(path), "缺失 NapCat 媒体语料：%s" % path
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
     ev = _onebot(raw["message"])
     assert len(ev.records) == 1 and len(ev.videos) == 1 and len(ev.xmls) == 1

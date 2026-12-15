@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+from src.services.webui_render.util import parse_ascii_int
+
 
 class PromptPanelMixin:
 
@@ -36,9 +38,9 @@ class PromptPanelMixin:
         if self._prompt_manager is None:
             return web.HTTPFound("/panel?tab=persona&msg=" + quote("自定义 Prompt 功能未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        if group_id is None:
             return web.HTTPFound("/panel?tab=persona&msg=" + quote("群号必须是数字") + "&err=1")
-        group_id = int(gid_raw)
         action = str(form.get("action", "") or "set").strip()
         if action == "reset":
             self._prompt_manager.reset_group_prompt(group_id)

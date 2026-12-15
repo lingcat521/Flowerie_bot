@@ -349,7 +349,11 @@ class ImplementationRegistry:
             self._memory[profile.impl_name] = profile
 
     def close(self) -> None:
-        """关闭 sqlite 连接（内存条目不丢失，重开同一库可恢复）。"""
+        """关闭 sqlite 连接（内存条目不丢失，重开同一库可恢复）。
+
+        关闭后此实例只读：任何写操作（register/unregister/record_probe）抛
+        RuntimeError，不会出现“内存返回成功但没落盘”的静默丢数据。
+        """
         with self._lock:
             if self._conn is not None:
                 self._conn.close()
@@ -361,7 +365,13 @@ class ImplementationRegistry:
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
+    def _ensure_writable(self) -> None:
+        """已关闭的持久化注册表拒绝写入（纯内存模式 db_path=None 不受影响）。"""
+        if self._db_path is not None and self._conn is None:
+            raise RuntimeError("ImplementationRegistry 已关闭，不能写入")
+
     def _persist(self, profile: ImplementationProfile) -> None:
+        self._ensure_writable()
         if self._conn is None:
             return
         row = profile.to_row()
@@ -377,6 +387,7 @@ class ImplementationRegistry:
         self._conn.commit()
 
     def _delete_row(self, impl_name: str) -> None:
+        self._ensure_writable()
         if self._conn is None:
             return
         self._conn.execute("DELETE FROM implementation_profiles WHERE impl_name = ?", (impl_name,))
@@ -388,6 +399,7 @@ class ImplementationRegistry:
         探测结果的保守合并请走 `record_probe`（unknown 永不升 verified、verified 不降级）。
         """
         with self._lock:
+            self._ensure_writable()
             self._memory[profile.impl_name] = profile
             self._persist(profile)
             return profile
@@ -395,6 +407,7 @@ class ImplementationRegistry:
     def unregister(self, impl_name: str) -> bool:
         """移除一个实现条目；返回是否曾存在。"""
         with self._lock:
+            self._ensure_writable()
             existed = self._memory.pop(impl_name, None) is not None
             if existed:
                 self._delete_row(impl_name)
@@ -438,6 +451,7 @@ class ImplementationRegistry:
         """
         view = _report_view(report)
         with self._lock:
+            self._ensure_writable()
             profile = self._memory.get(impl_name)
             if profile is None:
                 raise KeyError("实现未登记，请先 register()：%r（当前已登记 %s）"

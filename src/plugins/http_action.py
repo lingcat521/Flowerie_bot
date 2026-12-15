@@ -40,24 +40,36 @@ class PluginHttpError(Exception):
 
 async def assert_ssrf_ok(url: str) -> None:
     """SSRF 双闸校验（字面量 + DNS 解析结果），供下载等扩展复用；失败抛 PluginHttpError。"""
-    ok, reason = validate_mcp_server_url(url)
+    try:
+        ok, reason = validate_mcp_server_url(url)
+    except ValueError as exc:
+        raise PluginHttpError(f"invalid url: {exc}") from exc
     if not ok:
         raise PluginHttpError(reason)
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        raise PluginHttpError(f"invalid url: {exc}") from exc
     await _check_dns(parts)
 
 
 async def _check_dns(parts) -> list:
-    host = (parts.hostname or "").lower()
-    if not host:
-        raise PluginHttpError("host missing")
-    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        host = (parts.hostname or "").lower()
+        if not host:
+            raise PluginHttpError("host missing")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as exc:
+        raise PluginHttpError(f"invalid host or port: {exc}") from exc
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port)
     except Exception as e:  # noqa: BLE001
         raise PluginHttpError(f"dns resolve failed: {type(e).__name__}") from e
     ips = [info[4][0] for info in infos]
-    ok, reason = validate_mcp_resolved_ips(host, ips, [])
+    try:
+        ok, reason = validate_mcp_resolved_ips(host, ips, [])
+    except (ValueError, UnicodeError) as exc:
+        raise PluginHttpError(f"dns rejected: {type(exc).__name__}") from exc
     if not ok:
         raise PluginHttpError(f"dns rejected: {reason}")
     return ips
@@ -65,10 +77,16 @@ async def _check_dns(parts) -> list:
 
 async def ssrf_request_target(url: str):
     """SSRF 双闸校验并返回 (固定 IP URL, 额外头, httpx extensions)；失败抛 PluginHttpError。"""
-    ok, reason = validate_mcp_server_url(url)
+    try:
+        ok, reason = validate_mcp_server_url(url)
+    except ValueError as exc:
+        raise PluginHttpError(f"invalid url: {exc}") from exc
     if not ok:
         raise PluginHttpError(reason)
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError as exc:
+        raise PluginHttpError(f"invalid url: {exc}") from exc
     ips = await _check_dns(parts)
     if isinstance(ips, list) and ips:
         try:
@@ -93,10 +111,14 @@ async def plugin_http_request(payload: Dict[str, Any],
     method = str(payload.get("method") or "GET").upper()
     if method not in ALLOWED_METHODS:
         return {"ok": False, "error": f"method 仅支持 {', '.join(ALLOWED_METHODS)}"}
-    ok, reason = validate_mcp_server_url(url)
-    if not ok:
-        return {"ok": False, "error": f"SSRF 防护拒绝: {reason}"}
-    parts = urlsplit(url)
+    try:
+        ok, reason = validate_mcp_server_url(url)
+        if not ok:
+            return {"ok": False, "error": f"SSRF 防护拒绝: {reason}"}
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError as e:
+        return {"ok": False, "error": f"SSRF 防护拒绝: URL 不合法: {e}"}
     try:
         ips = await _check_dns(parts)
     except PluginHttpError as e:
@@ -158,3 +180,5 @@ async def plugin_http_request(payload: Dict[str, Any],
         return {"ok": False, "error": f"请求超时（>{timeout}s）"}
     except httpx.HTTPError as e:
         return {"ok": False, "error": f"请求失败: {type(e).__name__}"}
+    except (ValueError, UnicodeError) as e:
+        return {"ok": False, "error": f"请求失败（URL 不合法或无法编码）: {type(e).__name__}"}

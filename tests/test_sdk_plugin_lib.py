@@ -6,10 +6,38 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin_sdk"))
 
-from flowerie_sdk import BotMessage, FlowerieBot, command  # noqa: E402
-from flowerie_sdk.event import BotEvent  # noqa: E402
+@pytest.fixture(autouse=True)
+def _sdk_under_test():
+    """按测试加载仓库 plugin_sdk，并在测试结束后恢复 sys.path / sys.modules（避免夹具副本被遮蔽）。"""
+    sdk_root = str(Path(__file__).resolve().parents[1] / "plugin_sdk")
+    saved_path = list(sys.path)
+    saved_mods = {n: m for n, m in sys.modules.items()
+                  if n == "flowerie_sdk" or n.startswith("flowerie_sdk.")}
+    sys.path.insert(0, sdk_root)
+    try:
+        for name in list(sys.modules):
+            if name == "flowerie_sdk" or name.startswith("flowerie_sdk."):
+                del sys.modules[name]
+        import flowerie_sdk  # noqa: F401
+        import flowerie_sdk.bot as bot_mod
+        from flowerie_sdk import BotMessage, FlowerieBot, command
+        from flowerie_sdk.event import BotEvent
+        globals().update({
+            "BotMessage": BotMessage,
+            "FlowerieBot": FlowerieBot,
+            "command": command,
+            "BotEvent": BotEvent,
+            "to_onebot": bot_mod.to_onebot,
+            "bot": FlowerieBot(),
+        })
+        yield
+    finally:
+        for name in list(sys.modules):
+            if name == "flowerie_sdk" or name.startswith("flowerie_sdk."):
+                del sys.modules[name]
+        sys.modules.update(saved_mods)
+        sys.path[:] = saved_path
 
 
 class FakeApi:
@@ -46,9 +74,6 @@ class FakeApi:
 def _ev(text="hi", scope="group", user_id=1, group_id=2, message_id=5, kind="message"):
     return BotEvent({"kind": kind, "scope": scope, "user_id": user_id,
                      "group_id": group_id, "message_id": message_id, "text": text}, bot)
-
-
-bot = FlowerieBot()
 
 
 # ---------- 等待消息 / ask / confirm / select ----------
@@ -208,8 +233,6 @@ async def test_matcher_args_belong_to_routed_event():
 
 
 def test_plugin_merge_serializes_all_message_parts():
-    from flowerie_sdk.bot import to_onebot
-
     extra = BotMessage().reply(25).video("v").voice("a").file("f", "报告").markdown("m")
     combined = BotMessage("附件").merge(extra)
     assert to_onebot(combined) == [

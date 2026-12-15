@@ -6,7 +6,7 @@
 - 迁移对 2.x 数据**只读**：旧 settings.db 一律以 ``sqlite3 ...mode=ro`` 打开，
   绝不修改旧 .env / 旧 settings.db；写只发生在 3.0 侧新库。
 - secret 脱敏：MigrationItem.old_value 是脱敏视图（secret 只显示
-  「已配置/长度/前 4 位 + ***」）；明文只存在 MigrationPlan.raw_values，
+  「已配置/长度」，不展示任何明文字符）；明文只存在 MigrationPlan.raw_values，
   仅供 apply 写入 vault，绝不进日志/报告/导出。
 - 幂等：apply 先查 migration_state，已有 3.0.0 记录 → 返回 already_migrated，
   不重复造账号、不重复建凭据引用。
@@ -94,12 +94,12 @@ def _credential_kind(key: str) -> str:
 
 
 def _mask_value(key: str, raw: str) -> str:
-    """脱敏视图：secret 只显示「已配置/长度/前 4 位 + ***」，绝不输出完整值。"""
+    """脱敏视图：secret 只显示「已配置/长度」，绝不输出任何明文字符（含短密钥）。"""
     if not _is_secret_key(key):
         return raw if raw != "" else "（空）"
     if not raw:
         return "未配置"
-    return f"已配置(长度={len(raw)}, 前缀={raw[:4]}***)"
+    return f"已配置(长度={len(raw)})"
 
 
 def _display(value: Any) -> str:
@@ -229,7 +229,8 @@ def _read_env(repo_root: Path) -> tuple[dict[str, str], bool]:
         return {}, False
     values: dict[str, str] = {}
     try:
-        for key, value in dotenv_values(str(env_path), encoding="utf-8-sig").items():
+        # interpolate=False：${VAR} 按字面保留（与 EnvFileStore 同口径，绝不用宿主环境展开密钥）
+        for key, value in dotenv_values(str(env_path), encoding="utf-8-sig", interpolate=False).items():
             if key is not None and value is not None:
                 values[str(key)] = str(value)
     except Exception as exc:  # noqa: BLE001 - 解析失败不阻断预览，降级为告警
@@ -735,13 +736,27 @@ def apply_migration(
             ]
         )
 
-        # C. config 批量写（原子：全部成功才落盘；占位值替换为真实 ref_id）
-        final_items = [{**it, "value": _resolve(it["value"], created_refs)} for it in config_items]
-        entries = config_store.batch_set(final_items, default_actor="migration")
-        bad_entries = [entry for entry in entries if not entry["ok"]]
-        if bad_entries:
-            raise RuntimeError(
-                "config 批量写入失败: " + "; ".join(f"{entry['key']}: {entry['error']}" for entry in bad_entries)
+        # C~E 同一 ConfigStore 事务：任一步失败连同已写入的 config_values 与 audit 整体回滚
+        with config_store.transaction(write=True):
+            # C. config 批量写（原子：全部成功才落盘；占位值替换为真实 ref_id）
+            final_items = [{**it, "value": _resolve(it["value"], created_refs)} for it in config_items]
+            entries = config_store.batch_set(final_items, default_actor="migration")
+            bad_entries = [entry for entry in entries if not entry["ok"]]
+            if bad_entries:
+                raise RuntimeError(
+                    "config 批量写入失败: " + "; ".join(f"{entry['key']}: {entry['error']}" for entry in bad_entries)
+                )
+
+            # D. 连接参数（全部归 connection_params 表）
+            for param_key, param_value in _connection_params(plan, created_refs).items():
+                config_store.set_connection_param(rb.connection_id, param_key, param_value)
+                rb.conn_params.append((rb.connection_id, param_key))
+
+            # E. 迁移标记
+            config_store.record_migration(
+                MIGRATION_VERSION,
+                notes=f"2.19.7 → {MIGRATION_VERSION}：账号 {rb.account_id}、连接 {rb.connection_id}、"
+                f"config {len(entries)} 项、凭据 {len(rb.ref_ids)} 个（actor=migration）",
             )
         result.applied_items.extend(
             {
@@ -752,18 +767,6 @@ def apply_migration(
                 "revision": e["revision"],
             }
             for e in entries
-        )
-
-        # D. 连接参数（全部归 connection_params 表）
-        for param_key, param_value in _connection_params(plan, created_refs).items():
-            config_store.set_connection_param(rb.connection_id, param_key, param_value)
-            rb.conn_params.append((rb.connection_id, param_key))
-
-        # E. 迁移标记
-        config_store.record_migration(
-            MIGRATION_VERSION,
-            notes=f"2.19.7 → {MIGRATION_VERSION}：账号 {rb.account_id}、连接 {rb.connection_id}、"
-            f"config {len(entries)} 项、凭据 {len(rb.ref_ids)} 个（actor=migration）",
         )
         result.status = "ok"
     except Exception as exc:  # noqa: BLE001 - 回滚路径必须吞掉二次异常

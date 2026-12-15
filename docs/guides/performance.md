@@ -22,9 +22,11 @@ python3 scripts/bench_stress.py --tier 3 # 只跑极限档
 # 资源占用：CPU/内存/磁盘 IO/文件描述符
 python3 scripts/bench_resources.py
 
-# GPU 亲和性：证明服务端零 GPU 调用路径
-python3 scripts/bench_gpu.py
+# GPU 亲和性：对正在运行的花璃服务进程采样，证明零 GPU 调用路径
+python3 scripts/bench_gpu.py --pid <花璃服务PID>
 ```
+
+> `bench_gpu.py` 省略 `--pid` 时只检查脚本自身进程（供自检），不能代表服务端；要对服务端取证请在服务运行时传 `--pid <PID>`（需有权限读取该进程的 `/proc/<pid>`；采样失败时脚本返回非零退出码）。
 
 脚本只测**纯本地计算**（不含网络与 LLM），这样换机器才有可比性。
 
@@ -41,7 +43,7 @@ python3 scripts/bench_gpu.py
 | 分句 · 长句(1600字) | 1.194 ms | 1.252 ms | 834 ops/s | 19 KB |
 | 表情标记提取 | 0.025 ms | 0.027 ms | 38,154 ops/s | 5 KB |
 | 不可信文本消毒(1KB) | 0.095 ms | 0.107 ms | 10,276 ops/s | 5 KB |
-| @ 检测（命中/未命中） | 0.003 ms | 0.004 ms | ~350,000 ops/s | 3 KB |
+| 名字唤起（命中/未命中） | 0.003 ms | 0.004 ms | ~350,000 ops/s | 3 KB |
 | 重复检测 · 单次 | 0.067 ms | 0.094 ms | 14,249 ops/s | 7 KB |
 | SQLite 写入(100B) | 3.406 ms | 4.666 ms | 300 ops/s | 7 KB |
 | SQLite 批量写 100 行 | 5.289 ms | 8.972 ms | 190 ops/s | 15 KB |
@@ -58,7 +60,7 @@ python3 scripts/bench_gpu.py
 
 ## 关键结论：本地开销可以忽略
 
-一条群消息的本地处理链（@ 检测 → 消毒 → 分句）**0.128 毫秒**。
+一条群消息的本地处理链（名字唤起 → 消毒 → 分句）**0.128 毫秒**。
 
 而一次 LLM 往返通常要 **1000~5000 毫秒**。也就是说：
 
@@ -378,21 +380,23 @@ Linux 的 `/proc/<pid>` **没有进程级 GPU 统计**（CPU、内存都是进�
 
 ### 所以改用「反向证明」
 
-既然测不了用了多少，就证明**根本没有调用路径**。用 `scripts/bench_gpu.py`：
+既然测不了用了多少，就证明**根本没有调用路径**。用 `scripts/bench_gpu.py` 对**正在运行的花璃服务进程**采样（不是只检查脚本自身）：
 
 ```bash
-python3 scripts/bench_gpu.py
-python3 scripts/bench_gpu.py --json
+python3 scripts/bench_gpu.py --pid <花璃服务PID>
+python3 scripts/bench_gpu.py --pid <花璃服务PID> --json
 ```
 
-检查四个层面，任一命中即说明可能用 GPU：
+> 省略 `--pid` 时脚本只检查自身进程（供自检），不能代表服务端；`--pid` 需能读取目标进程的 `/proc/<pid>/maps|fd|task`，无权/进程退出时返回非零退出码；发现 GPU 路径时也返回非零。
+
+检查四个层面（目标为 Flowerie 服务进程），任一命中即说明可能用 GPU：
 
 | 层面 | 检查什么 | 结果 |
 | :--- | :--- | :--- |
 | **代码层** | 源码里是否引用 cairo / skia / opengl / vulkan / webgl | **0 处** |
-| **链接层** | 进程 `/proc/self/maps` 是否加载 libGL / libEGL / libGLESv2 / libvulkan | **0 个** |
-| **驱动层** | 是否打开了 GPU 设备节点 | **0 个**（系统有 `/dev/mali0` 和 `/dev/dri/card0`，但本进程没开） |
-| **线程层** | 是否有渲染线程（RenderThread / gpu-worker） | **0 个**（全进程仅 1 个线程） |
+| **链接层** | 目标进程 `/proc/<pid>/maps` 是否加载 libGL / libEGL / libGLESv2 / libvulkan | **0 个** |
+| **驱动层** | 目标进程是否打开了 GPU 设备节点 | **0 个**（系统有 `/dev/mali0` 和 `/dev/dri/card0`，但服务进程没开） |
+| **线程层** | 目标进程是否有渲染线程（RenderThread / gpu-worker） | **0 个**（服务进程仅 1 个主线程） |
 
 ```
 结论：GPU 零路径

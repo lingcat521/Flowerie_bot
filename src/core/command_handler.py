@@ -202,8 +202,8 @@ class CommandHandler:
             else:
                 await self._reply(group_id, f"当前生效 Prompt：{effective[:200]}")
             return
-        if sub == "group" and not rest:
-            # /prompt group show
+        if sub == "group" and rest in ("", "show"):
+            # /prompt group show（只读查看，管理员校验之前返回）
             gp = self.prompt_manager.get_group_prompt(group_id)
             if not gp:
                 await self._reply(group_id, "本群未设置 Prompt（使用全局/内置）")
@@ -244,11 +244,13 @@ class CommandHandler:
                 self.prompt_manager.reset_group_prompt(group_id)
                 await self._reply(group_id, "本群 Prompt 已重置（回退到全局/内置）")
                 return
-            await self._reply(group_id, "用法：/prompt group set <内容> | /prompt group reset")
+            await self._reply(
+                group_id, "用法：/prompt group show | /prompt group set <内容> | /prompt group reset")
             return
         await self._reply(
             group_id,
-            "用法：/prompt show | /prompt set <内容> | /prompt reset | /prompt group set <内容> | /prompt group reset",
+            "用法：/prompt show | /prompt set <内容> | /prompt reset | "
+            "/prompt group show | /prompt group set <内容> | /prompt group reset",
         )
 
     # ---------- 各指令实现 ----------

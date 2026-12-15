@@ -30,6 +30,7 @@ from src.services.webui_render.i18n_runtime import (
     valid_timezone,
 )
 from src.services.webui_render.platform_services import app_get
+from src.services.webui_render.util import parse_ascii_int
 from src.transport.webui_lifecycle import read_upload_form
 from src.utils.logging_setup import get_logger
 
@@ -148,8 +149,8 @@ class AppearancePanelMixin:
         if not self._check_token(request):
             return web.HTTPFound("/panel")
         # 上传大小预检（防超大 multipart 打爆内存）
-        clen = request.headers.get("Content-Length", "")
-        if clen.isdigit() and int(clen) > MAX_UPLOAD_BYTES + 1_048_576:
+        clen = parse_ascii_int(request.headers.get("Content-Length", ""))
+        if clen is not None and clen > MAX_UPLOAD_BYTES + 1_048_576:
             return web.HTTPFound(f"/panel?tab=appearance&msg={quote('文件过大（最大 5MB）')}&err=1")
         try:
             form, upload_hint, upload_data = await read_upload_form(request, "bg_image", MAX_UPLOAD_BYTES)

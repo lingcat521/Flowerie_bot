@@ -44,7 +44,7 @@ def _get_status(req):
     STATE["calls"].append(req.get("params"))
     return {"plugin_id": "__PLUGIN_NAME__", "dir": _where(), "runtime": "python",
             "trace_id": req.get("trace_id"), "hop_count": req.get("hop_count"),
-            "echo": req.get("params")}
+            "source": req.get("source"), "echo": req.get("params")}
 
 
 def _seen(req):
@@ -244,10 +244,19 @@ async def test_caller_identity_is_decided_by_core_not_by_the_plugin(tmp_path):
         resp = await rig.mgr._comm_bus.call("comm_a", forged,
                                             approved=rig.approved["comm_a"])
         assert resp["ok"] is True
+        result = resp["result"]
         # 目标看到的来源是 comm_a（真实连接身份），不是被伪造的 someone.else
-        assert resp["result"]["trace_id"] == forged["trace_id"]
+        assert result["trace_id"] == forged["trace_id"]
+        assert result["source"] == {"plugin_id": "comm_a", "runtime": "python",
+                                    "instance_id": "0"}, result["source"]
+        assert "someone.else" not in json.dumps(result, ensure_ascii=False)
+        # 插件经反向 op 自报身份也走 Core 覆盖：目标同样只看到真实连接身份 comm_a
         forced = await rig.hook("comm_a", "comm_call", "comm_b", "get_status", {"forged2": 1})
-        assert forced["ok"] is True
+        assert forced["ok"] is True, forced
+        forced_result = forced["result"]
+        assert forced_result["source"] == {"plugin_id": "comm_a", "runtime": "python",
+                                           "instance_id": "0"}, forced_result["source"]
+        assert "someone.else" not in json.dumps(forced_result, ensure_ascii=False)
 
 
 # ---------------------------------------------------------------- §十四/§十五 权限

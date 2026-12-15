@@ -135,9 +135,9 @@ def test_v12_action_response_normalization():
 
 def test_v12_fixture_parses_with_provenance():
     path = os.path.join(FIXTURES, "onebot12", "message_group.json")
-    if not os.path.exists(path):
-        return
-    raw = json.load(open(path, encoding="utf-8"))
+    assert os.path.exists(path), "夹具缺失：%s" % path
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
     assert raw["_provenance"]["evidence"]
     ev = _parse({k: v for k, v in raw.items() if not k.startswith("_")})
     assert ev.kind == "message" and ev.is_mentioned is True

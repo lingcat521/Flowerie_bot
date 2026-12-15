@@ -254,38 +254,39 @@ def test_explicit_engine_is_passed_through(_base_cfg):
 # ---------- 付费搜索总开关 SEARCH_PAID_ENABLED ----------
 
 
-def _real_key():
-    return "sk-" + "17343de97489477988ba1b24474d70c4"
+def _configured_key():
+    """明显虚构的测试凭据占位符（非真实密钥；历史硬编码 key 已移除并需吊销）。"""
+    return "sk-" + "a" * 32
 
 
 def test_paid_switch_off_removes_engine_even_with_key():
-    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_real_key(),
+    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_configured_key(),
                    SEARCH_PAID_ENABLED=False)
     assert order == ["ddg", "bing", "searxng", "ddg-lite"]
 
 
 def test_paid_switch_off_overrides_explicit_config():
     """显式写进 SEARCH_ENGINES 也不用 —— 这是「允许不允许」而非「排前面」."""
-    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_real_key(),
+    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_configured_key(),
                    SEARCH_PAID_ENABLED=False,
                    SEARCH_ENGINES="deepseek-native,ddg")
     assert order == ["ddg"]
 
 
 def test_paid_switch_on_with_key_uses_engine():
-    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_real_key(),
+    order = _order(SEARCH_TIMEOUT=10, SEARCH_DEEPSEEK_API_KEY=_configured_key(),
                    SEARCH_PAID_ENABLED=True)
     assert order[0] == "deepseek-native"
 
 
 def test_usable_requires_both_switch_and_key():
     svc_on, _ = _svc(_Resp(200, {}), SEARCH_TIMEOUT=10,
-                     SEARCH_DEEPSEEK_API_KEY=_real_key(), SEARCH_PAID_ENABLED=True)
+                     SEARCH_DEEPSEEK_API_KEY=_configured_key(), SEARCH_PAID_ENABLED=True)
     assert svc_on.deepseek_native_usable() is True
     assert svc_on.deepseek_native_ready() is True
 
     svc_off, _ = _svc(_Resp(200, {}), SEARCH_TIMEOUT=10,
-                      SEARCH_DEEPSEEK_API_KEY=_real_key(), SEARCH_PAID_ENABLED=False)
+                      SEARCH_DEEPSEEK_API_KEY=_configured_key(), SEARCH_PAID_ENABLED=False)
     assert svc_off.deepseek_native_usable() is False
     assert svc_off.deepseek_native_ready() is True, "凭据本身仍可用，只是不允许花钱"
 
@@ -295,7 +296,7 @@ def test_paid_switch_hides_engine_from_ai_tool():
         SEARCH_TIMEOUT=10, SEARCH_MAX_RESULTS=5, SEARCH_BLOCKED_DOMAINS=[],
         SEARCH_SAFE_SEARCH="off", SEARCH_CACHE_TTL=0, AI_SEARCH_ENABLED=True,
         SEARCH_FETCH_MAX_CHARS=2000,
-        SEARCH_DEEPSEEK_API_KEY=_real_key(), SEARCH_PAID_ENABLED=False))
+        SEARCH_DEEPSEEK_API_KEY=_configured_key(), SEARCH_PAID_ENABLED=False))
     assert "engine" not in props, "关了付费开关就不该让模型选它"
     asyncio.run(svc.close())
 

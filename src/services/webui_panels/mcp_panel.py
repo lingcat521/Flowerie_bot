@@ -2,17 +2,20 @@
 
 从 WebUIServer 拆分（防上帝类）：MCP_SERVERS 结构化读写 + 连通性测试。
 """
+import asyncio
 import json
 import re
 from typing import Dict, List, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
+from src.core.sanitizer import validate_mcp_resolved_ips, validate_mcp_server_url
 from src.services.mcp_auth import merge_auth_spec
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
+_MCP_PING_MAX_BYTES = 64 * 1024
 
 
 class McpPanelMixin:
@@ -54,8 +57,16 @@ class McpPanelMixin:
                 out[name] = (ok_str == "ok", msg)
         return out
 
+    def _mcp_allowed_hosts(self) -> List[str]:
+        """读取管理员显式配置的 MCP_ALLOWED_HOSTS（唯一允许内网/回环的信任边界）。"""
+        raw = getattr(getattr(self, "config", None), "MCP_ALLOWED_HOSTS", None)
+        if isinstance(raw, str):
+            return [h.strip() for h in raw.split(",") if h.strip()]
+        return [str(h).strip() for h in (raw or []) if str(h).strip()]
+
     @staticmethod
-    def _mcp_server_error(name: str, url: str, tools: str) -> str:
+    def _mcp_server_error(name: str, url: str, tools: str,
+                          allowed_hosts: list | None = None) -> str:
         if not name:
             return "名称必填"
         if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name):
@@ -64,15 +75,40 @@ class McpPanelMixin:
             return "地址必填"
         if not re.match(r"^(https?|sse)://", url):
             return "地址需以 http:// https:// 或 sse:// 开头"
+        ok, reason = validate_mcp_server_url(url, allowed_hosts)
+        if not ok:
+            return f"地址不合法（不允许回环/私网/链路本地等目标）：{reason}"
         for token in (t.strip() for t in tools.split(",") if t.strip()):
             if not re.fullmatch(r"[A-Za-z0-9_.\-]+", token):
                 return f"工具名非法: {token}"
         return ""
 
     async def _mcp_ping(self, url: str, timeout: int) -> Tuple[bool, str]:
-        """测试 MCP server 连通性：POST MCP initialize 握手。"""
-        if not re.match(r"^(https?|sse)://", url or ""):
-            return False, "地址需以 http:// https:// 或 sse:// 开头"
+        """测试 MCP server 连通性：SSRF 校验（URL + DNS IP）+ 不跟随重定向 + 限制响应体。"""
+        allowed_hosts = self._mcp_allowed_hosts()
+        ok, reason = validate_mcp_server_url(url, allowed_hosts)
+        if not ok:
+            if reason.startswith("scheme_rejected"):
+                return False, "地址需以 http:// https:// 开头"
+            return False, f"地址不合法：{reason}"
+        try:
+            parts = urlsplit(str(url).strip())
+            host = (parts.hostname or "").lower()
+            port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+        except ValueError:
+            return False, "地址不合法：invalid_url"
+        if not host:
+            return False, "地址不合法：host_missing"
+        total_timeout = max(1, min(int(timeout or 15), 30))
+        try:
+            loop = asyncio.get_running_loop()
+            infos = await asyncio.wait_for(loop.getaddrinfo(host, port), timeout=total_timeout)
+            ips = [info[4][0] for info in infos]
+        except Exception:  # noqa: BLE001 - DNS 失败/超时按拒绝处理
+            return False, "连接失败：DNS 解析失败或地址不可达"
+        ok, reason = validate_mcp_resolved_ips(host, ips, allowed_hosts)
+        if not ok:
+            return False, f"地址不合法：{reason}"
         import aiohttp as _aiohttp
         payload = {
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -81,13 +117,18 @@ class McpPanelMixin:
         }
         try:
             async with _aiohttp.ClientSession() as sess:
-                async with sess.post(url, json=payload,
-                                     timeout=_aiohttp.ClientTimeout(total=max(1, min(timeout, 30)))) as resp:
+                async with sess.post(url, json=payload, allow_redirects=False,
+                                     timeout=_aiohttp.ClientTimeout(total=total_timeout)) as resp:
+                    if 300 <= resp.status < 400:
+                        return False, f"HTTP {resp.status}，已拒绝重定向"
                     if resp.status >= 400:
                         return False, f"HTTP {resp.status}，连接失败"
+                    raw = await resp.content.read(_MCP_PING_MAX_BYTES + 1)
+                    if len(raw) > _MCP_PING_MAX_BYTES:
+                        return False, "响应过大，已拒绝"
                     try:
-                        data = await resp.json()
-                    except Exception:  # noqa: BLE001
+                        data = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError):
                         return False, f"HTTP {resp.status} 返回非 JSON"
                     info = data.get("result", {}).get("serverInfo", {}) if isinstance(data, dict) else {}
                     server = info.get("name", "MCP") if isinstance(info, dict) else "MCP"
@@ -163,7 +204,7 @@ class McpPanelMixin:
         except (TypeError, ValueError):
             timeout = 15
         enabled = self._form_flag(form, "mcp_enabled")
-        err = self._mcp_server_error(name, url, tools)
+        err = self._mcp_server_error(name, url, tools, self._mcp_allowed_hosts())
         if err:
             return web.HTTPFound(f"/panel?cat=MCP&msg={quote(err)}&err=1")
         if action not in ("save", "edit", "add") or (action == "add" and index is not None):

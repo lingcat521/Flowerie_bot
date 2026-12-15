@@ -1,4 +1,5 @@
 import json
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.config import Settings
@@ -11,6 +12,11 @@ from src.services.multimodal import native_event_images, native_vision_active
 from src.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
+
+#: 待解析文件缓存 TTL（与 MessageRouter._prune_pending_files 的 600s 对齐）
+_PENDING_FILE_TTL_SECONDS = 600
+#: 瞬时可重试失败（取数网络错误）的最大重试次数，超过即丢弃
+_PENDING_FILE_MAX_FETCH_ATTEMPTS = 3
 
 
 class MessageAssembler:
@@ -293,9 +299,27 @@ class MessageAssembler:
         file_info = self.global_state.pending_files.get(pending_key)
         if not file_info or not group_file_parse_enabled(self.config):
             return ""
+        # TTL 兜底：超过 10 分钟的陈旧附件直接丢弃，不再在后续普通消息里重复配对注入
+        upload_time = file_info.get("time")
+        try:
+            upload_ts = float(upload_time or 0)
+        except (TypeError, ValueError):
+            upload_ts = 0.0
+        if upload_ts and time.time() - upload_ts > _PENDING_FILE_TTL_SECONDS:
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Stale pending file dropped: %s", file_info.get("file_name"))
+            return ""
         resource = file_info.get("resource")          # 边界层给的统一资源引用（协议中立）
         file_name = str(file_info.get("file_name") or "未命名文件")
         if not file_parse_format(self.config, file_name, fallback=True):
+            # 永久性格式不支持：立即清理，避免每条普通消息都重复校验/重试
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Unsupported pending file format, dropped: %s", file_name)
+            return ""
+        if resource is None:
+            # 永久性失败：没有可用资源引用，保留只会反复空转
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Pending file has no resource, dropped: %s", file_name)
             return ""
         try:
             file_size = int(file_info.get("file_size") or 0)
@@ -305,35 +329,51 @@ class MessageAssembler:
         # 大小门槛与解码兜底上限对齐（MAX_FILE_DOWNLOAD_BYTES），避免"通知说 1MB 内但实际超限"
         size_limit = max(1, int(getattr(self.config, "MAX_FILE_DOWNLOAD_BYTES", 2 * 1024 * 1024)))
 
-        if resource is not None and file_size <= size_limit:
-            content_bytes, fetched = await self._fetch_resource(resource)
-            file_content, success = ("", False)
-            if fetched and content_bytes:
-                if not group_file_parse_enabled(self.config):
-                    return ""
-                decoded = await self.file_parser.decode_async(content_bytes, file_name)
-                if decoded is None:
-                    return ""
-                file_content, success = decoded
-            if success and file_content and group_file_parse_enabled(self.config):
-                # 代码层防注入：文件内容清洗后再进上下文（文件是最高危注入载体）
-                file_content, inject_hit = sanitize_untrusted_text(file_content)
-                if inject_hit:
-                    logger.warning(f"疑似提示词注入已过滤（文件内容: {file_name}）")
-                if getattr(self, "on_document", None):
-                    self.on_document(user_id, group_id, file_name, file_content)
-                # 仅在成功消费时移除 pending；失败保留供下条消息重试
-                self.global_state.pending_files.pop(pending_key, None)
-                logger.debug(f"File parsed: {file_name} ({len(file_content)} chars)")
-                return f"\n[用户上传了一个文件，内容如下：]\n{file_content}\n[文件内容结束]"
-            logger.warning(f"Failed to parse file: {file_name}")
-        elif file_size > size_limit:
+        if file_size > size_limit:
             # 永久性超限：清理 pending，避免反复重试
             self.global_state.pending_files.pop(pending_key, None)
             logger.warning(f"File too large, skipped: {file_name} ({file_size} bytes)")
-        else:
-            logger.debug(f"No resource for pending file: {file_name}")
-        return ""
+            return ""
+
+        content_bytes, fetched = await self._fetch_resource(resource)
+        if not fetched:
+            # 瞬时可重试错误（网络/取数失败）：有界重试，超过上限即丢弃
+            attempts = int(file_info.get("_fetch_attempts", 0) or 0) + 1
+            if attempts >= _PENDING_FILE_MAX_FETCH_ATTEMPTS:
+                self.global_state.pending_files.pop(pending_key, None)
+                logger.warning("Resource fetch failed permanently after %d attempts: %s", attempts, file_name)
+            else:
+                file_info["_fetch_attempts"] = attempts
+                logger.warning("Resource fetch failed (attempt %d/%d): %s",
+                               attempts, _PENDING_FILE_MAX_FETCH_ATTEMPTS, file_name)
+            return ""
+        if not content_bytes:
+            # 永久性失败：资源为空
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Pending file resource is empty, dropped: %s", file_name)
+            return ""
+        if not group_file_parse_enabled(self.config):
+            return ""
+        decoded = await self.file_parser.decode_async(content_bytes, file_name)
+        if decoded is None:
+            # 永久性解码失败：立即清理，避免后续每条消息重复取数/解码
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Pending file decode failed, dropped: %s", file_name)
+            return ""
+        file_content, success = decoded
+        if not success or not file_content or not group_file_parse_enabled(self.config):
+            self.global_state.pending_files.pop(pending_key, None)
+            logger.warning("Failed to parse file, dropped: %s", file_name)
+            return ""
+        # 代码层防注入：文件内容清洗后再进上下文（文件是最高危注入载体）
+        file_content, inject_hit = sanitize_untrusted_text(file_content)
+        if inject_hit:
+            logger.warning(f"疑似提示词注入已过滤（文件内容: {file_name}）")
+        if getattr(self, "on_document", None):
+            self.on_document(user_id, group_id, file_name, file_content)
+        self.global_state.pending_files.pop(pending_key, None)
+        logger.debug(f"File parsed: {file_name} ({len(file_content)} chars)")
+        return f"\n[用户上传了一个文件，内容如下：]\n{file_content}\n[文件内容结束]"
 
     async def _fetch_resource(self, resource: Any) -> Tuple[bytes, bool]:
         """取资源字节（Gate R）：**Core 不认识协议**——取数由注入的 fetcher 完成。

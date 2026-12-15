@@ -16,28 +16,38 @@ import os
 import re
 
 ORDER = [
-    ("entry",    "入口 · 组合根",        "#e11d74"),
+    ("entry",    "入口 · 组合根",         "#e11d74"),
     ("adapters", "适配器 · 协议接入",     "#0284c7"),
-    ("core",     "核心 · 网关/路由",      "#7c3aed"),
+    ("core",     "核心 · 运行时/路由",    "#7c3aed"),
     ("services", "服务 · 业务能力",       "#059669"),
-    ("data",     "仓储 · 持久化",         "#d97706"),
+    ("data",     "数据 · 配置/模型/持久化", "#d97706"),
     ("ext",      "扩展 · 插件/SDK/传输",  "#64748b"),
+    ("other",    "其他 · 未分类",         "#6b7280"),
 ]
 LAYER_IDX = {k: i for i, (k, *_) in enumerate(ORDER)}
-LDIR = {"adapters": "src.adapters", "core": "src.core", "services": "src.services",
-        "data": "src.repositories",
-        "ext": ("src.plugins", "src.transport", "src.sdk", "src.utils")}
+# 与 tools/gen_architecture.py 保持同一套层归属；未登记的 src 模块归 other 并全量渲染
+LAYER_PREFIXES = {
+    "src.adapters": "adapters",
+    "src.core": "core", "src.runtime": "core", "src.identity": "core",
+    "src.services": "services", "src.business": "services",
+    "src.repositories": "data", "src.config_store": "data", "src.migration": "data",
+    "src.plugins": "ext", "src.transport": "ext", "src.sdk": "ext", "src.utils": "ext",
+}
+LAYER_EXACT = {
+    "main": "entry",
+    "src": "data", "src.__init__": "data", "src.config": "data", "src.models": "data",
+}
+_SORTED_PREFIXES = sorted(LAYER_PREFIXES, key=len, reverse=True)
+
 
 def layer_of(m):
-    if m == "main":
-        return "entry"
-    for k in ("adapters", "core", "services", "data"):
-        d = LDIR[k]
-        if m == d or m.startswith(d + "."):
-            return k
-    for d in LDIR["ext"]:
-        if m == d or m.startswith(d + "."):
-            return "ext"
+    if m in LAYER_EXACT:
+        return LAYER_EXACT[m]
+    for prefix in _SORTED_PREFIXES:
+        if m.startswith(prefix + "."):
+            return LAYER_PREFIXES[prefix]
+    if m == "src" or m.startswith("src."):
+        return "other"
     return None
 
 def scan(root):
@@ -103,15 +113,15 @@ def build(mods, edges, version):
     lay = collections.defaultdict(list)
     for m in mods:
         L = layer_of(m)
-        if L:
-            lay[L].append(m)
+        lay[L or "other"].append(m)
+    active = [item for item in ORDER if lay.get(item[0])]
     indeg = collections.Counter(t for _, t in edges)
     outdeg = collections.Counter(s for s, _ in edges)
     BOXW, BOXH, GAPX, GAPY, COLS = 172, 42, 10, 9, 8
     PADL, W = 46, 1600
     y = 130
     pos, bands = {}, []
-    for key, title, color in ORDER:
+    for key, title, color in active:
         ms = [m for m in sorted(lay.get(key, [])) if not m.endswith(".__init__")]
         if not ms:
             continue
@@ -128,7 +138,7 @@ def build(mods, edges, version):
          f'<rect width="{W}" height="{H}" fill="#f7f9fc"/>',
          f'<text x="{PADL}" y="52" fill="#0f172a" font-size="30" font-weight="700">Flowerie_bot 花璃 · 全量模块依赖图</text>',
          f'<text x="{PADL}" y="78" fill="#475569" font-size="13.5">{len(mods)} 个模块 / {len(edges)} 条 import 依赖 / {sum(d["syms"] for d in mods.values())} 个顶层符号 · {version}</text>',
-         f'<text x="{PADL}" y="98" fill="#94a3b8" font-size="12">节点=src 下每个 Python 模块（__init__ 不单独成节点）· 线=跨层 import 方向（同层 import 见分层图的矩阵）· 放大查看 · 由 tools/gen_full_graph.py 生成</text>']
+         f'<text x="{PADL}" y="98" fill="#94a3b8" font-size="12">节点=src 下每个 Python 模块与 main（__init__ 不单独成节点但计入模块数）· 线=跨层 import 方向（同层 import 见分层图的矩阵）· 放大查看 · 由 tools/gen_full_graph.py 生成</text>']
     # 层带（压在底下）
     for _key, title, color, by, bh, _nc in bands:
         o.append(f'<rect x="{PADL}" y="{by}" width="{W-2*PADL}" height="{bh}" rx="12" fill="{color}" opacity="0.055"/>')
@@ -143,12 +153,12 @@ def build(mods, edges, version):
         # 同层 import 太密（281 条），留给分层图的矩阵表达
         if layer_of(a) == layer_of(b):
             continue
-        d = abs(LAYER_IDX[layer_of(a)] - LAYER_IDX[layer_of(b)])
+        d = abs(LAYER_IDX.get(layer_of(a), len(ORDER) - 1) - LAYER_IDX.get(layer_of(b), len(ORDER) - 1))
         op = 0.40 if d == 1 else (0.20 if d == 2 else 0.10)
         wd = 1.1 if d == 1 else 0.85
         o.append(f'<path d="M{x1:.0f},{y1:.0f} L{x2:.0f},{y2:.0f}" stroke="#334155" stroke-width="{wd}" opacity="{op}"/>')
     # 节点
-    for _key, _title, color in ORDER:
+    for _key, _title, color in active:
         for m, (x, yy) in pos.items():
             if layer_of(m) != key:
                 continue

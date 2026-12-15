@@ -197,9 +197,12 @@ class PluginWebUIHost:
         root = self.plugin_webui_static_root(plugin_id)
         blob, mime, _path = read_static(root, rel_path)
         if mime.startswith("text/css"):
-            from src.plugins.webui_security import sanitize_plugin_css
+            from src.plugins.webui_security import PluginHtmlError, sanitize_plugin_css
 
-            css, _report = sanitize_plugin_css(blob.decode("utf-8", errors="replace"))
+            try:
+                css, _report = sanitize_plugin_css(blob.decode("utf-8", errors="replace"))
+            except PluginHtmlError as exc:
+                raise PluginWebuiPathError(str(exc)) from exc
             blob = css.encode("utf-8")
         return blob, mime
 
@@ -249,8 +252,11 @@ class PluginWebUIHost:
         if len(blob) > self.WEBUI_ASSET_MAX_BYTES:
             raise PluginWebuiPathError("插件资源超过大小上限")
         if expect.startswith("text/css"):
-            from src.plugins.webui_security import sanitize_plugin_css
-            css, _report = sanitize_plugin_css(blob.decode("utf-8", errors="replace"))
+            from src.plugins.webui_security import PluginHtmlError, sanitize_plugin_css
+            try:
+                css, _report = sanitize_plugin_css(blob.decode("utf-8", errors="replace"))
+            except PluginHtmlError as exc:
+                raise PluginWebuiPathError(str(exc)) from exc
             blob = css.encode("utf-8")
         return blob, expect
 
@@ -313,7 +319,8 @@ class PluginWebUIHost:
           HTML 先净化再替换变量，view 由宿主生成 HTML；
         - **DSL 页面**（无 file / render，旧 compat）：走 `web_ui.entry` hook 返回组件树。
 
-        顺序是**先净化、后替换变量**：变量值由模板渲染器 escape，无法借替换注入标记。
+        顺序是**先替换变量、后净化**：占位符替换成最终 HTML 后统一走净化器，
+        变量值里的危险 URL / 路径穿越同样会被 _safe_url/_safe_action_url 拦下。
         POST（action != "get"）必须先过 `webui.action` 权限再交给插件 `webui.action`；
         老插件未声明该能力时回退到数据钩子（与 Phase 1 行为一致）。
         """
@@ -397,13 +404,20 @@ class PluginWebUIHost:
                 return None, "页面不可用：%s" % e
         context_vars = self._webui_template_context(plugin_id, row, page)
         context_vars.update(extra_vars)
-        from src.plugins.webui_security import render_plugin_template, sanitize_plugin_html
+        from src.plugins.webui_security import (
+            PluginHtmlError,
+            render_plugin_template,
+            sanitize_plugin_html,
+        )
 
         style_prefix = "/panel/plugins/webui/%s/static/" % plugin_id
         action_prefix = "/panel/plugins/webui/%s/" % plugin_id
-        safe_html, dropped = sanitize_plugin_html(
-            raw_html, style_prefix=style_prefix, action_prefix=action_prefix)
-        html, unresolved = render_plugin_template(safe_html, context_vars)
+        try:
+            rendered_html, unresolved = render_plugin_template(raw_html, context_vars)
+            html, dropped = sanitize_plugin_html(
+                rendered_html, style_prefix=style_prefix, action_prefix=action_prefix)
+        except PluginHtmlError as exc:
+            return None, "页面不可用：%s" % exc
         return {"mode": "html", "render": render_kind, "html": html, "page": page,
                 "vars": context_vars, "dropped": dropped, "unresolved": unresolved,
                 "hook_error": hook_error, "warnings": warnings}, ""

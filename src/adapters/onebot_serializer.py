@@ -108,6 +108,8 @@ def serialize_segments(segments: Any, *, profile: ClientProfile = ONEBOT11_SPEC
             allowed = profile.quirk(seg_type + "_send_fields")
             if isinstance(allowed, (list, tuple)):
                 for key in ("url", "path", "name", "cache", "c", "thumb"):
+                    if key == "url" and url_as_file:
+                        continue  # 已映射为 file 并记过 url→file note，不重复记
                     if key in data and key not in allowed:
                         notes.append(_note(seg_type, NOTE_DROPPED_FIELD, field=key,
                                            detail="该客户端发送侧不读此字段"))
@@ -131,31 +133,52 @@ def serialize_segments(segments: Any, *, profile: ClientProfile = ONEBOT11_SPEC
 
         if seg_type == "reply":
             rid = _as_int(data.get("id"))
-            if rid is None:
-                notes.append(_note("reply", NOTE_INVALID, detail="reply 需要数字 id"))
+            custom_fields = profile.quirk("reply_custom_fields", []) or []
+            custom_text = data.get("text")
+            out: Dict[str, Any] = {}
+            if rid is not None:
+                out["id"] = str(rid)
+                for key in custom_fields:
+                    if key != "id" and key in data:
+                        out[key] = data[key]
+            elif (isinstance(custom_fields, (list, tuple)) and custom_fields
+                  and isinstance(custom_text, str) and custom_text.strip()):
+                # go-cqhttp reply() 支持自定义回复：text + user_id/qq（+ time/seq）
+                for key in custom_fields:
+                    if key in data:
+                        out[key] = data[key]
+            else:
+                notes.append(_note("reply", NOTE_INVALID,
+                                   detail="reply 需要数字 id（或该客户端支持的自定义 text 回复）"))
                 continue
             if len(replies) >= int(profile.quirk("reply_max_count", 1) or 1):
                 notes.append(_note("reply", NOTE_REPLY_EXTRA, detail="一条消息只保留第一个 reply"))
                 continue
-            out = {"id": str(rid)}
-            for key in profile.quirk("reply_custom_fields", []) or []:
-                if key != "id" and key in data:
-                    out[key] = data[key]
             replies.append({"type": "reply", "data": out})
             continue
 
         if seg_type == "file":
             fields = profile.quirk("file_send_fields")
             if isinstance(fields, (list, tuple)) and fields:
-                out = {k: str(data[k]) for k in fields if k in data}
-                if "path" not in out and "name" not in out:
+                mapped = dict(data)
+                consumed = set()
+                if "path" not in mapped:
+                    src = mapped.get("file")
+                    if src is not None and str(src) != "":
+                        mapped["path"] = src
+                        consumed.add("file")
+                        notes.append(_note("file", NOTE_DROPPED_FIELD, field="file→path",
+                                           detail="客户端发送侧 file 段只读 path；file 已作为 path 传入"))
+                out = {k: str(mapped[k]) for k in fields if k in mapped}
+                if not out.get("path"):
                     notes.append(_note("file", NOTE_INVALID,
-                                       detail="该客户端需要 path/name（file_id 命名空间不同）"))
+                                       detail="该客户端 file 段需要 path（仅有 name 无法发送）"))
                     continue
                 for key in data:
-                    if key not in out:
-                        notes.append(_note("file", NOTE_DROPPED_FIELD, field=key,
-                                           detail="该客户端发送侧不读此字段"))
+                    if key in fields or key in consumed:
+                        continue
+                    notes.append(_note("file", NOTE_DROPPED_FIELD, field=key,
+                                       detail="该客户端发送侧不读此字段"))
                 wire.append({"type": "file", "data": out})
             else:
                 wire.append({"type": "file", "data": data})

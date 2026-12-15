@@ -98,7 +98,8 @@ class XStudio(Editor):
                 with self.db.tx(aid) as t:
                     case = t.check("case", key, rev) if key else {}
                     if form.get("target"):
-                        require(t.get("post", form["target"]).get("inbox"))
+                        post = t.get("post", form["target"])
+                        require(bool(post and post.get("inbox")), "stale")
                     t.put(
                         "case",
                         key or uid(),

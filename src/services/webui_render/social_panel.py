@@ -296,7 +296,7 @@ class View:
             if not m["text"].strip():
                 continue
             checked = " checked" if m["message_id"] in ids else ""
-            fields += f'<label class="x-check"><input type="checkbox" name="source" value="{m["message_id"]}"{checked}><span>{snippet(m)}{label(stamp(m["created_at"]) + " · " + m["message_id"])}</span></label>'
+            fields += f'<label class="x-check"><input type="checkbox" name="source" value="{esc(m["message_id"])}"{checked}><span>{snippet(m)}{label(stamp(m["created_at"]) + " · " + m["message_id"])}</span></label>'
         result = card(tr("sources"), self.form(s, "collect", fields)) if fields else ""
         if ids:
             if len(s.sources()) == len(ids):

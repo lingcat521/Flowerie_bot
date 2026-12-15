@@ -145,8 +145,8 @@ def test_model_status_badge_disabled():
     assert "⚠️" not in html, "链关闭不应报缺配置"
 
 
-def test_model_ping_button_rendered():
-    """模型行内联「测」按钮（零 JS 表单目标 /panel/test/model）。"""
+def test_model_ping_button_removed():
+    """配置页不再内嵌模型测速表单（连通性测试统一在用户状态页）。"""
     from src.services.webui_render.config_panel import render_config_sections
     cfgs = [
         _cfg("BLOSSOM_MEMORY_ENABLED", "true"),

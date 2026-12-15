@@ -5,7 +5,11 @@
 - group_admin / group_owner：经 BotAdapter 查询群成员角色（OneBot group member role）
 - require_permission(kind)：装饰器，检查失败抛 BotPermissionError
 """
+import functools
+import inspect
 from typing import Callable
+
+from src.sdk.errors import BotPermissionError
 
 VALID_KINDS = ("user", "group_member", "group_admin", "group_owner", "bot_admin", "bot_owner")
 
@@ -26,6 +30,8 @@ class PermissionChecker:
     async def check(self, event, kind: str) -> bool:
         """检查 event 主体是否具备 kind 角色。kind 非法一律 False。"""
         if kind not in VALID_KINDS:
+            return False
+        if event is None:
             return False
         user_id = event.user_id
         if user_id is None:
@@ -48,9 +54,55 @@ class PermissionChecker:
             return role == "owner" if kind == "group_owner" else role in ("owner", "admin")
         return False
 
-def require_permission(kind: str):
-    """装饰器：Matcher handler 前置权限检查（失败抛 BotPermissionError）。"""
+
+def _checker_from(candidate):
+    """从 checker / bot 对象里解析出可用的权限检查器。"""
+    if candidate is None:
+        return None
+    check = getattr(candidate, "check", None)
+    if callable(check):
+        return candidate
+    perm = getattr(candidate, "_permission", None)
+    if perm is not None and callable(getattr(perm, "check", None)):
+        return perm
+    return None
+
+
+def require_permission(kind: str, *, checker=None) -> Callable:
+    """装饰器：Matcher handler 前置权限检查（失败抛 BotPermissionError）。
+
+    权限检查器按以下顺序解析：显式传入的 checker / handler 参数里的 bot / 事件
+    绑定的 bot（BotEvent._bot）/ 事件自身带有的 _permission。任何一步都解析不到
+    checker，或 event 为空时按拒绝处理（fail-closed，绝不静默放行）。
+    """
+    if kind not in VALID_KINDS:
+        raise ValueError(f"require_permission 不支持的权限类型: {kind}（支持: {', '.join(VALID_KINDS)}）")
+
     def wrap(func: Callable) -> Callable:
-        func.__flowerie_permission__ = kind
-        return func
+        @functools.wraps(func)
+        async def wrapped(*args, **kwargs):
+            event = kwargs.get("event")
+            if event is None and args:
+                event = args[0]
+            candidates = [checker, kwargs.get("checker"), kwargs.get("bot"),
+                          getattr(event, "_bot", None) if event is not None else None]
+            candidates.extend(args[1:])
+            resolved = None
+            for candidate in candidates:
+                resolved = _checker_from(candidate)
+                if resolved is not None:
+                    break
+            if resolved is None or event is None:
+                raise BotPermissionError(f"权限检查不可用（{kind}）：缺少事件或 bot/权限检查器")
+            allowed = await resolved.check(event, kind)
+            if not allowed:
+                raise BotPermissionError(f"权限不足：需要 {kind}")
+            result = func(*args, **kwargs)
+            if inspect.isawaitable(result):
+                result = await result
+            return result
+
+        wrapped.__flowerie_permission__ = kind
+        return wrapped
+
     return wrap

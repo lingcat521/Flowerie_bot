@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import secrets
@@ -46,9 +47,28 @@ _SELF_ID_KEYS = ("self_id",)
 
 # HTTP 响应语义（与 reference_gateway HTTP 端点对齐：JSON 体 + 状态码）
 _OK_BODY = json.dumps({"ok": True}).encode("utf-8")
+_DUPLICATE_BODY = json.dumps({"ok": True, "duplicate": True}).encode("utf-8")
 _MAX_BODY_BYTES = 1024 * 1024       # 单请求体上限（1 MiB）
 _MAX_HEADER_BYTES = 64 * 1024       # 头部总字节上限
 _MAX_HEADER_LINES = 100             # 头部行数上限
+
+# 重放保护：同账号同事件 ID（或无 ID 负载的规范化摘要）在时间窗内只投递一次
+_REPLAY_WINDOW_SECONDS = 300.0
+_REPLAY_MAX_ENTRIES = 4096
+_EVENT_ID_KEYS = ("id", "event_id", "message_id")
+
+
+def _event_replay_key(account_id: str, payload: Dict[str, Any]) -> str:
+    """重放键：优先事件 ID（OB12 id / event_id，OB11 message_id），否则整包规范化摘要。"""
+    kind = str(payload.get("post_type") or payload.get("type") or "")
+    for key in _EVENT_ID_KEYS:
+        value = payload.get(key)
+        if value is not None and str(value).strip() != "":
+            return "%s|%s|%s:%s" % (account_id, kind, key, value)
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False, default=str)
+    digest = hashlib.sha256(canonical.encode("utf-8", "replace")).hexdigest()
+    return "%s|raw|%s" % (account_id, digest)
 
 
 class _HeaderLimitError(Exception):
@@ -77,20 +97,39 @@ class WebhookIngressServer:
         port: int = 0,
         request_timeout: float = 10.0,
         required_token: str = "",
+        replay_window: float = _REPLAY_WINDOW_SECONDS,
     ) -> None:
         self._manager = manager
         self._token_resolver = token_resolver
         self._required_token = str(required_token or "")
-        self._routes_by_path = {str(k): str(v) for k, v in (routes_by_path or {}).items()}
-        self._routes_by_path = dict(routes_by_path or {})
+        self._routes_by_path: Dict[str, str] = {}
+        for raw_prefix, raw_account in (routes_by_path or {}).items():
+            prefix = str(raw_prefix or "").strip().lstrip("/")
+            account_id = str(raw_account or "")
+            if not prefix or not account_id:
+                logger.warning("webhook_ingress_invalid_route prefix=%r account=%r",
+                               raw_prefix, raw_account)
+                continue
+            existing = self._routes_by_path.get(prefix)
+            if existing is not None and existing != account_id:
+                logger.warning(
+                    "webhook_ingress_duplicate_path prefix=%s kept=%s ignored=%s",
+                    prefix, existing, account_id)
+                continue
+            self._routes_by_path[prefix] = account_id
         self._host = str(host or "127.0.0.1")
         self._port = int(port or 0)
         self._request_timeout = float(request_timeout)
+        self._replay_window = max(0.0, float(replay_window))
+        self._replay_cache: Dict[str, float] = {}
         self._server: Optional[asyncio.base_events.Server] = None
         self._serve_task: Optional[asyncio.Task] = None
+        self._stop_event: asyncio.Event = asyncio.Event()
         self.requests: int = 0
         self.accepted: int = 0
         self.rejected: int = 0
+        self.duplicates: int = 0
+        self.conflicts: int = 0
         self._start_lock = asyncio.Lock()
 
     @property
@@ -111,14 +150,16 @@ class WebhookIngressServer:
         async with self._start_lock:
             if self._server is not None:
                 return
+            self._stop_event.clear()
             self._server = await asyncio.start_server(
                 self._handle, self._host, self._port)
             logger.info("webhook_ingress_started host=%s port=%s",
                         self._host, self.actual_port)
 
     async def stop(self) -> None:
-        """关闭监听（幂等）。"""
+        """关闭监听（幂等）并唤醒 run()。"""
         server, self._server = self._server, None
+        self._stop_event.set()
         if server is not None:
             server.close()
             with _suppress():
@@ -127,9 +168,8 @@ class WebhookIngressServer:
     async def run(self) -> None:
         """阻塞态运行（对齐 ws_server.run 语义）：start 后等关闭。"""
         await self.start()
-        stop_event = asyncio.Event()
         try:
-            await stop_event.wait()
+            await self._stop_event.wait()
         except asyncio.CancelledError:
             raise
         finally:
@@ -141,8 +181,7 @@ class WebhookIngressServer:
         norm = str(path or "").strip().lstrip("/")
         for prefix, account_id in sorted(self._routes_by_path.items(),
                                           key=lambda kv: -len(kv[0])):
-            p = str(prefix or "").strip().lstrip("/")
-            if p and (norm == p or norm.startswith(p.rstrip("/") + "/")):
+            if norm == prefix or norm.startswith(prefix.rstrip("/") + "/"):
                 return account_id
         return None
 
@@ -170,24 +209,8 @@ class WebhookIngressServer:
         except Exception:  # noqa: BLE001
             return False
 
-    def resolve_account(self, path: str, payload: Dict[str, Any]) -> Optional[str]:
-        """按优先级解析上报事件归属的 account_id（纯函数，便于单测）。
-
-        优先级：URL path 前缀（连接专用入口）> token（path 段）>
-        OB12 self 身份 > OB11 self_id 身份。
-        """
-        norm = str(path or "").strip().lstrip("/")
-        route = self._route_account(path)
-        if route:
-            return route
-        if self._token_resolver is not None:
-            head = norm.split("/", 1)[0] if norm else ""
-            if not head:
-                return None
-            account_id = self._token_resolver(head)
-            if account_id:
-                return account_id
-            return None  # token 绑定已启用：错 token 禁止回退 self 路由
+    def _payload_identity_account(self, payload: Dict[str, Any]) -> Optional[str]:
+        """仅按事件里的 OB12 self / OB11 self_id 身份查已装配账号。"""
         self_obj = payload.get("self") if isinstance(payload.get("self"), dict) else None
         if self_obj:
             platform = str(self_obj.get("platform") or "")
@@ -208,6 +231,73 @@ class WebhookIngressServer:
                 if isinstance(identity, dict) and str(identity.get("user_id") or "") == sid:
                     return account_id
         return None
+
+    def _warn_identity_conflict(self, kind: str, path: str, routed: str,
+                                other: Optional[str], payload: Dict[str, Any]) -> None:
+        """路由优先级（path/token）与 payload 身份指向不同账号时不再静默。"""
+        if other is not None and other != routed:
+            self.conflicts += 1
+            logger.warning(
+                "webhook_ingress_%s_identity_conflict path=%s routed_to=%s payload_identity=%s "
+                "self=%s", kind, path, routed, other,
+                payload.get("self") if payload.get("self") is not None else payload.get("self_id"))
+
+    def resolve_account(self, path: str, payload: Dict[str, Any]) -> Optional[str]:
+        """按优先级解析上报事件归属的 account_id（纯函数，便于单测）。
+
+        优先级：URL path 前缀（连接专用入口）> token（path 段）>
+        OB12 self 身份 > OB11 self_id 身份。path/token 命中但 payload 身份指向
+        另一账号时记 warning（不静默覆盖）。
+        """
+        norm = str(path or "").strip().lstrip("/")
+        route = self._route_account(path)
+        if route:
+            self._warn_identity_conflict(
+                "path", path, route, self._payload_identity_account(payload), payload)
+            return route
+        if self._token_resolver is not None:
+            head = norm.split("/", 1)[0] if norm else ""
+            if not head:
+                return None
+            account_id = self._token_resolver(head)
+            if account_id:
+                self._warn_identity_conflict(
+                    "token", path, account_id,
+                    self._payload_identity_account(payload), payload)
+                return account_id
+            return None  # token 绑定已启用：错 token 禁止回退 self 路由
+        return self._payload_identity_account(payload)
+
+    # ---------------------------------------------------------------- 重放保护
+
+    def _prune_replay_cache(self, now: float) -> None:
+        """清掉时间窗外的条目，并在超过上限时丢弃最旧的条目。"""
+        if not self._replay_cache:
+            return
+        cutoff = now - self._replay_window
+        for key in [k for k, ts in self._replay_cache.items() if ts <= cutoff]:
+            self._replay_cache.pop(key, None)
+        overflow = len(self._replay_cache) - _REPLAY_MAX_ENTRIES
+        if overflow > 0:
+            oldest = sorted(self._replay_cache.items(), key=lambda kv: kv[1])[:overflow]
+            for key, _ts in oldest:
+                self._replay_cache.pop(key, None)
+
+    def _is_replay(self, key: str, now: float) -> bool:
+        if self._replay_window <= 0:
+            return False
+        self._prune_replay_cache(now)
+        ts = self._replay_cache.get(key)
+        return ts is not None and (now - ts) < self._replay_window
+
+    def _remember_replay(self, key: str, now: float) -> None:
+        if self._replay_window <= 0:
+            return
+        self._prune_replay_cache(now)
+        if key not in self._replay_cache and len(self._replay_cache) >= _REPLAY_MAX_ENTRIES:
+            oldest_key = min(self._replay_cache, key=self._replay_cache.get)
+            self._replay_cache.pop(oldest_key, None)
+        self._replay_cache[key] = now
 
     # ---------------------------------------------------------------- 处理
 
@@ -269,6 +359,15 @@ class WebhookIngressServer:
                 await self._reply(writer, 404, b'{"ok":false,"error":"connection not webhook"}')
                 self.rejected += 1
                 return
+            replay_key = _event_replay_key(account_id, payload)
+            replay_now = time.monotonic()
+            if self._is_replay(replay_key, replay_now):
+                self.duplicates += 1
+                logger.info("webhook_ingress_duplicate account=%s path=%s",
+                            account_id, path)
+                await self._reply(writer, 200, _DUPLICATE_BODY)
+                return
+            self._remember_replay(replay_key, replay_now)
             accepted = False
             try:
                 accepted = bool(await asyncio.wait_for(
@@ -281,6 +380,8 @@ class WebhookIngressServer:
                 self.accepted += 1
                 await self._reply(writer, 200, _OK_BODY)
             else:
+                # 未接受（超时/异常/明确拒绝）：撤销重放占位，允许网关重试
+                self._replay_cache.pop(replay_key, None)
                 self.rejected += 1
                 await self._reply(writer, 200, b'{"ok":false,"error":"ingest rejected"}')
         except _HeaderLimitError:

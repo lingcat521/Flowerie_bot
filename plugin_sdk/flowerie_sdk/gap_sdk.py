@@ -9,6 +9,7 @@
     bot.metrics / bot.media / bot.i18n / bot.config / bot.mock
 """
 import asyncio
+import inspect
 import json
 import os
 import threading
@@ -120,17 +121,27 @@ class ReactionContext(_Ctx):
 class SessionContext(_Ctx):
     """会话上下文（群/私聊）：记忆读写 + 上下文取用。"""
 
+    def __init__(self, bot, **data):
+        data.setdefault("user_id", None)
+        data.setdefault("group_id", None)
+        super().__init__(bot, **data)
+
     def remember(self, text):
-        return self.bot.memory_update({"user_id": self.data.get("user_id"),
-                                       "group_id": self.data.get("group_id"), "text": text})
+        user_id = self.data.get("user_id")
+        group_id = self.data.get("group_id")
+        if not user_id or not group_id:
+            raise ValueError("remember 需要 user_id 与 group_id（Conversation.session(key, user_id=...) 可补齐）")
+        return self.bot.memory_update(user_id=int(user_id), group_id=int(group_id),
+                                      content=str(text))
 
     def recall(self, query, top_k=3):
         return self.bot.memory_search(query, self.data.get("group_id", 0), top_k)
 
-    def context(self):
-        return self.bot.get_context({"user_id": self.data.get("user_id"),
-                                     "group_id": self.data.get("group_id")}) \
-            if hasattr(self.bot, "_api") else None
+    async def context(self, max_messages: int = 10):
+        group_id = self.data.get("group_id")
+        if not group_id:
+            return None
+        return await self.bot.get_context(int(group_id), int(max_messages))
 
 
 class Conversation:
@@ -140,9 +151,16 @@ class Conversation:
         self.bot = bot
         self._rounds: Dict[Any, list] = {}
 
-    def session(self, key) -> SessionContext:
-        return SessionContext(self.bot, key=key,
-                              group_id=(key if isinstance(key, int) else None))
+    def session(self, key, user_id=None, group_id=None) -> SessionContext:
+        """按 key 取会话上下文；群号/私聊需补充 user_id 才能写记忆（remember）。"""
+        if group_id is None:
+            if isinstance(key, (tuple, list)) and len(key) == 2:
+                group_id, user_id = key[0], key[1]
+            elif isinstance(key, int) and not isinstance(key, bool):
+                group_id = key
+            elif isinstance(key, str) and key.isdigit():
+                group_id = int(key)
+        return SessionContext(self.bot, key=key, group_id=group_id, user_id=user_id)
 
     def add_round(self, key, line):
         self._rounds.setdefault(key, []).append(str(line))
@@ -156,22 +174,18 @@ class FriendRequest(_Ctx):
     """好友申请（approve/deny）。"""
 
     def approve(self, remark=""):
-        return self.bot.handle_friend_request({"flag": self.data.get("flag"),
-                                               "approve": True, "remark": remark})
+        return self.bot.handle_friend_request(str(self.data.get("flag") or ""), True, str(remark))
 
     def deny(self):
-        return self.bot.handle_friend_request({"flag": self.data.get("flag"),
-                                               "approve": False})
+        return self.bot.handle_friend_request(str(self.data.get("flag") or ""), False)
 
 
 class GroupRequest(_Ctx):
     def approve(self, reason=""):
-        return self.bot.handle_group_request({"flag": self.data.get("flag"),
-                                              "approve": True, "reason": reason})
+        return self.bot.handle_group_request(str(self.data.get("flag") or ""), True, str(reason))
 
     def deny(self):
-        return self.bot.handle_group_request({"flag": self.data.get("flag"),
-                                              "approve": False})
+        return self.bot.handle_group_request(str(self.data.get("flag") or ""), False)
 
 
 class FileContext(_Ctx):
@@ -203,44 +217,70 @@ class MediaContext(_Ctx):
 # ---------------- 任务管理器（真实现：插件进程内 asyncio） ----------------
 
 class TaskHandle:
-    """任务句柄（concurrent.futures.Future 包装；跨线程兼容插件同步上下文）。"""
+    """任务句柄（concurrent.futures.Future 包装；跨线程兼容插件同步上下文）。
 
-    def __init__(self, task_id: str, name: str, future, manager=None):
+    pause 仅对尚未开始执行的任务生效：运行中的协程无法被 asyncio 从外部挂起，
+    因此对已开始任务调用 pause 会明确返回 ok=False，status 也不会虚报 paused=True。
+    """
+
+    def __init__(self, task_id: str, name: str, future=None, manager=None):
         self.task_id = task_id
         self.name = name
         self._future = future
         self._manager = manager
         self._paused = threading.Event()
         self._paused.set()
+        self._state_lock = threading.Lock()
+        self._started = False
         self.started_at = time.time()
 
     @property
     def done(self):
-        return self._future.done()
+        return self._future is not None and self._future.done()
 
     @property
     def cancelled(self):
-        return self._future.cancelled()
+        return self._future is not None and self._future.cancelled()
+
+    @property
+    def started(self) -> bool:
+        return self._started
 
     def pause(self):
-        self._paused.clear()
-        return {"ok": True, "paused": self.task_id}
+        with self._state_lock:
+            if self.done:
+                return {"ok": False, "error": "任务已完成，无法暂停", "task_id": self.task_id}
+            if self._started:
+                return {"ok": False, "task_id": self.task_id, "paused": False,
+                        "error": "任务已开始运行，无法暂停（pause 仅对尚未开始的任务生效）"}
+            self._paused.clear()
+            return {"ok": True, "paused": self.task_id}
 
     def resume(self):
-        self._paused.set()
-        return {"ok": True, "resumed": self.task_id}
+        with self._state_lock:
+            self._paused.set()
+            return {"ok": True, "resumed": self.task_id}
 
     def cancel(self):
-        self._future.cancel()
+        with self._state_lock:
+            self._paused.set()
+        if self._future is not None:
+            self._future.cancel()
         return {"ok": True, "cancelled": self.task_id}
 
     def wait(self, timeout=None):
+        if self._future is None:
+            raise RuntimeError("任务尚未调度")
         return self._future.result(timeout=timeout)
 
     def status(self) -> dict:
+        with self._state_lock:
+            started = self._started
+            paused = (not self._paused.is_set()) and not started and not self.done
         return {"task_id": self.task_id, "name": self.name,
                 "done": self.done, "cancelled": self.cancelled,
-                "paused": not self._paused.is_set(),
+                "paused": paused, "started": started,
+                "pause_supported": (not started and not self.done),
                 "uptime_s": int(time.time() - self.started_at)}
 
 
@@ -278,20 +318,33 @@ class TaskManager(_LoopManager):
 
     def submit(self, name: str, coro, task_id: Optional[str] = None) -> TaskHandle:
         tid = task_id or f"{name}-{int(time.time() * 1000) % 100000}"
-        if not asyncio.iscoroutine(coro):
-
+        if inspect.isawaitable(coro):
+            work = coro
+        elif callable(coro):
             async def _wrap_call(fn):
-                return fn()
+                result = fn()
+                if inspect.isawaitable(result):
+                    result = await result
+                return result
 
-            coro = _wrap_call(coro)
-        async def _guarded():
-            h0 = self._tasks.get(tid)
-            if h0 is not None:
-                await asyncio.to_thread(h0._paused.wait)
-            return await coro
-        future = super().submit(_guarded())
-        h = TaskHandle(tid, name, future, manager=self)
+            work = _wrap_call(coro)
+        else:
+            raise TypeError("TaskManager.submit 需要可等待对象或可调用对象，收到: %s" % type(coro).__name__)
+        h = TaskHandle(tid, name, None, manager=self)
         self._tasks[tid] = h
+
+        async def _guarded():
+            while True:
+                await asyncio.to_thread(h._paused.wait)
+                with h._state_lock:
+                    if not h._paused.is_set():
+                        continue
+                    h._started = True
+                    break
+            return await work
+
+        future = super().submit(_guarded())
+        h._future = future
         return h
 
     def _lookup(self, task_id: str):

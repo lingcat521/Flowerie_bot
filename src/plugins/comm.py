@@ -39,6 +39,7 @@ import base64
 import binascii
 import json
 import math
+import math
 import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -436,10 +437,14 @@ def call_permissions(target: str, method: str = "") -> List[str]:
 
 
 def normalize_timeout_ms(value: Any, default: int = DEFAULT_TIMEOUT_MS) -> int:
-    """超时归一：非法值 -> 默认值；超上限 -> 上限（宁可有界，也不无限等待）。"""
+    """超时归一：非法值（含 inf/NaN/溢出/bool）-> 默认值；超上限 -> 上限（宁可有界，也不无限等待）。"""
+    if isinstance(value, bool):
+        return int(default)
+    if isinstance(value, float) and not math.isfinite(value):
+        return int(default)
     try:
         ms = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return int(default)
     if ms <= 0:
         return int(default)
@@ -520,6 +525,14 @@ def validate_request(req: Any) -> Optional[PluginCommError]:
         return PluginCommError.invalid("params 必须是对象或数组")
     if not isinstance(req.get("metadata"), dict):
         return PluginCommError.invalid("metadata 必须是对象")
+    timeout = req.get("timeout")
+    bad_timeout = (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                   or timeout <= 0)
+    if not bad_timeout and isinstance(timeout, float) and not math.isfinite(timeout):
+        bad_timeout = True
+    if bad_timeout:
+        return PluginCommError.invalid("timeout 必须是正数（毫秒）",
+                                       {"timeout": _brief(timeout)})
     return validate_value(req.get("params"))
 
 

@@ -309,21 +309,32 @@ class ManagedLifecycle:
                                    reason=reason, deployment_id=state["deployment_id"],
                                    op_id=state["last_op_id"])
 
-        first_time = state is None
-        deployment_id = active.deployment_id if first_time else state["deployment_id"]
+        # 恢复（restore）后 state 会回到 active：不能用 first_time 判定是否撤销授权；
+        # 只要当前仍有活动部署 / state=active，就必须停实例、等待在途并撤销绑定/权限。
+        is_active_state = state is not None and state["state"] == "active"
+        if active is not None:
+            deployment_id = active.deployment_id
+        elif state is not None:
+            deployment_id = state["deployment_id"]
+        else:
+            deployment_id = ""
+        needs_revoke = active is not None or state is None or is_active_state
         op_id = self._begin_op(deployment_id, "uninstall",
                                reason=reason or ("删除数据（purge）" if not keep_data else "卸载（保留数据）"))
         try:
             # 删除前置条件：恢复点必须先成功导出（删除不可逆）
             restore_point = self._export_restore_point(app_id)
             runtime_stopped, inflight = False, 0
-            if first_time:
+            if needs_revoke:
                 inflight = int(self.runtime_control.count_inflight(app_id))
                 runtime_stopped = bool(self.runtime_control.stop_deployment(app_id))
                 self.engine.await_inflight(app_id, self.inflight_timeout)
-                bindings, permissions = self._revoke_active(active, reason)
+                if active is not None:
+                    bindings, permissions = self._revoke_active(active, reason)
+                else:
+                    bindings, permissions = [], {}
             else:
-                revoked = json.loads(state["revoked"] or "{}")
+                revoked = json.loads((state["revoked"] if state is not None else "") or "{}")
                 bindings, permissions = revoked.get("bindings", []), revoked.get("permissions", {})
 
             deleted: dict = {}
@@ -580,13 +591,24 @@ class ManagedLifecycle:
                                         size=int(entry.get("bytes", 0))))
         app_dir = Path(self.apps_root) / app_id
         if app_dir.is_dir():
+            # 单一布局 components/<comp>；同时兼容旧版直接 <comp>/ 布局
+            pairs = []
+            comps_root = app_dir / "components"
+            if comps_root.is_dir():
+                for comp in sorted(os.listdir(comps_root)):
+                    pairs.append((comp, comps_root / comp / "data",
+                                  f"{_APPS_DIR}/{app_id}/components/{comp}/data"))
             for comp in sorted(os.listdir(app_dir)):
-                data_dir = app_dir / comp / "data"
+                if comp == "components":
+                    continue
+                pairs.append((comp, app_dir / comp / "data",
+                              f"{_APPS_DIR}/{app_id}/{comp}/data"))
+            for _comp, data_dir, rel_prefix in pairs:
                 if not data_dir.is_dir():
                     continue
                 for p in sorted(data_dir.rglob("*")):
                     if p.is_file() and not p.is_symlink():
-                        refs.append(DataRef("file", f"{_APPS_DIR}/{app_id}/{comp}/data/{p.relative_to(data_dir)}",
+                        refs.append(DataRef("file", f"{rel_prefix}/{p.relative_to(data_dir)}",
                                             sha256=_sha256(p), size=p.stat().st_size))
         return refs
 

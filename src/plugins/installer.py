@@ -120,6 +120,18 @@ class PluginInstaller:
             # 不阻断安装，运行时会再尝试并给出真实错误。
             logger.warning("plugin_chmod_failed path=%s", entry_path)
 
+    def _ensure_plugin_slot(self) -> None:
+        """插件数量上限（max_plugins）：落盘前统计 plugins_dir 下已有合法插件数。"""
+        try:
+            names = os.listdir(self.plugins_dir)
+        except OSError:
+            names = []
+        count = sum(1 for name in names
+                    if os.path.isfile(os.path.join(self.plugins_dir, name, "manifest.json")))
+        if count >= self.max_plugins:
+            raise PluginInstallError(
+                f"插件数量已达上限（{count}/{self.max_plugins}），请先卸载不需要的插件")
+
     # ---------- 入口 ----------
     def install_from_bytes(self, data: bytes, source: str = "upload",
                            filename: str = "") -> PluginManifest:
@@ -148,13 +160,20 @@ class PluginInstaller:
         url = (url or "").strip()
         if not url:
             raise PluginInstallError("URL 为空")
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+            _ = parts.port  # 非法端口（:99999/:abc）在 urlsplit 属性访问时才抛 ValueError
+        except ValueError as exc:
+            raise PluginInstallError(f"插件 URL 不合法（端口/主机格式错误）: {exc}") from exc
         ext = os.path.splitext(parts.path)[1].lower()
         if ext not in _ALLOWED_DOWNLOAD_EXT:
             raise PluginInstallError(
                 f"URL 必须指向 .zip 或 .json 插件包（当前扩展名: {ext or '无'}）")
         # SSRF 防线①：字面量校验（scheme/userinfo/回环/私网/主机后缀）
-        ok, reason = validate_mcp_server_url(url)
+        try:
+            ok, reason = validate_mcp_server_url(url)
+        except (ValueError, UnicodeError) as exc:
+            raise PluginInstallError(f"插件 URL 不合法（SSRF 防护）: {exc}") from exc
         if not ok:
             raise PluginInstallError(f"插件 URL 不合法（SSRF 防护）: {reason}")
         # SSRF 防线②：DNS 解析结果校验（防 DNS rebinding），并固定连接到已校验 IP
@@ -212,6 +231,9 @@ class PluginInstaller:
                     data = buf.read()
         except httpx.HTTPError as e:
             raise PluginInstallError(f"下载失败: {type(e).__name__}") from e
+        except (ValueError, UnicodeError) as e:
+            # 非法/未编码的 Host 头、IDNA 主机等在 httpx 构造请求时抛 ValueError/UnicodeEncodeError
+            raise PluginInstallError(f"下载失败（URL 不合法或无法编码）: {type(e).__name__}") from e
         # Content-Type 检查（缺省/未知类型按 octet-stream 处理，html 明确拒绝）
         if content_type and content_type not in _ALLOWED_CONTENT_TYPES:
             raise PluginInstallError(f"下载内容类型不被允许: {content_type[:_MAX_CONTENT_TYPE_LEN]}")
@@ -279,6 +301,7 @@ class PluginInstaller:
                 target_dir = os.path.join(self.plugins_dir, manifest.id)
                 if os.path.exists(target_dir):
                     raise PluginInstallError(f"插件 {manifest.id} 已存在（请先卸载再安装）")
+                self._ensure_plugin_slot()
                 os.makedirs(target_dir, exist_ok=True)
                 try:
                     for info in infos:
@@ -357,6 +380,7 @@ class PluginInstaller:
         target_dir = os.path.join(self.plugins_dir, manifest.id)
         if os.path.exists(target_dir):
             raise PluginInstallError(f"插件 {manifest.id} 已存在（请先卸载再安装）")
+        self._ensure_plugin_slot()
         os.makedirs(target_dir, exist_ok=True)
         with open(os.path.join(target_dir, "manifest.json"), "w", encoding="utf-8") as f:
             f.write(manifest.to_json())
@@ -365,14 +389,20 @@ class PluginInstaller:
 
     async def _check_dns(self, parts) -> Tuple[bool, str, list]:
         """连接前解析主机名并校验全部解析结果（防 DNS rebinding / IPv4-mapped 绕过）。"""
-        host = (parts.hostname or "").lower()
-        if not host:
-            return False, "host_missing", []
-        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            host = (parts.hostname or "").lower()
+            if not host:
+                return False, "host_missing", []
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError:
+            return False, "port_or_host_invalid", []
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, port)
         except Exception as e:  # noqa: BLE001 - 解析失败按拒绝处理
             return False, f"dns_failed:{type(e).__name__}", []
         ips = [info[4][0] for info in infos]
-        ok, reason = validate_mcp_resolved_ips(host, ips, [])
+        try:
+            ok, reason = validate_mcp_resolved_ips(host, ips, [])
+        except (ValueError, UnicodeError) as exc:
+            return False, f"resolved_ip_invalid:{type(exc).__name__}", []
         return ok, reason, ips

@@ -41,6 +41,8 @@ class AdapterInstance:
     sent: List[Dict[str, Any]] = field(default_factory=list)
     #: 本实例解析过的事件条数
     received: int = 0
+    #: 可选的共享发送出口（组合根注入；无 channel 时回退到 call_api/send_msg_raw）
+    sender: Any = None
 
     @property
     def connected(self) -> bool:
@@ -65,13 +67,44 @@ class AdapterInstance:
     async def send(self, payload: Dict[str, Any], endpoint: str = "send_group_msg") -> Dict[str, Any]:
         if self.state != STATE_CONNECTED:
             return {"ok": False, "error": "instance %s 未连接（state=%s）" % (self.instance_id, self.state)}
-        if self.channel is None:
+        if self.channel is None and self.sender is None:
             return {"ok": False, "error": "instance %s 未接线发送出口" % self.instance_id}
-        res = await self.channel.post(endpoint, payload)
+        if self.channel is not None:
+            res = await self.channel.post(endpoint, payload)
+        else:
+            res = await self._send_via_sender(endpoint, payload)
         if not isinstance(res, dict):
             res = {"ok": False, "error": "通道返回了非 dict：%r" % (res,)}
         self.sent.append({"endpoint": endpoint, "payload": dict(payload), "ok": bool(res.get("ok"))})
         return res
+
+    async def _send_via_sender(self, endpoint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """无独立 channel 时回退到组合根共享 Sender（call_api 优先，兼容 send_msg_raw）。"""
+        sender = self.sender
+        call_api = getattr(sender, "call_api", None)
+        if callable(call_api):
+            return await call_api(endpoint, dict(payload))
+        send_raw = getattr(sender, "send_msg_raw", None)
+        if not callable(send_raw):
+            return {"ok": False, "error": "instance %s 的发送出口不可用" % self.instance_id}
+        ep = str(endpoint or "").lstrip("/")
+        if ep == "send_private_msg":
+            target, id_key = "private", "user_id"
+        elif ep == "send_group_msg":
+            target, id_key = "group", "group_id"
+        else:
+            return {"ok": False,
+                    "error": "instance %s 的共享 Sender 不支持动作：%s" % (self.instance_id, ep)}
+        target_id = payload.get(id_key)
+        if target_id is None:
+            return {"ok": False, "error": "instance %s 缺少 %s" % (self.instance_id, id_key)}
+        try:
+            target_id = int(target_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "instance %s 的 %s 非法：%r" % (
+                self.instance_id, id_key, payload.get(id_key))}
+        return await send_raw(target, target_id, payload.get("message"),
+                              reply_id=payload.get("reply_id"))
 
     def snapshot(self) -> Dict[str, Any]:
         """实例状态快照（诊断 / Dashboard 用；不含原始消息内容）。"""
@@ -142,12 +175,14 @@ class InstanceRegistry:
 
 def make_instance(instance_id: str, config: Any, *, channel: Any = None,
                   protocol: Optional[str] = None, bot_qq: Optional[int] = None,
-                  session: Any = None, ws_sender: Any = None) -> AdapterInstance:
+                  session: Any = None, ws_sender: Any = None,
+                  sender: Any = None) -> AdapterInstance:
     """按**该实例自己的配置**装配实例（协议 / Bot QQ / 发送出口都取自这一个 config 对象）。
 
     - `protocol` 缺省取 `config.QQ_PROTOCOL`；`bot_qq` 缺省取 `config.BOT_QQ`；
     - `channel` 未给且传了 `session` 时，用动作通道工厂按该实例的配置构造（唯一读协议开关处）；
-    - 不给 session 也不给 channel → 该实例**没有**发送出口：发送会明确失败，绝不借用别人的。
+    - `channel` 未给但注入 `sender`（组合根共享 Sender）时，发送回退到该 Sender；
+    - 不给 session/channel/sender → 该实例**没有**发送出口：发送会明确失败，绝不借用别人的。
     """
     proto = str(protocol or getattr(config, "QQ_PROTOCOL", "onebot") or "onebot").lower()
     proto = "milky" if proto == "milky" else "onebot"
@@ -165,4 +200,5 @@ def make_instance(instance_id: str, config: Any, *, channel: Any = None,
         channel=channel,
         config=config,
         bot_qq=qq,
+        sender=sender,
     )

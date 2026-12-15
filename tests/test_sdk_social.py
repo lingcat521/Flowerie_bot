@@ -1,4 +1,5 @@
 """v1.5 社交/群管语义 API 测试：动作转发表、参数清洗、SDK 分组上下文、富内容 Builder。"""
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -9,9 +10,16 @@ from src.plugins.manager import PluginManager
 from src.repositories.settings_repository import SettingsRepository
 from tests.test_plugin_manager import FakeConfig, FakeSender, _deploy  # noqa: F401
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin_sdk"))
-
-from flowerie_sdk import BotMessage  # noqa: E402
+_sdk_message = importlib.util.spec_from_file_location(
+    "_flowerie_sdk_message_under_test",
+    Path(__file__).resolve().parents[1] / "plugin_sdk/flowerie_sdk/message.py")
+_mod = importlib.util.module_from_spec(_sdk_message)
+sys.modules["_flowerie_sdk_message_under_test"] = _mod
+try:
+    _sdk_message.loader.exec_module(_mod)
+finally:
+    sys.modules.pop("_flowerie_sdk_message_under_test", None)
+BotMessage = _mod.BotMessage
 
 
 class Recorder(FakeSender):

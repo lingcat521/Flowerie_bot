@@ -102,14 +102,17 @@ def test_temp_equivalent_across_protocols():
 
 def test_temp_fixtures_parse_and_keep_provenance():
     import json
+    seen = 0
     for rel in ("milky/temp_message_scene.json", "onebot11/private_group_temp.json"):
         path = os.path.join(FIXTURES, rel)
-        if not os.path.exists(path):
-            continue
-        raw = json.load(open(path, encoding="utf-8"))
+        assert os.path.exists(path), "夹具缺失：%s" % rel
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
         assert raw["_provenance"]["evidence"]
         ev = (_milky(raw["data"]) if rel.startswith("milky") else _onebot(raw))
         assert ev.scope == "private" and ev.scene == "temp" and ev.scope != ""
+        seen += 1
+    assert seen == 2
 
 
 def test_temp_roundtrip_stable():

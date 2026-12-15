@@ -119,8 +119,9 @@ async def message_worker(worker_id, tier, loader, stats, stop_at):
     cfg = types.SimpleNamespace(BOT_NICKNAME="花璃", BOT_QQ=10000, BOT_ALIASES="")
 
     class Msg:
-        def __init__(self, text, gid):
+        def __init__(self, text, gid, clean_text=None):
             self.content = text
+            self.clean_text = clean_text if clean_text is not None else text
             self.sender_id = 9000 + gid
             self.group_id = gid
 
@@ -135,7 +136,10 @@ async def message_worker(worker_id, tier, loader, stats, stop_at):
         try:
             i += 1
             text = loader.samples["msg_long"] if (i % 7 == 0) else loader.samples["msg"]
-            msg = Msg(f"[CQ:at,qq=10000] {text}" if (i % 5 == 0) else text, gid)
+            if i % 5 == 0:
+                msg = Msg(f"[CQ:at,qq=10000] {text}", gid, clean_text=f"花璃 {text}")
+            else:
+                msg = Msg(text, gid)
 
             detect(msg, cfg)
             clean, _ = sanitize_untrusted_text(msg.content)

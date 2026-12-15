@@ -8,6 +8,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from src.services.web_ui_assets import render_private_tab
+from src.services.webui_render.util import parse_ascii_int
 
 
 class PrivateChatPanelMixin:
@@ -53,9 +54,10 @@ class PrivateChatPanelMixin:
             part = part.strip()
             if not part:
                 continue
-            if not part.isdigit() or int(part) <= 0:
+            qq = parse_ascii_int(part, minimum=1)
+            if qq is None:
                 return web.HTTPFound("/panel?tab=private&msg=" + quote("允许名单里有非法 QQ 号") + "&err=1")
-            qqs.append(str(int(part)))
+            qqs.append(str(qq))
         value = ",".join(qqs)
         ok, err = self.config_service.update("PRIVATE_CHAT_ALLOWED_QQS", value)
         if not ok:
@@ -66,10 +68,7 @@ class PrivateChatPanelMixin:
         if not self._check_token(request):
             return web.HTTPFound("/panel")
         form = await request.post()
-        try:
-            qq = int(str(form.get("qq", "") or "0"))
-        except (TypeError, ValueError):
-            qq = 0
+        qq = parse_ascii_int(str(form.get("qq", "") or "0"), minimum=1) or 0
         memory = getattr(self, "_memory_manager", None)
         if qq <= 0 or memory is None:
             return web.HTTPFound("/panel?tab=private&msg=" + quote("参数不合法或记忆服务未接入") + "&err=1")

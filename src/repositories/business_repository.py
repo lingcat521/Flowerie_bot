@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS business_messages (
     content_type        TEXT NOT NULL DEFAULT 'text', -- text|notice|image|file|mixed
     text                TEXT NOT NULL DEFAULT '',
     created_at          REAL NOT NULL,
-    delivery_state      TEXT NOT NULL DEFAULT 'pending', -- pending|done（防重放吞掉未处理消息）
+    delivery_state      TEXT NOT NULL DEFAULT 'pending', -- pending|processing|done（防重放吞掉未处理消息）
+    processing_until    REAL,                   -- processing 租约到期时间（超时可被重放重新认领）
     UNIQUE (account_id, session_key, upstream_message_id, event_kind)
     -- upstream_message_id 为 NULL 时该列不参与唯一约束（SQLite 唯一索引 NULL 互不相等），
     -- 即无稳定上游 ID 的消息不去重，禁止按文本去重
@@ -327,6 +328,9 @@ class BusinessRepository:
                     self._conn.execute(
                         "ALTER TABLE business_messages ADD COLUMN "
                         "delivery_state TEXT NOT NULL DEFAULT 'pending'")
+                if "processing_until" not in cols:
+                    self._conn.execute(
+                        "ALTER TABLE business_messages ADD COLUMN processing_until REAL")
             except sqlite3.Error:
                 pass
             self._conn.commit()
@@ -518,12 +522,63 @@ class BusinessRepository:
             )
             return cur.rowcount > 0
 
+    def claim_message_delivery(self, session_key: SessionKey, upstream_message_id: str,
+                               event_kind: str = "", *, lease_seconds: float = 300.0,
+                               now: Optional[float] = None) -> str:
+        """原子认领事件处理权：pending/过期 processing -> processing（带租约）。
+
+        返回 "claimed"（认领成功）/ "done"（已交付，重放跳过）/ "busy"（另一消费者
+        正在租约内处理，跳过）/ "missing"（消息行不存在）。
+        """
+        stamp = float(now) if now is not None else float(self._clock())
+        until = stamp + max(1.0, float(lease_seconds or 0.0))
+        with self.transaction() as c:
+            row = c.execute(
+                """SELECT delivery_state, processing_until FROM business_messages
+                   WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?""",
+                (session_key.account_id, session_key.composite(),
+                 upstream_message_id, event_kind),
+            ).fetchone()
+            if row is None:
+                return "missing"
+            state = str(row["delivery_state"] or "pending")
+            if state == "done":
+                return "done"
+            if state == "processing":
+                current_until = row["processing_until"]
+                if current_until is not None and float(current_until) > stamp:
+                    return "busy"
+            cur = c.execute(
+                """UPDATE business_messages SET delivery_state='processing', processing_until=?
+                   WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?
+                     AND delivery_state!='done'""",
+                (until, session_key.account_id, session_key.composite(),
+                 upstream_message_id, event_kind),
+            )
+            return "claimed" if cur.rowcount > 0 else "busy"
+
+    def release_message_delivery(self, session_key: SessionKey, upstream_message_id: str,
+                                 event_kind: str = "", *, state: str = "pending") -> bool:
+        """交还处理权（processing -> pending），供失败/未交付事件重放重试；done 不被覆盖。"""
+        if state not in ("pending", "processing"):
+            raise ValueError(f"非法交付状态: {state!r}")
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE business_messages SET delivery_state=?, processing_until=NULL
+                   WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?
+                     AND delivery_state!='done'""",
+                (state, session_key.account_id, session_key.composite(),
+                 upstream_message_id, event_kind),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
     def mark_message_delivered(self, session_key: SessionKey, upstream_message_id: str,
                                event_kind: str = "") -> bool:
         """标记消息已成功交给业务或原路由（done）；失败保留 pending 供重放重试。"""
         with self._lock:
             cur = self._conn.execute(
-                """UPDATE business_messages SET delivery_state='done'
+                """UPDATE business_messages SET delivery_state='done', processing_until=NULL
                    WHERE account_id=? AND session_key=? AND upstream_message_id=? AND event_kind=?""",
                 (session_key.account_id, session_key.composite(),
                  upstream_message_id, event_kind),
@@ -533,7 +588,7 @@ class BusinessRepository:
 
     def get_message_delivery(self, session_key: SessionKey, upstream_message_id: str,
                              event_kind: str = "") -> Optional[str]:
-        """读取一条消息的交付状态（pending|done）；不存在返回 None。"""
+        """读取一条消息的交付状态（pending|processing|done）；不存在返回 None。"""
         with self._lock:
             row = self._conn.execute(
                 """SELECT delivery_state FROM business_messages

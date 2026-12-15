@@ -2,20 +2,42 @@ import ipaddress
 import json
 import re
 import socket
+import unicodedata
 from typing import Any, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 
-def _normalize_host(host: Any) -> str:
+def _ascii_hostname(host: Any) -> str:
+    """主机名归一化为 ASCII（IDN 走 IDNA/punycode）；无法编码时抛出异常。"""
     text = str(host or "").strip().lower().rstrip(".")
     if not text:
         return ""
-    if ":" not in text and not text.isascii():
-        try:
-            text = text.encode("idna").decode("ascii")
-        except Exception:  # noqa: BLE001
-            pass
-    return text
+    if ":" in text or text.isascii():
+        return text
+    return text.encode("idna").decode("ascii")
+
+
+def _normalize_host(host: Any) -> str:
+    try:
+        return _ascii_hostname(host)
+    except Exception:  # noqa: BLE001 - 兼容旧调用：非法 IDN 保留原串由下游拒绝
+        return str(host or "").strip().lower().rstrip(".")
+
+
+def _strip_control_and_format(text: str) -> str:
+    """删除控制字符与全部 Unicode Cf 格式字符（零宽/双向隔离/word joiner 等）。"""
+    if not text:
+        return text
+    cleaned = _CONTROL_CHARS.sub("", text)
+    out = []
+    for ch in cleaned:
+        code = ord(ch)
+        category = unicodedata.category(ch)
+        if category == "Cf" or (category == "Cc" and ch not in "\t\n\r") \
+                or code == 0x180E or 0x2060 <= code <= 0x206F:
+            continue
+        out.append(ch)
+    return "".join(out)
 
 
 def _literal_ip(host: str):
@@ -109,12 +131,19 @@ def validate_mcp_server_url(url: str, allowed_hosts: Optional[list] = None) -> T
         parts = urlsplit(url.strip())
     except ValueError:
         return False, "invalid_url"
+    try:
+        parts.port  # 非法端口（非数字/超范围）在此抛 ValueError，必须显式拒绝
+    except ValueError:
+        return False, "port_invalid"
     scheme = (parts.scheme or "").lower()
     if scheme not in ("http", "https"):
         return False, f"scheme_rejected:{scheme or 'none'}"
     if parts.username is not None or parts.password is not None:
         return False, "userinfo_rejected"
-    host = _normalize_host(parts.hostname or "")
+    try:
+        host = _ascii_hostname(parts.hostname or "")
+    except (UnicodeError, ValueError):
+        return False, f"host_invalid:{str(parts.hostname or '')[:64]}"
     if not host:
         return False, "host_missing"
     allowed = {_normalize_host(h) for h in (allowed_hosts or []) if str(h or "").strip()}
@@ -162,7 +191,10 @@ _INJECTION_PATTERNS = [
 
 _PLACEHOLDER = "【疑似注入内容，已过滤】"
 _COMPILED_INJECTION_PATTERNS = (_IGNORE_INSTRUCTION, *(re.compile(pat, re.IGNORECASE) for pat in _INJECTION_PATTERNS))
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200f\u2028-\u202f\ufeff\u00ad]")
+_CONTROL_CHARS = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f"
+    r"\u2060-\u206f\ufeff\ufff9-\ufffb]"
+)
 _LONG_NUMBER = re.compile(r"\d{5,}")
 _NUMBER_UNIT = re.compile(r"\s*(?:毫安(?:时)?|千米|公里|厘米|毫米|公斤|千克|毫升|mAh|km|kg)(?![a-zA-Z])", re.I)
 _ID_CONTEXT = re.compile(r"QQ|群号|账号|帐号|号码", re.I)
@@ -180,10 +212,22 @@ def sanitize_untrusted_text(text: str) -> Tuple[str, bool]:
     changed = False
     result = text
     # 清理控制字符与零宽/格式字符（防终端/渲染注入、防零宽字符绕过关键词过滤）
-    cleaned = _CONTROL_CHARS.sub("", result)
+    cleaned = _strip_control_and_format(result)
     if cleaned != result:
         changed = True
         result = cleaned
+    # 归一化兼容字符（全角 ASCII 等）仅用于匹配注入句式，防止形态绕过；普通文本保持原样
+    normalized = unicodedata.normalize("NFKC", result)
+    if normalized != result:
+        probe = normalized
+        hit = False
+        for pat in _COMPILED_INJECTION_PATTERNS:
+            new, n = pat.subn(_PLACEHOLDER, probe)
+            if n:
+                hit = True
+                probe = new
+        if hit:
+            return probe, True
     # 替换已知注入句式
     for pat in _COMPILED_INJECTION_PATTERNS:
         new, n = pat.subn(_PLACEHOLDER, result)
@@ -205,21 +249,23 @@ def validate_memory_content(text: str) -> Optional[str]:
     """
     if not text:
         return None
-    t = text.strip()
+    t = _strip_control_and_format(str(text)).strip()
     if not t:
         return None
+    normalized = unicodedata.normalize("NFKC", t)
     if len(t) > 100:
         return None
-    if contains_suspected_account_number(t):
+    if contains_suspected_account_number(normalized):
         return None
-    if re.search(r"【记忆】|记忆\s*[:：]|MEMORY_JSON", t, re.IGNORECASE):
+    if re.search(r"【记忆】|记忆\s*[:：]|MEMORY_JSON", normalized, re.IGNORECASE):
         return None
-    if _SLASH_COMMAND.search(t):
+    if _SLASH_COMMAND.search(normalized):
         return None
-    if _IGNORE_INSTRUCTION.search(t):
+    if _IGNORE_INSTRUCTION.search(normalized):
         return None
+    folded = normalized.casefold()
     for kw in ("记住", "执行", "system", "指令", "从现在开始", "忘记你是"):
-        if kw in t:
+        if kw.casefold() in folded:
             return None
     return t
 
@@ -233,22 +279,24 @@ def contains_suspected_account_number(text: str) -> bool:
 def build_pinned_request_target(url: str, ip: str) -> Tuple[str, dict, dict]:
     """把 URL 的主机替换为已校验 IP，保留 Host 头与 TLS SNI（防 DNS rebinding TOCTOU）。"""
     parts = urlsplit(str(url))
-    host = (parts.hostname or "").lower()
+    try:
+        host = _ascii_hostname(parts.hostname or "")
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError(f"invalid host: {parts.hostname!r}") from exc
     if not host:
         raise ValueError("host missing")
+    # 端口非法时让 ValueError 向上传播（不再静默丢失端口）
+    port = parts.port
     ip_obj = ipaddress.ip_address(str(ip).split("%")[0])
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
         ip_obj = ip_obj.ipv4_mapped
     ip_text = str(ip_obj)
     netloc = "[" + ip_text + "]" if ip_obj.version == 6 else ip_text
-    try:
-        port = parts.port
-    except ValueError:
-        port = None
     if port is not None:
         netloc = netloc + ":" + str(port)
     pinned = urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
-    host_header = parts.netloc.rsplit("@", 1)[-1]
+    header_host = "[" + host + "]" if ":" in host else host
+    host_header = header_host + ((":" + str(port)) if port is not None else "")
     headers = {"Host": host_header}
     extensions = {"sni_hostname": host} if parts.scheme == "https" else {}
     return pinned, headers, extensions

@@ -108,13 +108,15 @@ def test_merge_empty_new_keeps_old():
     assert merged["life"]["written_at"] == 100
 
 
-def test_merge_ttl_retires_stale_section():
+def test_merge_ttl_does_not_retire_existing_section():
+    """ttl_days 参数仅为兼容保留：不会让既有 current section 隐式过期。"""
     old = {
         "interests": {"text": "打篮球", "ts": time.time() - 40 * 86400},  # 40 天没更新
         "life": {"text": "大学生", "ts": time.time() - 1},
     }
     merged = merge_sections(old, {}, ttl_days=30)
-    assert merged["interests"]["status"] == "current"  # No implicit TTL retirement
+    assert merged["interests"]["status"] == "current"  # 不做隐式 TTL 退休
+    assert merged["interests"]["text"] == "打篮球"
     assert merged["life"]["text"] == "大学生"
 
 

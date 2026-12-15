@@ -8,6 +8,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from src.services.web_ui_assets import render_persona_tab
+from src.services.webui_render.util import parse_ascii_int
 
 
 class PersonaPanelMixin:
@@ -70,12 +71,15 @@ class PersonaPanelMixin:
             return web.HTTPFound("/panel?tab=persona&msg=未初始化（重启后重试）&err=1")
         saved = 0
         for key in form:
-            if key.startswith("rule_") and key[5:].isdigit():
-                sr.set(int(key[5:]), str(form.get(key) or ""))
-                saved += 1
+            if key.startswith("rule_"):
+                rule_gid = parse_ascii_int(key[5:])
+                if rule_gid is not None:
+                    sr.set(rule_gid, str(form.get(key) or ""))
+                    saved += 1
         gid = str((form.get("group_id") or "")).strip()
-        if gid.isdigit() and int(gid) > 0:
-            sr.set(int(gid), str(form.get("rules") or ""))
+        group_id = parse_ascii_int(gid, minimum=1)
+        if group_id is not None:
+            sr.set(group_id, str(form.get("rules") or ""))
             saved += 1
         msg = f"已保存 {saved} 个群的发言规则" if saved else "无变更"
         return web.HTTPFound(f"/panel?tab=persona&msg={quote(msg)}&err=")
@@ -168,9 +172,9 @@ class PersonaPanelMixin:
         if self._persona_manager is None:
             return web.HTTPFound("/panel?tab=persona&msg=" + quote("人格系统未启用") + "&err=1")
         gid_raw = str(form.get("group_id", "") or "").strip()
-        if not gid_raw.isdigit():
+        group_id = parse_ascii_int(gid_raw)
+        if group_id is None:
             return web.HTTPFound("/panel?tab=persona&msg=" + quote("群号必须是数字") + "&err=1")
-        group_id = int(gid_raw)
         action = str(form.get("action", "") or "set").strip()
         if action == "clear":
             ok, msg = self._persona_manager.clear_group(group_id)

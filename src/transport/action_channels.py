@@ -109,11 +109,23 @@ class OneBotHTTPChannel:
                     f"{str(self.config.HTTP_API_BASE).rstrip('/')}/delete_msg",
                     json={"message_id": int(message_id)},
                     timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                ok = resp.status == 200
-                if not ok:
+                if resp.status != 200:
                     logger.error("message_delete_failed id=%s http=%s", message_id, resp.status,
                                  extra={"event": "message_delete_failed"})
-                return ok
+                    return False
+                try:
+                    body = await resp.json(content_type=None)
+                except Exception:  # noqa: BLE001 - 200 但响应体不是 JSON：按失败处理
+                    logger.error("message_delete_failed id=%s err=invalid response body",
+                                 message_id, extra={"event": "message_delete_failed"})
+                    return False
+                # HTTP 200 也可能带业务失败（status=failed / retcode!=0）→ 以协议包封为准
+                result = parse_onebot_response(body)
+                if not result.get("ok"):
+                    logger.error("message_delete_failed id=%s err=%s", message_id,
+                                 result.get("error"), extra={"event": "message_delete_failed"})
+                    return False
+                return True
         except Exception as e:  # noqa: BLE001
             logger.error("message_delete_failed id=%s err=%s", message_id, e,
                          extra={"event": "message_delete_failed"})
@@ -140,6 +152,20 @@ class OneBotWSChannel(OneBotHTTPChannel):
             logger.error("message_send_action_failed action=%s err=%s", endpoint, e,
                          extra={"event": "message_send_failed", "action": endpoint})
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    async def recall(self, message_id: int, scope: str = "group") -> bool:
+        """撤回：WS 模式下必须走 ws_sender（/delete_msg），并校验响应包封。"""
+        try:
+            payload = {"message_id": int(message_id)}
+        except (TypeError, ValueError) as e:
+            logger.error("message_delete_failed id=%s err=%s", message_id, e,
+                         extra={"event": "message_delete_failed"})
+            return False
+        res = await self.post("delete_msg", payload, timeout=10.0)
+        if not res.get("ok"):
+            logger.error("message_delete_failed id=%s err=%s", message_id, res.get("error"),
+                         extra={"event": "message_delete_failed"})
+        return bool(res.get("ok"))
 
 
 class MilkyHTTPChannel(OneBotHTTPChannel):

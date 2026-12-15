@@ -11,10 +11,16 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import sqlite3
+from pathlib import Path
 
 import pytest
+
+
+def _read_source(rel: str) -> str:
+    return Path(rel).read_text(encoding="utf-8")
 
 from src.business.insight_recorder import Inbound, InsightRecorder
 from src.business.reply_plan import Signal, plan
@@ -101,7 +107,7 @@ def test_broken_store_disables_recorder_without_raising():
 
 
 def test_router_wires_recorder_without_growing():
-    src = open("src/core/message_router.py", encoding="utf-8").read()
+    src = _read_source("src/core/message_router.py")
     assert "self.insight = None" in src
     assert "from src.business.insight_recorder import note_decision, note_inbound" in src
     assert "note_inbound(self.insight, self.config, msg, raw_time)" in src
@@ -109,49 +115,64 @@ def test_router_wires_recorder_without_growing():
 
 
 def test_router_stays_within_architecture_gate():
-    lines = sum(1 for _ in open("src/core/message_router.py", encoding="utf-8"))
+    lines = len(_read_source("src/core/message_router.py").splitlines())
     assert lines <= 650, f"message_router.py 行数 {lines} 超限 650"
 
 
 def test_should_reply_lives_in_reply_dispatch():
-    router = open("src/core/message_router.py", encoding="utf-8").read()
-    dispatch = open("src/core/reply_dispatch.py", encoding="utf-8").read()
+    router = _read_source("src/core/message_router.py")
+    dispatch = _read_source("src/core/reply_dispatch.py")
     assert "def _should_reply" not in router
     assert "def _should_reply" in dispatch
 
 
 def test_reply_dispatch_records_sticker_send():
-    src = open("src/core/reply_dispatch.py", encoding="utf-8").read()
+    src = _read_source("src/core/reply_dispatch.py")
     assert "on_sticker_sent" in src
     assert "getattr(self, \"insight\", None)" in src
 
 
 def test_main_wires_recorder():
-    src = open("main.py", encoding="utf-8").read()
+    src = _read_source("main.py")
     assert "InsightRecorder(_work_store)" in src
     assert "message_router.insight =" in src
 
 
 def test_memory_view_calls_on_open():
-    src = open("src/business/privacy.py", encoding="utf-8").read()
+    src = _read_source("src/business/privacy.py")
     assert "on_open" in src
     assert "self.on_open(selected)" in src
-    shared = open("src/business/shared.py", encoding="utf-8").read()
+    shared = _read_source("src/business/shared.py")
     assert "on_open=_touch" in shared
     assert "memory_decay import touch" in shared
 
 
 def test_dispatcher_accepts_insight_and_gates_on_platform():
-    src = open("src/runtime/business_event_ingress.py", encoding="utf-8").read()
-    assert "insight: Optional[Any] = None" in src
+    import inspect
+
+    from src.runtime.business_event_ingress import BusinessEventDispatcher
+
+    params = inspect.signature(BusinessEventDispatcher.__init__).parameters
+    assert "insight" in params and params["insight"].default is None
+    src = _read_source("src/runtime/business_event_ingress.py")
     assert "self._insight = insight" in src
-    assert 'runtime.platform_id == "instagram"' in src
-    assert "on_fan_event" in src
-    assert "绝不影响" not in src or True  # 注释不参与断言
+    # 结构断言：on_fan_event 调用必须位于 platform_id == "instagram" 的条件分支内
+    tree = ast.parse(src)
+    gated = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        test_src = ast.unparse(node.test)
+        if "instagram" in test_src and "platform_id" in test_src:
+            if any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                   and n.func.attr == "on_fan_event" for n in ast.walk(node)):
+                gated = True
+                break
+    assert gated, "on_fan_event 必须受 runtime.platform_id == 'instagram' 条件门控"
 
 
 def test_main_shares_one_recorder_with_router_and_dispatcher():
-    src = open("main.py", encoding="utf-8").read()
+    src = _read_source("main.py")
     assert "_insight = InsightRecorder(_work_store)" in src
     assert "message_router.insight = _insight" in src
     assert "insight=_insight," in src

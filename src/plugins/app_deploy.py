@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -102,6 +103,11 @@ __all__ = [
 
 _APP_MANIFEST_NAME = "flowerie.app.json"
 _MIN_FREE_BYTES = 16 * 1024 * 1024  # 剩余空间下限（16MB），冲突即拒绝
+#: 应用/组件 ID 中央校验（与 app_spec / app_check 同形；ID 会拼进文件路径，禁绝对路径与 ../）
+_APP_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_COMPONENT_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_SERVICE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]{0,63}$")
 
 
 class AppDeployError(Exception):
@@ -213,17 +219,110 @@ class DeploymentEngine:
             plan.conflicts.append(Conflict("app_manifest", _APP_MANIFEST_NAME, f"format={fmt!r}，仅支持 1"))
             step.status, step.detail = "done", "失败：format 不支持"
             return None
-        plan.app_id = str(field_of(parsed, "id") or plan.app_id)
-        plan.bindings = [dict(b) for b in as_list(field_of(parsed, "bindings"))]
-        plan.data_version = int(field_of(parsed, "data_version", 1) or 1)
+        raw_id = str(field_of(parsed, "id") or plan.app_id)
+        if not _APP_ID_RE.fullmatch(raw_id):
+            plan.conflicts.append(Conflict("app_manifest", _APP_MANIFEST_NAME,
+                                           f"应用 id 非法: {raw_id!r}"))
+            step.status, step.detail = "done", "失败：app id 非法"
+            return parsed
+        plan.app_id = raw_id
+        raw_bindings = field_of(parsed, "bindings", [])
+        if raw_bindings is None:
+            raw_bindings = []
+        if isinstance(raw_bindings, tuple):
+            raw_bindings = list(raw_bindings)
+        if not isinstance(raw_bindings, list):
+            plan.conflicts.append(Conflict("app_manifest", "bindings", "bindings 必须是数组"))
+            raw_bindings = []
+        try:
+            dv = int(field_of(parsed, "data_version", 1) or 1)
+            if dv < 1:
+                raise ValueError("data_version 必须 >= 1")
+        except (TypeError, ValueError) as e:
+            plan.conflicts.append(Conflict("app_manifest", "data_version", f"data_version 非法: {e}"))
+            dv = 1
+        plan.data_version = dv
         comps = field_of(parsed, "components")
         if not isinstance(comps, dict) or not comps:
             plan.conflicts.append(Conflict("app_manifest", _APP_MANIFEST_NAME, "components 为空或非对象"))
             step.status, step.detail = "done", "失败：components 为空"
+            plan.component_versions = {}
             return parsed
-        plan.component_versions = {str(k): str(v) for k, v in comps.items()}
+        validated_comps = {}
+        bad_comps = 0
+        for k, v in comps.items():
+            cid = str(k)
+            if not _COMPONENT_ID_RE.fullmatch(cid):
+                plan.conflicts.append(Conflict("app_manifest", f"components.{cid}",
+                                               f"组件 id 非法: {cid!r}"))
+                bad_comps += 1
+                continue
+            validated_comps[cid] = str(v)
+        plan.component_versions = validated_comps
+        plan.bindings = self._validate_bindings(raw_bindings, plan)
+        if bad_comps:
+            step.status, step.detail = "done", f"失败：{bad_comps} 个组件 id 非法"
+            return parsed
         step.status, step.detail = "done", f"app={plan.app_id} 组件 {len(plan.component_versions)}"
         return parsed
+
+    def _validate_bindings(self, raw_bindings: list, plan: InstallPlan) -> list:
+        """默认宽松解析器也校验绑定字段与组件引用，拒绝越界/伪造字段。"""
+        out = []
+        for i, raw in enumerate(raw_bindings):
+            if not isinstance(raw, dict) and hasattr(raw, "consumer"):
+                raw = {k: getattr(raw, k, None)
+                       for k in ("consumer", "alias", "service", "major", "provider")}
+            if not isinstance(raw, dict):
+                plan.conflicts.append(Conflict("app_manifest", f"bindings[{i}]", "绑定必须是对象"))
+                continue
+            consumer = str(raw.get("consumer") or "")
+            provider = str(raw.get("provider") or raw.get("provider_component") or "")
+            alias = str(raw.get("alias") or "")
+            service = str(raw.get("service") or "")
+            major_raw = raw.get("major", 1)
+            bad = []
+            if not _COMPONENT_ID_RE.fullmatch(consumer) or consumer not in plan.component_versions:
+                bad.append("consumer")
+            if not _COMPONENT_ID_RE.fullmatch(provider) or provider not in plan.component_versions:
+                bad.append("provider")
+            if not _ALIAS_RE.fullmatch(alias):
+                bad.append("alias")
+            if not _SERVICE_RE.fullmatch(service):
+                bad.append("service")
+            try:
+                major = int(major_raw)
+                if major < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                major = 0
+                bad.append("major")
+            if bad:
+                plan.conflicts.append(Conflict(
+                    "app_manifest", f"bindings[{i}]",
+                    f"字段非法: {', '.join(bad)}"))
+                continue
+            out.append({"consumer": consumer, "alias": alias, "service": service,
+                        "major": major, "provider": provider})
+        return out
+
+    @staticmethod
+    def _component_dir(app_dir: str, comp: str) -> str | None:
+        """解析组件目录（单一布局 components/<comp>，兼容旧版 <comp>），并确保在应用目录内。"""
+        if not _COMPONENT_ID_RE.fullmatch(str(comp or "")):
+            return None
+        root = os.path.realpath(app_dir)
+        for base in (os.path.join(root, "components", comp), os.path.join(root, comp)):
+            real = os.path.realpath(base)
+            if real != root and not real.startswith(root + os.sep):
+                return None
+            if os.path.isdir(real):
+                return real
+        default = os.path.join(root, "components", comp)
+        real = os.path.realpath(default)
+        if real != root and not real.startswith(root + os.sep):
+            return None
+        return default
 
     def _check_components(self, app_dir: str, plan: InstallPlan, manifest,
                           parse: ManifestParser) -> None:
@@ -232,8 +331,8 @@ class DeploymentEngine:
         entry = field_of(manifest, "entry_component", "")
         bad = 0
         for comp, _version in plan.component_versions.items():
-            comp_dir = os.path.join(app_dir, comp)
-            if not os.path.isdir(comp_dir):
+            comp_dir = self._component_dir(app_dir, comp)
+            if comp_dir is None or not os.path.isdir(comp_dir):
                 plan.conflicts.append(Conflict("missing_component", comp, "组件目录不存在"))
                 bad += 1
                 continue
@@ -247,6 +346,12 @@ class DeploymentEngine:
                 parsed = parse(data)
             except Exception as e:  # noqa: BLE001
                 plan.conflicts.append(Conflict("manifest", comp, f"清单解析失败: {e}"))
+                bad += 1
+                continue
+            mid = field_of(parsed, "id")
+            if mid is not None and str(mid) != comp:
+                plan.conflicts.append(Conflict(
+                    "manifest", comp, f"manifest.id={mid!r} 与组件名 {comp!r} 不一致"))
                 bad += 1
                 continue
             api = field_of(parsed, "api_version")
@@ -273,7 +378,10 @@ class DeploymentEngine:
         plan.steps.append(step)
         services: dict[str, dict] = {}
         for comp in plan.component_versions:
-            spath = os.path.join(plan.app_dir, comp, "services.json")
+            comp_dir = self._component_dir(plan.app_dir, comp)
+            if comp_dir is None:
+                continue
+            spath = os.path.join(comp_dir, "services.json")
             if os.path.isfile(spath):
                 data = self._load_json(spath)
                 if data is not None:
@@ -378,7 +486,11 @@ class DeploymentEngine:
     def _verify_copy(self, src: str, app_copy: str, plan: InstallPlan) -> None:
         """在候选副本上复验每个组件清单（镜像 installer 的解包后校验风格）。"""
         for comp in plan.component_versions:
-            copied = os.path.join(app_copy, comp, "manifest.json")
+            copied_dir = self._component_dir(app_copy, comp)
+            if copied_dir is None:
+                shutil.rmtree(self.candidate_dir(plan.deployment_id), ignore_errors=True)
+                raise AppDeployError(f"候选副本校验失败：{comp} 组件目录越界")
+            copied = os.path.join(copied_dir, "manifest.json")
             data = self._load_json(copied)
             if data is None:
                 shutil.rmtree(self.candidate_dir(plan.deployment_id), ignore_errors=True)
@@ -415,11 +527,14 @@ class DeploymentEngine:
         自动提交方式落盘，保证中断重试时 attempts 计数可见。
         """
         self._assert_candidate(plan, candidate)
-        op_id = self.store.begin_op(candidate.deployment_id, "activate")
         if self.store.is_active(candidate.deployment_id):
-            self.store.finish_op(op_id, "done", reason="already active")
-            return ActivationResult(candidate, op_id, self.store.load_active(candidate.app_id),
-                                    already_active=True)
+            # 幂等短路：不新建/不复用 done 操作，保留原 detail（outbound_messages）与 attempts
+            existing_op = self.store.latest_op(candidate.deployment_id, "activate")
+            return ActivationResult(
+                candidate, str(existing_op["op_id"]) if existing_op else "",
+                self.store.load_active(candidate.app_id), already_active=True,
+                attempts=int(existing_op["attempts"]) if existing_op else 0)
+        op_id = self.store.begin_op(candidate.deployment_id, "activate")
         prev = self.store.load_active(candidate.app_id)
         if prev is not None and prev.revision >= candidate.revision:
             self.store.finish_op(op_id, "failed", reason=f"修订倒退 r{prev.revision} >= r{candidate.revision}")

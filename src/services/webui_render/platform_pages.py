@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from src.config_store.resolution import effective_report
 from src.config_store.schema import ConfigKey
-from src.config_store.store import ConfigStore, is_secret_key
+from src.config_store.store import ConfigStore, is_secret_key, redact_config_value
 from src.identity.models import AccountBinding, AccountRecord, ConnectionRecord, PlatformRecord
 from src.services.webui_render.assets import render_template
 from src.services.webui_render.graphics import flower, heading_art, icon, platform_symbol
@@ -32,6 +32,7 @@ from src.services.webui_render.platform_nav import (
     render_platform_nav_html,
 )
 from src.services.webui_render.theme import PANEL_ASSET_VER, theme_body_class, theme_default_bg
+from src.services.webui_render.util import is_structured_secret_key
 from src.services.webui_render.workspace_style import WORKSPACE_PRESENTATION
 
 _STATUS_LABEL = {
@@ -49,6 +50,13 @@ ACCOUNT_PAGE_DIAGNOSTICS = "diagnostics"
 ACCOUNT_PAGE_INSIGHT = "insight"
 ACCOUNT_PAGE_MEDIA = "media"
 ACCOUNT_PAGE_CONFIG = "config"
+
+# 账号选择器/账号页查询参数白名单（单账号 302 与多账号选择器共用，拒绝任意路径）
+ACCOUNT_SELECTOR_PAGES = frozenset({
+    ACCOUNT_PAGE_OVERVIEW, ACCOUNT_PAGE_CHATS, ACCOUNT_PAGE_CONNECTIONS,
+    ACCOUNT_PAGE_DIAGNOSTICS, ACCOUNT_PAGE_INSIGHT, ACCOUNT_PAGE_MEDIA,
+    ACCOUNT_PAGE_CONFIG, "workflows", "business",
+})
 
 # 向导可选实现（3.0.0.txt §2：预设只填默认值，保留「自定义」入口）
 WIZARD_PROTOCOLS = (
@@ -72,14 +80,22 @@ def account_page_url(platform_id: str, account_id: str, page: str = "") -> str:
     与 ``platform_nav.account_workspace_url`` 同构，但不限制 ``page`` 必须在
     ``ACCOUNT_PAGES`` 内——本阶段落地的工作区页（overview/connections/
     diagnostics/config）尚未登记进 ``ACCOUNT_PAGES``（platform_nav 只读不可改），
-    由本模块自行保证页名合法。
+    由本模块自行保证页名合法：逐段拒绝空段 / "." / ".." / 反斜杠 / 控制字符，
+    每段分别 URL 编码（不再 safe='/' 放行遍历段）。
     """
     base = (
         f"{PLATFORM_URL_PREFIX}/{quote(platform_id, safe='')}"
         f"/{ACCOUNT_URL_PREFIX}/{quote(account_id, safe='')}"
     )
-    # page 允许单段或多段（如 "connections/new"），斜杠不转义
-    return f"{base}/{quote(page, safe='/')}" if page else base
+    if not page:
+        return base
+    raw = str(page)
+    segments = raw.split("/")
+    for segment in segments:
+        if (not segment or segment in (".", "..") or "\\" in segment
+                or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in segment)):
+            raise ValueError("非法账号页面路径")
+    return base + "/" + "/".join(quote(segment, safe="") for segment in segments)
 
 
 def _status_badge(status: str) -> str:
@@ -109,7 +125,7 @@ def render_platform_page(*, body_html: str, nav: Sequence[Any], msg_html: str = 
     """平台工作区页面壳：复用 panel.html 模板与既有主题 CSS，侧栏换成软件导航。"""
     appearance = appearance or {}
     theme = str(appearance.get("theme", theme))
-    logout = f'<div class="nav-logout"><a class="tab danger" href="/panel/logout">{icon("logout")}退出</a></div>'
+    logout = f'<form method="post" action="/panel/logout" class="nav-logout"><button type="submit" class="tab danger">{icon("logout")}退出</button></form>'
     desk_active = page_key == "workflows" and not any(item.active for item in nav)
     navigation = render_platform_nav_html(nav, theme=theme, desk_active=desk_active) + logout
     mobile_navigation = render_platform_nav_html(nav, theme=theme, mobile=True, desk_active=desk_active) + logout
@@ -248,7 +264,7 @@ def render_platform_home(platform: PlatformRecord, accounts: Sequence[AccountRec
 
 def render_account_selector(platform: PlatformRecord, accounts: Sequence[AccountRecord],
                             page: str, status_map: Mapping[str, str]) -> str:
-    target_page = page if page in ("chats", "connections", "diagnostics", "config") else "overview"
+    target_page = page if page in ACCOUNT_SELECTOR_PAGES else ACCOUNT_PAGE_OVERVIEW
     parts = [
         f'<fieldset class="group"><legend>选择账号 — {_esc(platform.display_name)}</legend>',
         '<div class="hint">旧书签定位到本软件，但存在多个候选账号。请选择要操作的那个账号。</div>',
@@ -534,19 +550,21 @@ def render_account_diagnostics(account: AccountRecord, platform: PlatformRecord,
 # --- 账号配置覆盖页（五级继承 + 来源标注 + revision 冲突 409 语义） ---
 
 
-def _mask_secret(value: Any, secret: bool) -> Any:
-    if not secret:
-        return value
-    return "<redacted>" if value not in (None, "") else ""
+def _mask_secret(value: Any, secret: bool, key: str = "") -> Any:
+    if secret:
+        return "<redacted>" if value not in (None, "") else ""
+    return redact_config_value(key, value) if key else value
 
 
 def _value_input(key_meta: ConfigKey, current_value: Any, account_value: Any,
                  row_id: str) -> str:
     """按值类型渲染覆盖输入框；account_value 非空时预填账号作用域已写值。"""
-    if is_secret_key(key_meta.key):
-        # 密钥不回显、不进入 HTML 源码；留空表示保持原值。
+    structured_secret = is_structured_secret_key(key_meta.key)
+    if is_secret_key(key_meta.key) or structured_secret:
+        # 密钥/内嵌凭据的结构化配置不回显、不进入 HTML 源码；留空表示保持原值。
+        placeholder = "留空保持不变（敏感配置不回显）" if structured_secret else "留空保持不变"
         return (f'<input type="password" name="value" id="{row_id}" value="" '
-                'autocomplete="new-password" placeholder="留空保持不变">')
+                f'autocomplete="new-password" placeholder="{placeholder}">')
     value = account_value if account_value is not None else current_value
     name = "value"
     if key_meta.value_type == "bool":
@@ -608,13 +626,13 @@ def render_account_config(account: AccountRecord, platform: PlatformRecord, stor
             parts.append(f'<div class="mcp-card-meta">{_esc(key_meta.description)}</div>')
         secret = is_secret_key(key_meta.key)
         parts.append('<div class="mcp-card-meta">当前生效值：'
-                     f'<code>{_esc(_mask_secret(report.get("effective_value"), secret))}</code>'
+                     f'<code>{_esc(_mask_secret(report.get("effective_value"), secret, key_meta.key))}</code>'
                      f'（类型 {_esc(report.get("value_type"))}'
                      f'{" · 可继承" if report.get("inheritable") else " · 只对这个账号生效"}）</div>')
         for level in levels:
             parts.append(
                 f'<div class="mcp-card-meta">{_level_badge(level)}{_esc(level.get("label"))}：'
-                f'<code>{_esc(_mask_secret(level.get("value"), secret))}</code></div>'
+                f'<code>{_esc(_mask_secret(level.get("value"), secret, key_meta.key))}</code></div>'
             )
         if not env_managed:
             account_value = account_level.get("value") if account_level else None

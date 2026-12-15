@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.config import Settings, normalize_file_formats
+from src.config_store.store import redact_config_value
 from src.repositories.env_store import EnvFileStore
 from src.repositories.settings_repository import SettingsRepository
 from src.services.config_persistence import load_persisted
@@ -90,7 +91,6 @@ class ConfigService:
         result = []
         for key, (category, ctype, is_secret, hot, desc) in self.SCHEMA.items():
             current = overrides.get(key) if key in overrides else getattr(self.config, key, None)
-            ctype, is_secret = ("secret", True) if key == "SEARCH_DEEPSEEK_API_KEY" else (ctype, is_secret)
             entry = {
                 "key": key,
                 "category": category,
@@ -265,26 +265,36 @@ class ConfigService:
         return True, "管理员账号已注销（settings.db 中无持久化凭据，已清除 .env 相关项）" + note
 
     def migrate_plaintext_password(self, username: str, plaintext: str) -> bool:
-        """把 settings.db 中的旧版**明文**密码迁移为 scrypt 哈希（登录成功后调用）。
+        """把旧版**明文**密码迁移为 scrypt 哈希（登录成功后调用）。
 
-        迁移前提：调用方已用 verify_password 验证通过。迁移成功后 DB 不再保留明文；
-        .env 的明文仍保留（文件本身无法改写，但此后登录走 DB 哈希）。
+        覆盖两类明文来源：settings.db 中存量的旧明文，以及未注册时由 .env 兜底的
+        明文（DB 里尚无 WEB_UI_PASSWORD）。迁移前提：调用方已用 verify_password
+        验证通过。迁移成功后 DB 不再保留明文并写入哈希 + 用户名、置 Bootstrap
+        Initialized；.env 的明文仍保留（文件本身无法改写，但此后登录走 DB 哈希）。
         返回是否发生了写入。
         """
         stored = self.repository.get_config("WEB_UI_PASSWORD")
-        if stored is not None and not is_hashed_password(stored):
-            password_hash = hash_password(plaintext)
-            self.repository.set_config("WEB_UI_USERNAME", username)
-            self.repository.set_config("WEB_UI_PASSWORD", password_hash)
-            try:
-                setattr(self.config, "WEB_UI_USERNAME", username)
-                setattr(self.config, "WEB_UI_PASSWORD", password_hash)
-            except Exception:  # noqa: BLE001
-                pass
-            logger.info("web_ui password migrated to hash user=%s", username,
-                        extra={"event": "config_reload"})
-            return True
-        return False
+        if stored is not None and is_hashed_password(stored):
+            return False
+        password_hash = hash_password(plaintext)
+        self.repository.set_config("WEB_UI_USERNAME", username)
+        self.repository.set_config("WEB_UI_PASSWORD", password_hash)
+        # .env 明文登录成功后写入 DB 凭据：Bootstrap Lock 同步为 initialized，
+        # 避免 admin_bootstrap 行缺失时被当作未初始化而重新开放公开注册。
+        try:
+            mark = getattr(self.repository, "try_mark_bootstrap_initialized", None)
+            if mark is not None:
+                mark()
+        except Exception:  # noqa: BLE001 - 状态行写入失败不阻断已完成的哈希迁移
+            pass
+        try:
+            setattr(self.config, "WEB_UI_USERNAME", username)
+            setattr(self.config, "WEB_UI_PASSWORD", password_hash)
+        except Exception:  # noqa: BLE001
+            pass
+        logger.info("web_ui password migrated to hash user=%s", username,
+                    extra={"event": "config_reload"})
+        return True
 
     # ---------- 修改 ----------
     def message_analysis_get(self) -> Dict[str, Any]:
@@ -348,9 +358,18 @@ class ConfigService:
             if key not in self.SCHEMA:
                 continue  # 表单中的非配置字段（提交按钮等）忽略
             _, ctype, is_secret, _, _ = self.SCHEMA[key]
-            clear = key in ANALYSIS_API_KEYS and updates.get(f"clear_{key}") == "true"
+            # secret 仅在显式清除标记（clear_<KEY>=true；搜索页为 clear_search_key=true）
+            # 时清空；留空一律视为不修改，避免表单密码框留空误删已保存密钥。
+            clear = is_secret and (
+                updates.get(f"clear_{key}") == "true"
+                or (key == "SEARCH_DEEPSEEK_API_KEY" and updates.get("clear_search_key") == "true")
+            )
             raw = "" if raw is None or clear else str(raw)
-            if is_secret and not raw.strip() and not clear:
+            if clear:
+                validated[key] = ""
+                ctypes[key] = ctype
+                continue
+            if is_secret and not raw.strip():
                 continue  # 密钥留空 = 不修改
             if not raw.strip() and ctype in ("int", "float", "bool"):
                 continue  # 数值/开关留空 = 不修改（清空不应被"值不合法"拦住）
@@ -623,6 +642,9 @@ class ConfigService:
         """配置当前值 → 表单显示字符串（列表逗号分隔 / 多行换行 / 敏感脱敏）。"""
         if current is None or (not current and (key == "SEARCH_DEEPSEEK_API_KEY" or key in ANALYSIS_API_KEYS)):
             return ""
+        if key == "MCP_SERVERS":
+            # 内嵌 auth.token/password/value 的 JSON 配置：结构化脱敏后再回显
+            return str(redact_config_value(key, current))
         if is_secret:
             return cls._mask(key, current, True)
         if ctype == "bool":

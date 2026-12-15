@@ -10,6 +10,8 @@
 依赖全部**构造注入**：``client``（``httpx.AsyncClient``）、``credential_service``、``scope_store``。
 凭据协议：``resolve(ref_id) -> str | None`` / ``store(ref_id, value) -> None``；
 两个方法也允许是 ``async def``（本模块自动 await 协程结果），便于集成阶段接异步存储。
+同步入口 ``authorization_url`` 遇到异步凭据服务会显式报错（不产生未 await 协程）；
+异步凭据请使用 ``await authorization_url_async(...)``。
 明文凭据只存在于凭据库，本模块只按 ref 引用，日志里绝不打印 token 原文。
 
 失效处理：token 端点或 ``users_me`` 返回 401 → 标记该账号授权失效（``is_authorized`` 返回
@@ -168,26 +170,16 @@ class XOAuth:
 
     # ------------------------------------------------------------------ PKCE
 
-    def authorization_url(
+    def _build_authorization_url(
         self,
+        client_id: str,
         redirect_uri: str,
         scopes: Sequence[str],
         state: str,
-        *,
         code_verifier: str | None = None,
-        client_id_ref: str | None = None,
     ) -> AuthorizationStart:
-        """拼装授权 URL（``response_type=code`` + PKCE ``code_challenge`` / ``S256``）。
-
-        每次调用内部生成一对 PKCE 材料；返回的 ``AuthorizationStart`` 里的 ``code_verifier``
-        必须由调用方在会话/缓存中暂存，换 token 时原样传回（state 同理）。不在本方法里落库，
-        是因为授权流程的会话归属由集成阶段的会话层管理。
-        """
         verifier = code_verifier or generate_code_verifier()
         challenge = generate_code_challenge(verifier)
-        client_id = self._creds.resolve(client_id_ref or self._client_id_ref)
-        if not client_id:
-            raise ValueError(f"凭据库缺少 client_id (ref={client_id_ref or self._client_id_ref!r})")
         params = {
             "response_type": "code",
             "client_id": client_id,
@@ -200,6 +192,51 @@ class XOAuth:
         url = str(httpx.URL(self._authorize_url).copy_merge_params(params))
         return AuthorizationStart(url=url, state=state, code_verifier=verifier)
 
+    def authorization_url(
+        self,
+        redirect_uri: str,
+        scopes: Sequence[str],
+        state: str,
+        *,
+        code_verifier: str | None = None,
+        client_id_ref: str | None = None,
+    ) -> AuthorizationStart:
+        """拼装授权 URL（``response_type=code`` + PKCE ``code_challenge`` / ``S256``）。
+
+        同步入口：仅支持同步 CredentialService；若 resolve 返回 awaitable 则关闭协程并
+        抛出 TypeError，提示改用 ``await authorization_url_async(...)``，绝不把协程对象
+        拼进 URL。每次调用内部生成一对 PKCE 材料；返回的 ``AuthorizationStart`` 里的
+        ``code_verifier`` 必须由调用方在会话/缓存中暂存，换 token 时原样传回（state 同理）。
+        """
+        ref = client_id_ref or self._client_id_ref
+        client_id = self._creds.resolve(ref)
+        if inspect.isawaitable(client_id):
+            close = getattr(client_id, "close", None)
+            if callable(close):
+                close()
+            raise TypeError(
+                "CredentialService.resolve 是异步的：请改用 await authorization_url_async(...)"
+            )
+        if not client_id:
+            raise ValueError(f"凭据库缺少 client_id (ref={ref!r})")
+        return self._build_authorization_url(client_id, redirect_uri, scopes, state, code_verifier)
+
+    async def authorization_url_async(
+        self,
+        redirect_uri: str,
+        scopes: Sequence[str],
+        state: str,
+        *,
+        code_verifier: str | None = None,
+        client_id_ref: str | None = None,
+    ) -> AuthorizationStart:
+        """``authorization_url`` 的异步版本：兼容 async CredentialService（_coerce）。"""
+        ref = client_id_ref or self._client_id_ref
+        client_id = await _coerce(self._creds.resolve(ref))
+        if not client_id:
+            raise ValueError(f"凭据库缺少 client_id (ref={ref!r})")
+        return self._build_authorization_url(client_id, redirect_uri, scopes, state, code_verifier)
+
     # ------------------------------------------------------------- token 端点
 
     async def exchange_code(
@@ -208,8 +245,8 @@ class XOAuth:
         code: str = "",
         redirect_uri: str = "",
         code_verifier: str = "",
-        client_id_ref: str = DEFAULT_CLIENT_ID_REF,
-        client_secret_ref: str = DEFAULT_CLIENT_SECRET_REF,
+        client_id_ref: str | None = None,
+        client_secret_ref: str | None = None,
     ) -> TokenResult:
         """用授权码换 token（POST ``https://api.twitter.com/2/oauth2/token``）。
 
@@ -220,9 +257,11 @@ class XOAuth:
         """
         form = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
                 "code_verifier": code_verifier}
-        auth, result = await self._client_auth(client_id_ref, client_secret_ref)
+        cid_ref = client_id_ref or self._client_id_ref
+        csec_ref = client_secret_ref or self._client_secret_ref
+        auth, result = await self._client_auth(cid_ref, csec_ref)
         if auth is None:
-            client_id = await _coerce(self._creds.resolve(client_id_ref))
+            client_id = await _coerce(self._creds.resolve(cid_ref))
             if client_id:
                 form["client_id"] = client_id
         try:
@@ -335,9 +374,13 @@ class XOAuth:
     async def _handle_token_response(self, resp: httpx.Response, account: Any, *, action: str) -> TokenResult:
         aid = account_id_of(account) if account is not None else None
         if resp.status_code in (400, 401):
-            if aid is not None:
+            error = f"HTTP {resp.status_code}: {self._error_body(resp)}"
+            # exchange 的 400 是本次授权请求的 code/redirect_uri 错误，不代表已保存账号
+            # 的 token 失效：只有 refresh 的 400/401 与 exchange 的 401 才标记授权失效。
+            is_revoked = action == "refresh" or resp.status_code == 401
+            if is_revoked and aid is not None:
                 self._invalid.add(aid)
-            return TokenResult(ok=False, revoked=True, error=f"HTTP {resp.status_code}: {self._error_body(resp)}")
+            return TokenResult(ok=False, revoked=is_revoked, error=error)
         if resp.status_code >= 400:
             return TokenResult(ok=False, error=f"HTTP {resp.status_code}: {self._error_body(resp)}")
         data = resp.json()

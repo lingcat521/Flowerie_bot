@@ -142,13 +142,18 @@ class Relations:
             )
 
     @staticmethod
+    def _escape_like(text) -> str:
+        """转义 LIKE 通配符（%、_、\），房间名/外部 ID 中的通配符不再跨房间匹配。"""
+        return str(text).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    @staticmethod
     def _room_clause() -> str:
-        return "(room=? OR room LIKE ?)"
+        return "(room=? OR room LIKE ? ESCAPE '\\')"
 
     def top_pairs(self, room: str, limit: int = 10, exclude: tuple = PSEUDO_PEERS) -> list:
         others = [str(x) for x in exclude]
         clause = ""
-        params = [str(room), str(room) + "|group:%"]
+        params = [str(room), self._escape_like(room) + "|group:%"]
         if others:
             placeholders = ",".join("?" * len(others))
             clause = " AND src NOT IN (%s) AND dst NOT IN (%s)" % (placeholders, placeholders)
@@ -174,7 +179,8 @@ class Relations:
         """
         others = [str(x) for x in exclude]
         clause = ""
-        params = [str(room), str(room) + "|group:%", str(room), str(room) + "|group:%"]
+        pattern = self._escape_like(room) + "|group:%"
+        params = [str(room), pattern, str(room), pattern]
         if others:
             clause = " WHERE who NOT IN (%s)" % ",".join("?" * len(others))
             params.extend(others)

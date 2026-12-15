@@ -77,6 +77,24 @@ def _row_to_connection(row: sqlite3.Row) -> ConnectionRecord:
     )
 
 
+def _blank_identity_payload(raw) -> Optional[dict]:
+    """仅当 self_identity 是合法 JSON 对象且未填 platform/user_id 时返回其 dict。"""
+    if raw is None:
+        return {}
+    text = str(raw).strip()
+    if text in ("", "{}"):
+        return {}
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    if str(parsed.get("platform") or "").strip() or str(parsed.get("user_id") or "").strip():
+        return None
+    return parsed
+
+
 def _parse_self_identity(raw: str) -> dict:
     """解析 bindings.self_identity；损坏 JSON 记日志并退化为空 dict（不抛异常）。"""
     if not raw:
@@ -289,6 +307,16 @@ class AccountRepository:
             ).fetchone()
             return _row_to_connection(row) if row else None
 
+    def update_connection_status(self, connection_id: str, status: str) -> bool:
+        """更新连接状态（online/offline/...）；不存在返回 False。"""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE connections SET status=?, updated_at=? WHERE connection_id=?",
+                (str(status), _now(), connection_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
     # ---------- 绑定 ----------
     def upsert_binding(self, binding: AccountBinding) -> None:
         """插入或更新绑定（self_identity 序列化为 JSON 文本）。"""
@@ -332,22 +360,69 @@ class AccountRepository:
     def get_binding_by_self(self, platform: str, user_id: str) -> Optional[AccountBinding]:
         """按网关上报的 self_identity 反查绑定（OB12 self / OB11 get_login_info 场景）。
 
-        Python 侧过滤：避免依赖 SQLite JSON1 扩展，且对损坏 JSON 行容错跳过。[CODE]
+        Python 侧过滤：避免依赖 SQLite JSON1 扩展，且对损坏 JSON 行容错跳过。
+        若没有已持久化身份的匹配，且恰好存在唯一一条未填身份的 active reverse_ws
+        绑定（WebUI 向导新建连接的默认形态），则把本次识别到的身份回填到该绑定
+        （并刷新连接状态），避免向导创建的连接永远 unbound。[CODE]
         """
         if not platform or not user_id:
             return None
+        uid_text = str(user_id)
         with self._lock:
             rows = self._conn.execute(
                 "SELECT binding_id, account_id, connection_id, role, self_identity"
                 " FROM bindings"
             ).fetchall()
-        for row in rows:
-            binding = _row_to_binding(row)
-            identity = binding.self_identity
-            if str(identity.get("platform", "")) == platform \
-                    and str(identity.get("user_id", "")) == str(user_id):
-                return binding
-        return None
+            for row in rows:
+                binding = _row_to_binding(row)
+                identity = binding.self_identity
+                if str(identity.get("platform", "")) == platform \
+                        and str(identity.get("user_id", "")) == uid_text:
+                    return binding
+            candidates = self._conn.execute(
+                "SELECT b.binding_id, b.account_id, b.connection_id, b.role, b.self_identity"
+                " FROM bindings b"
+                " JOIN connections c ON c.connection_id = b.connection_id"
+                " JOIN accounts a ON a.account_id = b.account_id"
+                " WHERE c.transport='reverse_ws' AND a.platform_id=? AND a.status='active'",
+                (platform,),
+            ).fetchall()
+            blank = []
+            for row in candidates:
+                parsed = _blank_identity_payload(row["self_identity"])
+                if parsed is not None:
+                    blank.append((row, parsed))
+            if len(blank) != 1:
+                return None
+            row, existing = blank[0]
+            identity = dict(existing)
+            identity["platform"] = platform
+            identity["user_id"] = uid_text
+            try:
+                identity_json = json.dumps(identity, ensure_ascii=False)
+            except (TypeError, ValueError):
+                return None
+            now = _now()
+            self._conn.execute(
+                "UPDATE bindings SET self_identity=? WHERE binding_id=?",
+                (identity_json, row["binding_id"]),
+            )
+            self._conn.execute(
+                "UPDATE connections SET status='online', updated_at=? WHERE connection_id=?"
+                " AND status!='disabled'",
+                (now, row["connection_id"]),
+            )
+            self._conn.commit()
+            logger.info(
+                "身份仓库: 向导空身份绑定已回填 account=%s connection=%s platform=%s user_id=%s",
+                row["account_id"], row["connection_id"], platform, uid_text)
+            return AccountBinding(
+                binding_id=row["binding_id"],
+                account_id=row["account_id"],
+                connection_id=row["connection_id"],
+                role=row["role"],
+                self_identity=identity,
+            )
 
     # ---------- 删除（公开接口，供迁移回滚/卸载流使用；级联只删自身子表） ----------
     def delete_binding(self, binding_id: str) -> bool:

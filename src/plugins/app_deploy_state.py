@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS bindings (
     provider_component TEXT NOT NULL,            -- 提供方组件
     consumer_component TEXT NOT NULL,            -- 消费方组件
     major              INTEGER NOT NULL,         -- 服务主版本
-    PRIMARY KEY (deployment_id, alias)
+    -- 协议唯一键是 (consumer, alias)：不同 consumer 允许复用同一 alias
+    PRIMARY KEY (deployment_id, consumer_component, alias)
 );
 
 CREATE TABLE IF NOT EXISTS app_permissions (
@@ -261,6 +262,32 @@ class AppDeploymentStore:
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
+            self._migrate_bindings_schema()
+
+    def _migrate_bindings_schema(self) -> None:
+        """旧库 bindings 主键为 (deployment_id, alias)；迁移为 (deployment_id, consumer, alias)。"""
+        cols = self._conn.execute("PRAGMA table_info(bindings)").fetchall()
+        pk_cols = [c["name"] for c in sorted(cols, key=lambda x: int(x["pk"])) if int(c["pk"] or 0)]
+        if pk_cols == ["deployment_id", "consumer_component", "alias"]:
+            return
+        self._conn.execute("ALTER TABLE bindings RENAME TO bindings_legacy")
+        self._conn.execute("""
+            CREATE TABLE bindings (
+                deployment_id      TEXT NOT NULL,
+                alias              TEXT NOT NULL,
+                service            TEXT NOT NULL,
+                provider_component TEXT NOT NULL,
+                consumer_component TEXT NOT NULL,
+                major              INTEGER NOT NULL,
+                PRIMARY KEY (deployment_id, consumer_component, alias)
+            )""")
+        self._conn.execute(
+            "INSERT OR IGNORE INTO bindings "
+            "(deployment_id, alias, service, provider_component, consumer_component, major) "
+            "SELECT deployment_id, alias, service, provider_component, consumer_component, major "
+            "FROM bindings_legacy")
+        self._conn.execute("DROP TABLE bindings_legacy")
+        self._conn.commit()
 
     # ---------- 事务 ----------
     @contextmanager
@@ -371,7 +398,8 @@ class AppDeploymentStore:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT alias, service, provider_component, consumer_component, major "
-                "FROM bindings WHERE deployment_id=? ORDER BY alias", (deployment_id,)).fetchall()
+                "FROM bindings WHERE deployment_id=? ORDER BY alias, consumer_component",
+                (deployment_id,)).fetchall()
             return [{"alias": r["alias"], "service": r["service"],
                      "provider_component": r["provider_component"],
                      "consumer_component": r["consumer_component"],
@@ -417,7 +445,8 @@ class AppDeploymentStore:
             try:
                 row = self._conn.execute(
                     "SELECT op_id, attempts FROM ops_log WHERE deployment_id=? AND kind=? "
-                    "ORDER BY at DESC LIMIT 1", (deployment_id, kind)).fetchone()
+                    "AND status IN ('pending','failed') ORDER BY at DESC LIMIT 1",
+                    (deployment_id, kind)).fetchone()
                 if row and row["attempts"] is not None:
                     # pending 或 failed 都允许重试：attempts 累加，状态回到 pending
                     op_id = row["op_id"]
@@ -443,10 +472,15 @@ class AppDeploymentStore:
         if status not in OP_STATUSES:
             raise ValueError(f"非法操作状态: {status!r}（允许 {OP_STATUSES}）")
         c = conn or self._conn
-        payload = json.dumps(detail or {}, ensure_ascii=False)
         with self._lock if conn is None else _NullCtx():
-            c.execute("UPDATE ops_log SET status=?, reason=?, detail=? WHERE op_id=?",
-                      (status, reason, payload, op_id))
+            if detail is None:
+                # 未提供新 detail 时保留已有明细（如 outbound_messages），不静默清空
+                c.execute("UPDATE ops_log SET status=?, reason=? WHERE op_id=?",
+                          (status, reason, op_id))
+            else:
+                payload = json.dumps(detail, ensure_ascii=False)
+                c.execute("UPDATE ops_log SET status=?, reason=?, detail=? WHERE op_id=?",
+                          (status, reason, payload, op_id))
             if conn is None:
                 self._conn.commit()
 

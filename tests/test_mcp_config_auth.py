@@ -97,12 +97,30 @@ def test_build_legacy_mcp_auth_empty_means_none():
     ({"MCP_AUTH_TYPE": "api_key", "MCP_AUTH_TOKEN": "k", "MCP_AUTH_HEADER": "X-K"},
      {"type": "api_key", "token": "k", "header": "X-K"}),
     ({"MCP_AUTH_TYPE": "header", "MCP_AUTH_HEADER": "X-A", "MCP_AUTH_TOKEN": "v"},
-     {"type": "header", "header": "X-A", "token": "v"}),
+     {"type": "header", "name": "X-A", "value": "v"}),
     ({"MCP_AUTH_TYPE": "basic", "MCP_AUTH_USERNAME": "u", "MCP_AUTH_PASSWORD": "p"},
      {"type": "basic", "username": "u", "password": "p"}),
 ])
 def test_build_legacy_mcp_auth_variants(values, expected):
     assert build_legacy_mcp_auth(_get(values)) == expected
+
+
+@pytest.mark.parametrize("values", [
+    {"MCP_AUTH_TYPE": "bearer", "MCP_AUTH_TOKEN": "t"},
+    {"MCP_AUTH_TYPE": "api_key", "MCP_AUTH_TOKEN": "k", "MCP_AUTH_HEADER": "X-K"},
+    {"MCP_AUTH_TYPE": "header", "MCP_AUTH_HEADER": "X-A", "MCP_AUTH_TOKEN": "v"},
+    {"MCP_AUTH_TYPE": "basic", "MCP_AUTH_USERNAME": "u", "MCP_AUTH_PASSWORD": "p"},
+])
+def test_legacy_single_server_auth_end_to_end(values):
+    """legacy MCP_AUTH_* 必须能真正通过 parse_mcp_servers / build_auth（四种类型）。"""
+    from src.services.mcp_auth import build_auth
+
+    legacy_auth = build_legacy_mcp_auth(_get(values))
+    assert legacy_auth is not None
+    servers = parse_mcp_servers("", legacy_url="https://a.example/mcp", legacy_auth=legacy_auth)
+    assert servers[0]["auth"] == legacy_auth
+    strategy = build_auth(servers[0]["auth"])
+    assert strategy is not None
 
 
 def test_legacy_single_server_carries_auth():

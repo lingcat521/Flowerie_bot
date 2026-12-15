@@ -247,8 +247,8 @@ class Sender:
 
     async def get_group_msg_history(self, group_id: int, count: int = 15) -> dict:
         """群最近消息（经动作通道 /get_group_msg_history）。裁剪为最小字段，最多 count 条。"""
-        count = max(1, min(int(count or 15), 20))
         try:
+            count = max(1, min(int(count or 15), 20))
             res = await self._post("get_group_msg_history",
                                    {"group_id": int(group_id), "count": count}, timeout=10.0)
             if not res.get("ok"):

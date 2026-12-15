@@ -66,6 +66,7 @@ from src.services.webui_render.file_parse import render_file_preview
 from src.services.webui_render.i18n_runtime import language_drawer_state
 from src.services.webui_render.logs import render_logs
 from src.services.webui_render.pages import render_message
+from src.services.webui_render.util import parse_ascii_int
 from src.services.webui_static import handle_panel_static, no_store_html
 from src.transport.webui_lifecycle import WEBUI_SERVER_KEY, WebUILifecycleMixin
 from src.utils.logging_setup import get_logger, get_recent_logs
@@ -198,7 +199,7 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         app.router.add_post("/panel/plugins/webui/{pid}/{page}", self._handle_panel_plugin_webui)
         app.router.add_post("/panel/plugins/webui/upload/{pid}/{page}", self._handle_panel_webui_upload)
         app.router.add_get("/panel/plugins/webui/files/{pid}/{name}", self._handle_panel_webui_download)
-        app.router.add_get("/panel/logout", self._handle_panel_logout)
+        app.router.add_post("/panel/logout", self._handle_panel_logout)
         # 注销管理员账号（需当前密码验证；只清账号密码，其他配置不动）
         app.router.add_post("/panel/account/unregister", self._handle_panel_unregister)
         # 修改登录账号（登录态；Bootstrap Lock 下唯一的改密入口）
@@ -340,16 +341,10 @@ class WebUIServer(WebUILifecycleMixin, AccountPanelMixin, AuthPanelMixin, Config
         # 人格编辑目标 / 新建标记 / 知识页群号与搜索
         edit_id = request.query.get("edit", "") if tab == "persona" else ""
         new_persona = request.query.get("new", "") == "1"
-        gid_raw = request.query.get("gid", "")
-        gid: Optional[int] = None
-        if gid_raw.isdigit():
-            gid = int(gid_raw)
+        gid: Optional[int] = parse_ascii_int(request.query.get("gid", ""))
         q = request.query.get("q", "")
         # 群聊 Prompt 管理：prompt_gid 参数指定要读写哪个群的 Prompt（仅数字）
-        prompt_gid_raw = request.query.get("prompt_gid", "")
-        prompt_gid: Optional[int] = None
-        if prompt_gid_raw.isdigit():
-            prompt_gid = int(prompt_gid_raw)
+        prompt_gid: Optional[int] = parse_ascii_int(request.query.get("prompt_gid", ""))
         return web.Response(
             text=self._panel_page(msg, err, tab, cat, mcp_edit, edit_id=edit_id,
                                   new_persona=new_persona, gid=gid, search=q,

@@ -112,14 +112,26 @@ class TestChatOnce(unittest.TestCase):
         self.assertIsNone(reply)
 
     def test_input_truncated(self):
+        import re
+
         config = make_config(MAX_AI_INPUT_CHARS=100)
         ai = make_client(config=config, payload={"choices": [{"message": {"content": "好"}}]})
         long_input = "长" * 5000
         run(ai.chat_once(long_input, "（暂无历史聊天记录）"))
         user_content = ai.client.last_payload["messages"][1]["content"]
-        # payload 会给用户消息加前缀，user_message 本身被截到 500 字 + 截断标记
-        self.assertIn("长" * 500 + "\n...(输入过长已截断)", user_content)
-        self.assertLess(len(user_content), 600)
+        # 配置值 100 必须真正生效（不得被 500 字硬地板静默忽略）
+        match = re.search(r"(长+)\n\.\.\.\(输入过长已截断\)", user_content)
+        self.assertIsNotNone(match, user_content[:200])
+        self.assertEqual(len(match.group(1)), 100)
+        self.assertLess(len(user_content), 200)
+
+    def test_input_at_limit_not_truncated(self):
+        config = make_config(MAX_AI_INPUT_CHARS=100)
+        ai = make_client(config=config, payload={"choices": [{"message": {"content": "好"}}]})
+        run(ai.chat_once("长" * 100, "（暂无历史聊天记录）"))
+        user_content = ai.client.last_payload["messages"][1]["content"]
+        self.assertIn("长" * 100, user_content)
+        self.assertNotIn("输入过长已截断", user_content)
 
     def test_injection_sanitized_in_user_message(self):
         payload = {"choices": [{"message": {"content": "好"}}]}

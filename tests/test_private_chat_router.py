@@ -4,12 +4,8 @@
 真 CommandHandler，只在最外层替换 AI / Sender，专门验证 dispatch（process_event）没断。
 """
 import asyncio
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from src.core.budget_manager import BudgetManager  # noqa: E402
+from src.core.budget_manager import BudgetManager
 from src.core.command_handler import CommandHandler  # noqa: E402
 from src.core.message_router import MessageRouter  # noqa: E402
 from src.core.policy_engine import PolicyEngine  # noqa: E402

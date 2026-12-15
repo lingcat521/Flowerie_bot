@@ -63,7 +63,7 @@
 | [plugin-final-report.md](reports/plugin-final-report.md) | **三份任务书最终报告**：逐条必答清单 + 真实数字 + 复核命令 | 评审 |
 | [sdk.md](reference/sdk.md) | SDK 模式全参考：Event 字段 / BotMessage / Matcher / 多轮交互 / 定时 / 权限 / FAQ + **附录 A 能力与兼容矩阵**（端点映射 / 网关兼容 / v2.1 缺口台账） | 插件开发者 |
 | [api.md](reference/api.md) | **API 权威速查总表**（方法 × 作用 × 权限 × 章节，自动生成） | 插件开发者 |
-| [configuration.md](guides/configuration.md) | 全部配置项 / `.env` / 优先级 / 功能开关表 / **多条回复与 Native Reply Tool** / **私聊（PRIVATE_CHAT_*）** / **AI 工具层** / 存储后端与迁移工具 | 运维 |
+| [configuration.md](guides/configuration.md) | 全部配置项 / `.env` / 优先级 / 功能开关表 / **分句回复（SPLIT_REPLY_*）** / **私聊（PRIVATE_CHAT_*）** / **AI 工具层** / 存储后端与迁移工具 | 运维 |
 | [web-ui.md](features/web-ui.md) | Web UI：**v3.0 起按软件 → 账号重排**的工作台、账号工作区各页、**v4.1 洞察页（六分节）与媒体库页**、配置库 / 12 种语言 / 零 JavaScript / 背景裁剪 / 自适应断点 / 缓存 | 运维 |
 | [security.md](reference/security.md) | **安全规则权威**：SSRF / 注入 / 权限 / 资源上限 / 指标 / 已知边界 | 运维 + 开发者 |
 | [memory.md](features/memory.md) | 记忆体系：Context / Memory / 群知识 / 花语记忆（BlossomMemory） | 运维 + 开发者 |

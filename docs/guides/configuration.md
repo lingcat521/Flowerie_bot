@@ -11,6 +11,7 @@
   由 `src/services/config_schema.py:SCHEMA` 渲染（配置项带中文说明和分类，与 Web UI 配置页同源）；已有 `.env` 不覆盖。
 - **启动校验**（`src/config.py:validate_config()`，fail-fast，见文末「启动校验」）：必填缺失/占位值、端口冲突、枚举非法、区间越界一律拒绝启动。
 - 下表「默认」= 代码默认值；说明标 **重启** 的项改后需重启，其余热更新（完整重启清单见文末）。
+- 配置库键索引（含 `business.*` / `memory.cleanup_*` 等非 `.env` 面板键）见 [CONFIG_REFERENCE.md](../3.0/CONFIG_REFERENCE.md)，由 `tools/gen_config_reference.py` 生成，`--check` 作漂移守卫。
 
 ## 文件解析
 
@@ -45,15 +46,16 @@ Web UI 入口为 **工具与扩展 → 文件解析**。可保存开关、格式
 
 | 键 | 默认 | 说明 |
 | :--- | :--- | :--- |
+| `SPLIT_REPLY_ENABLED` | `true` | 分句发送总开关（短回复按空格与标点拆成多条独立消息） |
 | `SPLIT_REPLY_LOWER` | `40` | 低于此长度才分句 |
 | `SPLIT_REPLY_DISABLE_AT` | `100` | 高于此长度整条发（不分句） |
 | `SPLIT_REPLY_MAX_MESSAGES` | `3` | 单次最多分句条数，超出进缓存隔 4~6 秒补发 |
-| `REPLY_PROBABILITY` | `1.0` | 接话概率（0~1） |
+| `REPLY_PROBABILITY` | `0.35` | 接话概率（0~1） |
 | `MENTION_REPLY_GATE_ENABLED` | `false` | @ 门控。默认关＝真实 @ 必回（NapCat）；官方桥接部署需开启并配 `REPLY_PROBABILITY` |
 | `DEEPSEEK_MAX_TOKENS` | `200` | AI 输出 token 上限 |
 | `VISION_ROUTE_MODE` | `auto` | `auto`／`external`／`native` 识图路由 |
-| `NATIVE_VISION_MODELS` | 空 | 主模型原生识图白名单（逗号分隔） |
-| `VISION_CHAT_MAX_TOKENS` | `4000` | 主模型直看时的独立 token 预算 |
+| `NATIVE_VISION_MODELS` | `Agents-A1,Sage-A1.5` | 主模型原生识图白名单（逗号分隔） |
+| `VISION_CHAT_MAX_TOKENS` | `8000` | 主模型直看时的独立 token 预算 |
 | `VISION_REPLY_ON_IMAGE` | `false` | 纯图片消息是否触发回复（默认不回，防刷屏） |
 | `STICKER_MARKER_ENABLED` | `true` | 允许 `[STICKER:文件名]` 标记选图（标记始终剥离，不外发） |
 | `STICKER_REPLY_PROBABILITY` | `0.10` | 被 @／叫名字后附随机图概率 |
@@ -116,21 +118,21 @@ TOXIC_GROUP_IDS=[123456789]
 
 `MESSAGE_ANALYSIS_TIMEOUT` 默认 3 秒。`MESSAGE_ANALYSIS_DAILY_LIMIT` 和 `MESSAGE_ANALYSIS_GROUP_DAILY_LIMIT` 分别限制每日全局和单群调用次数，默认为 1000 和 300，与对话预算独立。用两个模型分析同一条消息会分别计数。繁忙、超时、额度用尽或结果无法解析时，跳过受影响的任务并继续处理消息。
 
-## 多条回复（Multi-Reply）
+## 分句回复（SPLIT_REPLY_*）
 
-> 一次 AI 回复拆成 **1~N 条独立消息**逐条发送；默认关闭，关闭时行为与单条回复完全一致。
+> 开启 `SPLIT_REPLY_ENABLED`（默认）时，一次 AI 回复可按规则拆成多条独立消息逐条发送；关闭时整条回复一条消息发出，与旧版行为一致。
 
 | 变量 | 说明 | 默认 |
 | :--- | :--- | :--- |
-| `MULTI_REPLY_ENABLED` | 总开关；**同时**决定是否给模型注入内部工具 `reply`（AI 自主拆分，无独立开关） | `false` |
-| `MULTI_REPLY_MAX_MESSAGES` | 单次最多几条（AI 无权绕过，超出直接丢弃） | `3` |
-| `MULTI_REPLY_INTERVAL_MODE` | 间隔模式：`none` / `fixed` / `random` | `random` |
-| `MULTI_REPLY_MIN_INTERVAL` / `MULTI_REPLY_MAX_INTERVAL` | 间隔秒数（`fixed` 用最小值；`MAX` 仅 `random` 生效） | `1.5` / `4.0` |
+| `SPLIT_REPLY_ENABLED` | 分句发送总开关 | `true` |
+| `SPLIT_REPLY_LOWER` | 低于此长度才尝试分句 | `40` |
+| `SPLIT_REPLY_DISABLE_AT` | 高于此长度整条发送、不分句 | `100` |
+| `SPLIT_REPLY_MAX_MESSAGES` | 单次最多分句条数；超出片段进入缓存，隔 4~6 秒补发 | `3` |
 
-- 与防刷屏的关系：**每条都计一次连续回复**，达到 `MAX_CONSECUTIVE_REPLIES`（默认 3）后照常进入 `BOT_CONSECUTIVE_REPLY_COOLDOWN` 冷却
-  —— 例：`MAX_MESSAGES=5` + `MAX_CONSECUTIVE_REPLIES=3` → 实际最多连发 3 条。
-- Provider 不支持 tool calling 时自动降级：带工具的请求被拒（4xx）后在**同一次请求内**退回纯文本，不会收不到回复。
-- 本地预演（不需要 QQ）：`python3 scripts/multi_reply_demo.py`（`--disabled` / `--max-messages N` 可对比配置效果）。
+- 规则：总长小于 `SPLIT_REPLY_LOWER` 时按空格与标点分句；大于 `SPLIT_REPLY_DISABLE_AT` 或两者之间时整条发送。
+- 拆出的多条消息属于同一轮逻辑发言：只计一次连续回复、上下文合并记录；达到 `MAX_CONSECUTIVE_REPLIES`（默认 3）仍按既有规则进入 `BOT_CONSECUTIVE_REPLY_COOLDOWN` 冷却。
+- 旧的流式分句（`STREAM_REPLY_*`）与 AI 自主多条（`MULTI_REPLY_*`）已在 v2.18.0 删除，见上方「已移除的配置键」；当前不注入内部 `reply` 工具。
+- 本地预演（不需要 QQ）：`python3 scripts/multi_reply_demo.py`（`--disabled` / `--max-messages N` / `--lower N` / `--disable-at N` / `--fast` 可对比配置效果）。
 
 ## 协议端与连接
 
@@ -210,6 +212,7 @@ TOXIC_GROUP_IDS=[123456789]
 | `MEMORY_TTL_DAYS` / `MODEL_MEMORY_TTL_DAYS` | 用户原话 / AI 推断记忆保留天数（0=永久） | `0` / `30` |
 | `MEMORY_DISABLED_GROUPS` | 完全禁止写入记忆的群号（逗号分隔） | 空 |
 | `AUDIT_LOG_PATH` | 记忆审计日志；**重启** | `./data/audit.log` |
+| `AUDIT_LOG_MAX_MB` | 审计日志轮转上限（MB；0=不轮转） | `0` |
 | `MEME_LEARNING_ENABLED` | 群聊梗知识每日总结任务总开关 | `false` |
 | `MEME_KNOWLEDGE_DB_PATH` | 梗知识库（SQLite，按群隔离）；**重启** | `./data/knowledge.db` |
 | `MEME_SUMMARY_INTERVAL_HOURS` | 总结周期（小时） | `24` |
@@ -266,6 +269,7 @@ TOXIC_GROUP_IDS=[123456789]
 | `SEARCH_BLOCKED_DOMAINS` | 结果域名黑名单（逗号分隔，命中直接丢弃） | 空 |
 | `SEARCH_SEARXNG_INSTANCES` | SearXNG 公共实例列表（逗号或换行分隔；留空=内置 6 个） | 空 |
 | `SEARCH_FETCH_MAX_CHARS` | `web_fetch` 正文截断字数（1000–8000） | `2000` |
+| `SEARCH_PROOF_REQUIRED` | 要求搜索结果附来源 URL（开=模型必须引用来源；关=仅提示） | `true` |
 
 全部热更新。两个付费相关开关的区别、原生搜索的实现原理与成本，见 [网页搜索](../features/search.md)。
 ## Web UI
@@ -292,6 +296,7 @@ TOXIC_GROUP_IDS=[123456789]
 | `PLUGIN_MAX_COUNT` | 注册表插件总数上限；**重启** | `100` |
 | `PLUGIN_URL_MAX_BYTES` / `PLUGIN_URL_TIMEOUT` | URL 下载插件包大小上限（字节）/ 超时（秒） | `5242880` / `15` |
 | `PLUGIN_ZIP_MAX_UNZIPPED_BYTES` / `PLUGIN_ZIP_MAX_FILES` | ZIP 解压后总大小上限（防 Zip Bomb）/ 包内文件数上限 | `52428800` / `200` |
+| `PLUGIN_LEGACY_CALL_TIMEOUT` / `PLUGIN_LEGACY_CALL_TIMEOUT_MAX` | 旧通道（`plugin_call` / `event` / `service`）单次投递默认超时 / 上限（秒） | `3` / `30` |
 
 支持 Python（`plugin.py`）、Node（`index.js`/`package.json`）、任意语言（exec，stdin/stdout JSON-Lines）与 JSON 声明式（`runtime=json`，无代码执行）；
 运行在独立子进程，崩溃/超时被隔离标记 `crashed`。详见 [plugin-developer-guide.md](../plugins/plugin-developer-guide.md)。
@@ -326,6 +331,7 @@ TOXIC_GROUP_IDS=[123456789]
 | `GROUP_NICKNAMES_PATH` | 群特色昵称存储（Web UI「群昵称」页；留空恢复默认）；**重启** | `./data/nicknames.json` |
 | `GROUP_STYLE_RULES_PATH` | 群专属发言规则存储（优先级：群专属 > 管理员补充 > 内置默认）；**重启** | `./data/style_rules.json` |
 | `SETTINGS_DB_PATH` | 设置库（自定义 Prompt / Web UI 可编辑配置 / 人格 / webui_prefs）；**重启，谨慎修改** | `./data/settings.db` |
+| `FLOWERIE_DATA_DIR` | 数据目录根（由启动环境管理，面板只读）；**重启** | 空 |
 | `STORAGE_BACKEND` / `DATABASE_URL` | 存储后端 `sqlite` / `postgres`；PG 必填连接串 | `sqlite` / 空 |
 
 ## 功能总开关（都是一次性关停对应副作用的真实门控）
@@ -342,8 +348,23 @@ TOXIC_GROUP_IDS=[123456789]
 | `STICKER_ENABLED` | `false` | （默认关）不发表情包 |
 | `MCP_ENABLED` | `false` | （默认关）不调用外部工具 |
 | `MEME_LEARNING_ENABLED` | `false` | （默认关）不做每日梗总结 |
-| `MULTI_REPLY_ENABLED` | `false` | （默认关）只回一条 |
+| `SPLIT_REPLY_ENABLED` | `true` | 不拆分，短回复整条发送 |
 | `BLOSSOM_MEMORY_ENABLED` | `false` | （默认关）零模型资源 |
+
+## 配置库扩展键（business.* / memory.cleanup_*）
+
+以下键不来自 `.env` / `Settings`，存放在配置库（`data/config_store.db`），由 Web UI 或 ConfigStore 读写；完整索引与校验规则见 [CONFIG_REFERENCE.md](../3.0/CONFIG_REFERENCE.md)。
+
+| 键 | 默认 | 说明 |
+| :--- | :--- | :--- |
+| `business.enabled` | `false` | 由新版业务接管消息（默认关；可按账号单独打开） |
+| `business.inbox_retention_days` | `30` | 业务收件保留天数（0=永久；清理只删该账号的过期会话/消息） |
+| `business.auto_reply_policy` | `off` | 自动答复范围：`off` 关 / `allowed_only` 仅允许清单会话 / `all` 全部 |
+| `memory.cleanup_enabled` | `false` | 记忆自动清理开关（默认关=永久保留；开启后达到条数上限按周期清理） |
+| `memory.cleanup_max_notes` | `50` | 触发清理的条数上限（单用户单群维度，含历史版本） |
+| `memory.cleanup_keep` | `25` | 清理后保留的最近条数（不足上限不触发；优先保留 current） |
+| `memory.cleanup_period` | `monthly` | 清理周期：`daily` / `monthly`（每月 1 日）/ `yearly`（每年 1 月 1 日） |
+| `memory.cleanup_time` | `03:00` | 清理执行时刻（HH:MM 24 小时制） |
 
 ## 存储后端扩展（SQLite 默认 / PostgreSQL 可选）
 
@@ -390,7 +411,7 @@ DEEPSEEK_API_KEY=
 
 - 只有 `127.0.0.1` / `localhost` / `[::1]` 算回环；局域网地址（`192.168.x.x`、`10.x`）**不算**，
   仍要求密钥——局域网服务通常设了密码。
-- 流式分句（`STREAM_REPLY_ENABLED`）需要服务端支持 SSE；Ollama / vLLM / llama.cpp 都支持。
+- 分句回复由本地规则完成，不依赖服务端流式/SSE；Ollama / vLLM / llama.cpp 均可直接使用。
 - 视觉识图 / 引战检测 / 花语记忆（向量、重排）各有独立地址配置，留空会**回退用对话模型的
   地址与密钥**——本机部署通常只需配对话模型一处。
 - 服务没起来时启动校验仍会失败（那是连不通，不是密钥问题），按日志查端口。
@@ -422,9 +443,14 @@ DEEPSEEK_API_KEY=
 
 ```ini
 DIGEST_ENABLED=true
+DIGEST_DB_PATH=./data/digest.db    # 摘要持久化库（checkpoint / last_date；需重启）
 DIGEST_AT_HOUR=0            # 本地时区触发时刻（0 = 00:00）
 DIGEST_AT_MINUTE=0
 DIGEST_TIMEZONE=Asia/Shanghai
+DIGEST_MIN_MESSAGES=10      # 缓冲不足该条数的安静群跳过
+DIGEST_MAX_CHARS=400000     # 单群喂给摘要的字符上限
+DIGEST_BUFFER_PER_GROUP=12000   # 每群消息缓冲上限（条；需重启）
+DIGEST_MAX_GROUPS_PER_RUN=20    # 单轮最多处理群数
 DIGEST_EXPORT_DIR=./data/digests   # 留空则只存库不导出 txt
 ```
 
@@ -545,6 +571,7 @@ AI_QZONE_MAX_PER_DAY=1               # 每天最多发几条（0=不限）
 AI_QZONE_AUTO_ENABLED=false          # 定时自己发动态（后台任务，间隔见下）
 AI_QZONE_AUTO_INTERVAL_HOURS=24
 AI_ADMIN_ENABLED=false               # 允许 AI 自主禁言/解禁（仍需群主/管理员指使）
+AI_STICKER_ENABLED=false             # 允许 AI 搜索/发送表情包（受群级冷却约束）
 AI_MEMORY_ENABLED=false              # 允许 AI 主动读取当前用户的群记忆
 AI_SEARCH_ENABLED=false              # 允许 AI 自主搜索网页 / 抓网页正文
 AI_GROUP_INFO_ENABLED=false          # 允许 AI 查看群成员名单
@@ -572,6 +599,7 @@ QZONE_IMAGE_DESCRIBE_LIMIT=12        # 单次列图最多识图几张（省视�
 | `group_members` | 看当前群成员名单（昵称/角色） | 需 `AI_GROUP_INFO_ENABLED`；只读 |
 | `member_profile` | 看某成员的群友画像 | 需 `AI_PROFILES_ENABLED`；只读，无画像直说 |
 | `group_knowledge` | 检索本群知识/梗 | 需 `AI_KNOWLEDGE_ENABLED`；只读 |
+| `sticker_search` / `sticker_send` | 搜索可用表情包 / 给当前群发一张表情包（纯图） | 需 `AI_STICKER_ENABLED`；受群级冷却限制 |
 | `poke` | 戳一戳群成员 | 需 `AI_POKE_ENABLED`；**不戳管理员/不戳调用者/不戳 Bot**，身份实时校验 |
 
 ### 自主发动态（像真人一样活着）
@@ -586,5 +614,5 @@ QZONE_IMAGE_DESCRIBE_LIMIT=12        # 单次列图最多识图几张（省视�
 > 识图用的是现有 `VISION_*` 配置；没开识图时图片仍可发，但模型看不到图片内容，挑图只能靠文件名。
 > 群管理工具只接受「当前群主/管理员」发起的会话——模型无法凭空对陌生人动手。
 
-> AI 自主调用管理动作目前**未开放**（只有面板/命令/插件 `group_manage` 权限三条路径），需要 LLM 自主禁言时再单独设计工具与风控。
+> AI 自主管理动作需显式开启 `AI_ADMIN_ENABLED`，且仍要求发起人是群主/管理员、Bot 具备管理权限；除 AI 工具外，管理动作还可走面板、群内命令与插件 `group_manage` 权限路径。
 

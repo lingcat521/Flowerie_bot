@@ -238,11 +238,23 @@ class ReplyDispatchMixin:
         seq_map[target_key] = seq_map.get(target_key, 0) + 1
         name = f"overflow:{target_key}:{seq_map[target_key]}"
 
+        messages = list(messages)
+        pending_total = getattr(self, "_overflow_remaining", 0) + len(messages)
+        self._overflow_remaining = pending_total
+        meta = getattr(self, "_overflow_meta", None)
+        if meta is None:
+            meta = {}
+            self._overflow_meta = meta
+
         async def _runner():
             if prev is not None and not prev.done():
                 try:
                     await asyncio.shield(prev)
-                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                except asyncio.CancelledError:
+                    current = asyncio.current_task()
+                    if current is not None and current.cancelling():
+                        raise
+                except Exception:  # noqa: BLE001 - 前序失败不阻断本段
                     pass
             await self._send_overflow(messages, group_id=group_id, user_id=user_id,
                                       record_key=record_key)
@@ -255,30 +267,58 @@ class ReplyDispatchMixin:
         if task is None:
             task = asyncio.create_task(_runner())
         chains[target_key] = task
+        meta[task] = {"target": target_key, "messages": list(messages)}
 
         def _cleanup(_t):
+            meta.pop(_t, None)
             if chains.get(target_key) is _t:
                 chains.pop(target_key, None)
 
         task.add_done_callback(_cleanup)
 
     async def _drain_overflow(self, timeout: float = 15.0) -> None:
-        """停机前等待溢出分段发完（有界等待；超时由 TaskManager 统一取消）。"""
+        """停机前等待溢出分段发完：进入快速路径并动态放宽等待上限。"""
+        self._overflow_draining = True
         chains = getattr(self, "_overflow_chains", None) or {}
         tasks = [t for t in chains.values() if not t.done()]
         if not tasks:
             return
+        remaining = max(0, int(getattr(self, "_overflow_remaining", 0) or 0))
+        requested = float(timeout or 0.0)
+        # 显式传入的极短超时（测试/强约束场景）按原值生效；默认停机等待按分段数动态放宽上限
+        effective = requested if 0.0 < requested < 1.0 else max(
+            requested, min(remaining * _OVERFLOW_MAX_DELAY + 5.0, 120.0))
         try:
-            await asyncio.wait(tasks, timeout=timeout)
+            _done, pending = await asyncio.wait(tasks, timeout=effective)
         except Exception:  # noqa: BLE001
-            pass
+            pending = set(tasks)
+        if pending:
+            meta = getattr(self, "_overflow_meta", None) or {}
+            lost = []
+            for task in pending:
+                info = meta.get(task)
+                if info:
+                    lost.append({"target": info.get("target"), "messages": list(info.get("messages") or [])})
+            undelivered = getattr(self, "_overflow_undelivered", None)
+            if undelivered is None:
+                undelivered = []
+                self._overflow_undelivered = undelivered
+            undelivered.extend(lost)
+            del undelivered[:-100]
+            logger.error("overflow_drain_timeout pending=%d remaining=%d timeout=%.1fs lost=%s",
+                         len(pending), remaining, effective,
+                         [(x.get("target"), len(x.get("messages") or [])) for x in lost])
 
     async def _send_overflow(self, messages, *, group_id=None, user_id=None,
                              record_key=None) -> None:
         """Send buffered overflow fragments with a 4-6s delay before each."""
         target = record_key if record_key is not None else (group_id if group_id else user_id)
+        draining = bool(getattr(self, "_overflow_draining", False))
         for msg in messages:
-            await asyncio.sleep(random.uniform(_OVERFLOW_MIN_DELAY, _OVERFLOW_MAX_DELAY))
+            if draining:
+                await asyncio.sleep(0)
+            else:
+                await asyncio.sleep(random.uniform(_OVERFLOW_MIN_DELAY, _OVERFLOW_MAX_DELAY))
             try:
                 _sm = getattr(self, "sticker_manager", None)
                 sticker_record = None
@@ -303,6 +343,7 @@ class ReplyDispatchMixin:
                     self.policy_engine.add_recent_reply(target, msg)
             except Exception:
                 logger.warning("overflow send failed: %s", str(msg)[:60])
+            self._overflow_remaining = max(0, int(getattr(self, "_overflow_remaining", 0) or 0) - 1)
 
     def _insight_scope(self) -> str:
         """账号作用域键（与 InsightRecorder/WebUI 的 平台:外部身份 口径一致）。"""

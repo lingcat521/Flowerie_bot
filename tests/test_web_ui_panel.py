@@ -13,6 +13,7 @@ import json
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 
 from aiohttp import web
 
@@ -76,8 +77,28 @@ def _resp_text(resp):
     return str(body or "")
 
 
+_ACTIVE_REPOS = []
+
+
+@contextmanager
+def _stack_td():
+    """同 TemporaryDirectory，但退出前先关闭本次创建的 SQLite 连接。"""
+    td = tempfile.TemporaryDirectory()
+    try:
+        yield td.name
+    finally:
+        for repo in _ACTIVE_REPOS:
+            try:
+                repo.close()
+            except Exception:  # noqa: BLE001 - 清理路径不抛
+                pass
+        _ACTIVE_REPOS.clear()
+        td.cleanup()
+
+
 def _make_stack(tmp):
     repo = SettingsRepository(os.path.join(tmp, "settings.db"))
+    _ACTIVE_REPOS.append(repo)
     config = FakeSettings(DEEPSEEK_API_KEY="sk-secret-key-1234567890")
     config.WEB_UI_USERNAME = "admin"
     config.WEB_UI_PASSWORD = "secret123"
@@ -95,7 +116,7 @@ async def _login(server):
 
 # ---------- 全量配置出现在面板 ----------
 async def test_panel_contains_all_config_keys():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel(FakeRequest(cookies={"fb_token": cookie}))
@@ -121,7 +142,7 @@ async def test_panel_contains_all_config_keys():
 
 
 async def test_panel_secret_masked():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel(FakeRequest(cookies={"fb_token": cookie}))
@@ -131,7 +152,7 @@ async def test_panel_secret_masked():
 
 
 async def test_panel_group_save_writes_env_and_db():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, svc, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -153,18 +174,20 @@ async def test_panel_group_save_writes_env_and_db():
 
 
 async def test_panel_checkbox_unchecked_is_false():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, svc, server = _make_stack(td)
         cookie = await _login(server)
         # 未勾选 → 只提交 hidden false
         form = FakeMulti([("ONLY_REPLY_WHEN_AT", "false")])
         await server._handle_panel_save(FakeRequest(cookies={"fb_token": cookie}, form=form))
         assert svc.config.ONLY_REPLY_WHEN_AT is False
-        assert open(os.path.join(td, ".env"), encoding="utf-8").read().split("ONLY_REPLY_WHEN_AT=")[1].split("\n")[0] == "false"
+        with open(os.path.join(td, ".env"), encoding="utf-8") as fh:
+            env_text_check = fh.read()
+        assert env_text_check.split("ONLY_REPLY_WHEN_AT=")[1].split("\n")[0] == "false"
 
 
 async def test_panel_invalid_rejected_env_untouched():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         with open(os.path.join(td, ".env"), "w", encoding="utf-8") as f:
             f.write("MAX_REPLY_LENGTH=40\n")
         _, _, _, server = _make_stack(td)
@@ -173,14 +196,15 @@ async def test_panel_invalid_rejected_env_untouched():
         resp = await server._handle_panel_save(FakeRequest(cookies={"fb_token": cookie}, form=form))
         assert resp.status == 302
         assert "err=1" in str(resp.headers.get("Location", ""))
-        env_text = open(os.path.join(td, ".env"), encoding="utf-8").read()
+        with open(os.path.join(td, ".env"), encoding="utf-8") as fh:
+            env_text = fh.read()
         assert "MAX_REPLY_LENGTH=40" in env_text  # .env 未动
         assert "新昵称" not in env_text
 
 
 # ---------- 主题 / 背景 ----------
 async def test_appearance_theme_save_and_render():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "sakura"), ("color_for_theme", "sakura"), ("bg_color_input", "#ff7eb3"),
@@ -200,7 +224,7 @@ async def test_appearance_theme_save_and_render():
 
 async def test_panel_opacity_saves_and_renders():
     """面板透明度设置应持久化并给 body 注入具体 --panel-bg，让卡片透出背景。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "sakura"), ("color_for_theme", "sakura"), ("bg_color", ""),
@@ -218,7 +242,7 @@ async def test_panel_opacity_saves_and_renders():
 
 async def test_panel_style_glass_toggle():
     """卡片效果：选液态玻璃加入 body.pglass（磨砂）；纯透明则不加。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         # 纯透明（默认 clear）→ body 无 pglass
@@ -242,7 +266,7 @@ async def test_panel_style_glass_toggle():
 
 async def test_panel_navigation_opaque_over_background():
     """桌面侧栏和手机导航使用不透明的主题背景。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel(FakeRequest(cookies={"fb_token": cookie}, query={}))
@@ -257,7 +281,7 @@ async def test_panel_navigation_opaque_over_background():
 
 async def test_sakura_theme_default_light_pink_background():
     """Sakura 主题默认背景应为明亮浅粉 #FDEEF3（不设自定义颜色时）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         # 只选 sakura，不设背景颜色
@@ -275,7 +299,7 @@ async def test_sakura_theme_default_light_pink_background():
 
 async def test_dark_themed_black_and_stale_color_cleared():
     """深色主题无自定义背景 = 黑色；且保存（文本留空）会清掉以前残留的浅色。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         # 模拟历史残留：深色主题被存过浅色
@@ -294,7 +318,7 @@ async def test_dark_themed_black_and_stale_color_cleared():
 
 async def test_background_color_uses_text_input_only():
     """背景颜色只认文本输入框；外观页不再有 type=color 取色器，只留色块预览 + 留空文本。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         repo = server.config_service.repository
@@ -311,7 +335,7 @@ async def test_background_color_uses_text_input_only():
 
 async def test_appearance_custom_rgb_input():
     """手动输入 RGB（253,238,243）应归一化为 #FDEEF3 并持久化。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "default"), ("color_for_theme", "default"), ("bg_color_input", "253,238,243"),
@@ -324,7 +348,7 @@ async def test_appearance_custom_rgb_input():
 
 
 async def test_appearance_invalid_rgb_input_rejected():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "default"), ("color_for_theme", "default"), ("bg_color_input", "999,238,243"),
@@ -337,7 +361,7 @@ async def test_appearance_invalid_rgb_input_rejected():
 
 async def test_config_category_navigation():
     """配置页分类导航：点 MCP 只显示 MCP，保存后回到原分类。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         # 默认"全部"：含分类导航 + 全部配置键
@@ -361,7 +385,7 @@ async def test_config_category_navigation():
 
 async def test_appearance_persists_across_restart():
     """主题/颜色存 settings.db：新 WebUIServer（模拟重启）仍读到。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "ocean"), ("color_for_theme", "ocean"), ("bg_color_input", "#0ea5e9"),
@@ -382,7 +406,7 @@ async def test_appearance_persists_across_restart():
 
 
 async def test_appearance_invalid_color_rejected():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "sakura"), ("color_for_theme", "sakura"), ("bg_color_input", "not-a-color"),
@@ -394,7 +418,7 @@ async def test_appearance_invalid_color_rejected():
 
 
 async def test_appearance_restore_default():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([("theme", "amoled"), ("color_for_theme", "amoled"), ("bg_color_input", "#000000"),
@@ -421,7 +445,7 @@ def _file_field(data: bytes, filename: str = "bg.png"):
 
 
 async def test_upload_valid_png():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -441,7 +465,7 @@ async def test_upload_valid_png():
 
 
 async def test_upload_rejects_html():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -457,7 +481,7 @@ async def test_upload_rejects_html():
 
 
 async def test_upload_rejects_oversize():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         big = PNG_HEAD + b"\x00" * (MAX_UPLOAD_BYTES + 1)
@@ -473,7 +497,7 @@ async def test_upload_rejects_oversize():
 
 async def test_upload_rejects_wrong_extension():
     """扩展名合法但内容是脚本 → 拒绝（魔数校验，不信扩展名）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -488,7 +512,7 @@ async def test_upload_rejects_wrong_extension():
 
 async def test_upload_path_traversal_contained():
     """用户文件名（含 ../）绝不用于落盘：固定文件名保存在 background/ 内。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -509,7 +533,7 @@ async def test_upload_path_traversal_contained():
 
 
 async def test_serve_background_image():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -528,7 +552,7 @@ async def test_serve_background_image():
 
 
 async def test_delete_background_image():
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -546,7 +570,7 @@ async def test_delete_background_image():
 
 async def test_background_image_survives_restart():
     """图片落盘持久化：新 server 实例（模拟重启）仍能读取/服务。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, _, _, server = _make_stack(td)
         cookie = await _login(server)
         form = FakeMulti([
@@ -570,7 +594,7 @@ async def test_background_image_survives_restart():
 
 async def test_mcp_card_toggle_and_edit_link():
     """MCP 卡片：停用/启用切换；编辑链接进入编辑表单。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         repo.set_config("MCP_SERVERS", json.dumps(
@@ -596,26 +620,26 @@ async def test_mcp_card_toggle_and_edit_link():
 
 async def test_mcp_server_editor_add_delete():
     """MCP server 结构化编辑器：添加/编辑/删除，服务端组装 MCP_SERVERS JSON。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         # 添加
         form = FakeMulti([("mcp_action", "add"), ("mcp_index", ""), ("mcp_name", "github"),
-                          ("mcp_url", "http://127.0.0.1:3000/mcp"), ("mcp_tools", "web_search"),
+                          ("mcp_url", "https://example.org/mcp"), ("mcp_tools", "web_search"),
                           ("mcp_timeout", "60"), ("mcp_enabled", "1")])
         await server._handle_panel_mcp_edit(FakeRequest(cookies={"fb_token": cookie}, form=form))
         servers = json.loads(repo.get_config("MCP_SERVERS"))
         assert len(servers) == 1 and servers[0]["name"] == "github" and servers[0]["enabled"] is True
         # 编辑 index0（禁用）
         form2 = FakeMulti([("mcp_action", "save"), ("mcp_index", "0"), ("mcp_name", "github"),
-                           ("mcp_url", "http://127.0.0.1:3000/mcp"), ("mcp_tools", "web_search"),
+                           ("mcp_url", "https://example.org/mcp"), ("mcp_tools", "web_search"),
                            ("mcp_timeout", "30"), ("mcp_enabled", "")])
         await server._handle_panel_mcp_edit(FakeRequest(cookies={"fb_token": cookie}, form=form2))
         s2 = json.loads(repo.get_config("MCP_SERVERS"))
         assert s2[0]["timeout"] == 30 and s2[0]["enabled"] is False
         # 重名拒绝
         form3 = FakeMulti([("mcp_action", "add"), ("mcp_index", ""), ("mcp_name", "github"),
-                           ("mcp_url", "http://x/mcp"), ("mcp_tools", ""), ("mcp_timeout", "15"), ("mcp_enabled", "1")])
+                           ("mcp_url", "https://other.example/mcp"), ("mcp_tools", ""), ("mcp_timeout", "15"), ("mcp_enabled", "1")])
         r3 = await server._handle_panel_mcp_edit(FakeRequest(cookies={"fb_token": cookie}, form=form3))
         assert "err=1" in r3.headers.get("Location", "")
         # 删除
@@ -626,7 +650,7 @@ async def test_mcp_server_editor_add_delete():
 
 async def test_mcp_editor_renders_in_config_page():
     """MCP 分类不再渲染成 textarea，而渲染卡片式编辑器（含卡片与添加表单）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         # seed 一个 server 让卡片（启停/测试/编辑/删除）渲染出来
@@ -645,7 +669,7 @@ async def test_mcp_editor_renders_in_config_page():
 
 async def test_old_single_key_form_still_works():
     """兼容旧版单键表单（key/value）。"""
-    with tempfile.TemporaryDirectory() as td:
+    with _stack_td() as td:
         _, repo, _, server = _make_stack(td)
         cookie = await _login(server)
         resp = await server._handle_panel_save(FakeRequest(

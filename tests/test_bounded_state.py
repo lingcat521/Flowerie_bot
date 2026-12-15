@@ -1,11 +1,11 @@
 """状态治理测试（第三轮）：ExpiringMap 自治 TTL、inactive 群清理、长期运行有界性。"""
-import tempfile
+import asyncio
 import time
 
 from src.core.policy_engine import PolicyEngine
 from src.services.memory_manager import MemoryManager
 from src.utils.expiring_map import ExpiringMap
-from tests.test_router_regression import make_config
+from tests.test_router_regression import build_router, make_config
 
 
 class FakeClock:
@@ -19,12 +19,11 @@ class FakeClock:
         self.now += seconds
 
 
-def _make_policy():
-    tmp = tempfile.TemporaryDirectory()
-    mm = MemoryManager(f"{tmp.name}/m.db")
+def _make_policy(tmp_path):
+    mm = MemoryManager(str(tmp_path / "m.db"))
     cfg = make_config()
     policy = PolicyEngine(cfg, mm)
-    return policy, mm, tmp
+    return policy, mm
 
 
 # ---------- ExpiringMap ----------
@@ -72,35 +71,77 @@ def test_expiring_map_cleanup():
 
 
 # ---------- PolicyEngine 状态清理 ----------
-def test_prune_stale_state_cleans_expired_entries():
-    policy, mm, tmp = _make_policy()
+def test_prune_stale_state_cleans_expired_entries(tmp_path):
+    policy, mm = _make_policy(tmp_path)
     try:
+        clock = FakeClock(1000.0)
         gs = policy.global_state
-        gs.user_ai_last_call.set(1, time.time())
-        gs.poke_last_time.set(3, time.time())
-        # 未过期：cleanup 不清任何条目
-        assert policy.prune_stale_state() == 0
-        assert gs.user_ai_last_call.get(1) is not None
+        gs.user_ai_last_call = ExpiringMap(ttl_seconds=60, clock=clock)
+        gs.poke_last_time = ExpiringMap(ttl_seconds=60, clock=clock)
+        gs.last_toxic_warning = ExpiringMap(ttl_seconds=60, clock=clock)
+        state = policy.get_group_state(111)
+        state.user_last_time = ExpiringMap(ttl_seconds=60, clock=clock)
+        # 4 个不同状态容器写入过期条目
+        gs.user_ai_last_call.set(1, 1000.0)
+        gs.poke_last_time.set(3, 1000.0)
+        gs.last_toxic_warning.set(123, 1000.0)
+        state.user_last_time.set(9, 1000.0)
+        # 一个未过期条目应保留
+        clock.now = 1050.0
+        gs.user_ai_last_call.set(999, 1050.0)
+        clock.now = 1061.0
+        removed = policy.prune_stale_state()
+        assert removed == 4, "prune_stale_state 应真正删除 4 个过期条目"
+        assert gs.user_ai_last_call.get(1) is None
+        assert gs.poke_last_time.get(3) is None
+        assert gs.last_toxic_warning.get(123) is None
+        assert state.user_last_time.get(9) is None
+        assert gs.user_ai_last_call.get(999) == 1050.0
     finally:
         mm.close()
-        tmp.cleanup()
 
 
-def test_toxic_warning_ttl_independent_of_backup_loop():
-    """last_toxic_warning 状态自治：TTL 过期后自然失效，不依赖 backup loop。"""
-    clock = FakeClock()
-    m = ExpiringMap(ttl_seconds=60, clock=clock)
-    m.set(123, 5.0)  # 写入"上次警告时间"
-    # 不调用任何 cleanup：60 秒后读取即视为无警告
-    clock.advance(61)
-    assert m.get(123) is None
-    # 冷却判断逻辑：last = get(...) or 0 → now - 0 >= cooldown → 允许再次警告
-    last = m.get(123) or 0
-    assert clock.now - last >= 900  # TOXIC_WARNING_COOLDOWN 语义保持（过期=无警告）
+def test_toxic_warning_ttl_independent_of_backup_loop(monkeypatch):
+    """真实 router 冷却路径：冷却期内拒绝重复警告，过期后允许再次警告（不依赖 backup loop）。"""
+    import src.core.message_router as router_mod
+
+    clock = FakeClock(1000.0)
+    router, _config, ai, sender, _mm = build_router(
+        make_config(TOXIC_GROUP_IDS=[123], TOXIC_WARNING_COOLDOWN=900))
+    router.global_state.last_toxic_warning = ExpiringMap(ttl_seconds=86400, clock=clock)
+
+    async def toxic(_text):
+        return True
+
+    ai.is_toxic = toxic
+    monkeypatch.setattr(router_mod.time, "time", clock)
+
+    def send_warning_candidate(message_id):
+        event = {
+            "post_type": "message", "message_type": "group", "sub_type": "normal",
+            "group_id": 123, "user_id": 456, "message_id": message_id,
+            "time": int(clock.now),
+            "message": [{"type": "text", "data": {"text": "你在骂人"}}],
+        }
+        asyncio.run(router.process_event(event))
+
+    send_warning_candidate(1)
+    assert len(sender.sent) == 1, "首次毒舌消息应触发警告"
+    # 冷却期内（未过 900s）不重复警告
+    clock.advance(30)
+    send_warning_candidate(2)
+    assert len(sender.sent) == 1, "冷却期内不应重复警告"
+    # 跨过冷却期（仍在 TTL 内）后允许再次警告
+    clock.advance(871)
+    send_warning_candidate(3)
+    assert len(sender.sent) == 2, "冷却过期后应允许再次警告"
+    # 未调用任何 cleanup，TTL 到期后 get 惰性失效
+    clock.advance(86401)
+    assert router.global_state.last_toxic_warning.get(123) is None
 
 
-def test_prune_stale_groups_removes_inactive():
-    policy, mm, tmp = _make_policy()
+def test_prune_stale_groups_removes_inactive(tmp_path):
+    policy, mm = _make_policy(tmp_path)
     try:
         g1 = policy.get_group_state(111)
         g1.last_activity = time.time() - 3 * 86400  # 3 天前活跃
@@ -116,7 +157,6 @@ def test_prune_stale_groups_removes_inactive():
         assert len(policy.get_group_state(111).context) == 0
     finally:
         mm.close()
-        tmp.cleanup()
 
 
 def test_long_running_state_stays_bounded():

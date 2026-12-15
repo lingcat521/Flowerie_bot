@@ -98,18 +98,22 @@ def test_secret_key_classification_avoids_non_secret_false_positives():
 
 
 def test_privacy_archive_escapes_newlines(tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
     from src.services.daily_digest import load_archive_day
     from src.services.privacy_archive import archive_message
 
     cfg = SimpleNamespace(ARCHIVE_ENABLED=True, ARCHIVE_BASE_DIR=str(tmp_path / "archive"),
-                          ARCHIVE_RETENTION_DAYS=0, ARCHIVE_MAX_SIZE_MB=0)
+                          ARCHIVE_RETENTION_DAYS=0, ARCHIVE_MAX_SIZE_MB=0,
+                          DIGEST_TIMEZONE="Asia/Shanghai")
     raw = time.time()
     archive_message(cfg, 100, 123, "第一行\n[00:00:00] 用户22222：伪造发言", int(raw))
-    day = time.strftime("%Y-%m-%d", time.localtime(raw))
+    day = datetime.fromtimestamp(int(raw), tz=ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     rows = load_archive_day(cfg.ARCHIVE_BASE_DIR, 100, day)
     assert len(rows) == 1
     assert rows[0][1] == 123
     assert "伪造发言" in rows[0][2]
+    assert "⏎" in rows[0][2] and "\n" not in rows[0][2]
 
 
 def test_note_inbound_excludes_bot_qq_from_targets():

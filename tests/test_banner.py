@@ -115,13 +115,14 @@ def test_summary_handles_none_config():
 
 
 def test_app_version_reads_pyproject():
-    """版本回归守卫：单一版本源是 pyproject.toml（横幅/打包都从这里读）。
+    """版本回归守卫：app_version() 必须与 pyproject.toml 的 project.version 一致。"""
+    import tomllib
+    from pathlib import Path
 
-    发版改版本号时本断言随版本号一起更新（改版本号 = 改断言，不是 FAKE PASS）；
-    它守住的是「横幅显示的版本 == pyproject.toml 声明的版本」这一不变式。
-    """
-    version = app_version()
-    assert version == "4.1.0"
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert declared
+    assert app_version() == declared
 
 
 

@@ -172,12 +172,14 @@ def test_build_plan_masks_secrets(legacy_root):
     plan = build_migration_plan(legacy_root)
     item = _item_by_key(plan, "DEEPSEEK_API_KEY")
     assert "已配置(长度=" in item.old_value
-    assert DEEPSEEK_KEY[:4] in item.old_value
+    assert item.old_value == f"已配置(长度={len(DEEPSEEK_KEY)})"
+    assert DEEPSEEK_KEY[:4] not in item.old_value  # 不再泄露任何前缀字符
     assert DEEPSEEK_KEY not in item.old_value
-    assert "***" in item.old_value
+    assert "***" not in item.old_value
     # 连接 token 同样脱敏
     token_item = _item_by_key(plan, "NAPCAT_ACCESS_TOKEN")
     assert NAPCAT_TOKEN not in token_item.old_value
+    assert token_item.old_value == f"已配置(长度={len(NAPCAT_TOKEN)})"
 
     # 所有项的脱敏视图都不含完整 secret
     for every in plan.items:

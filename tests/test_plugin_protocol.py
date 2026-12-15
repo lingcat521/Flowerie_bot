@@ -12,9 +12,9 @@
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
-import tempfile
 
 import pytest
 
@@ -22,10 +22,15 @@ from src.plugins.protocol import (
     CAPABILITY_GROUPS,
     CORE_OPTIONAL_METHODS,
     ENGINE_OPS,
+    MAX_CONFIG_KEYS,
+    MAX_CONFIG_VALUE_BYTES,
+    MAX_STORAGE_KEYS,
+    MAX_STORAGE_VALUE_BYTES,
     OPTIONAL_METHODS,
     PLUGIN_METHODS,
     PROTOCOL_VERSION,
     REQUIRED_METHODS,
+    STORAGE_KEY_RE,
     WEBUI_METHODS,
     negotiate_initialize,
     normalize_capabilities,
@@ -52,7 +57,8 @@ def my_hook(page, action):
 # ---------------------------------------------------------------- 1. 常量一致性
 
 def _runner_constants():
-    tree = ast.parse(open(RUNNER, encoding="utf-8").read())
+    with open(RUNNER, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
     found = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -65,17 +71,36 @@ def _runner_constants():
     return found
 
 
+def _load_runner_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_flowerie_python_runner_test", RUNNER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def test_runner_inlined_constants_match_engine_module():
     consts = _runner_constants()
     assert consts["PROTOCOL_VERSION"] == PROTOCOL_VERSION
     assert tuple(consts["OPTIONAL_METHODS"]) == tuple(OPTIONAL_METHODS)
     assert {k: tuple(v) for k, v in consts["CAPABILITY_GROUPS"].items()} == \
         {k: tuple(v) for k, v in CAPABILITY_GROUPS.items()}
-    assert consts["MAX_STORAGE_KEYS"] == 200
+    assert consts["MAX_STORAGE_KEYS"] == MAX_STORAGE_KEYS
     # runner 里写成 "64 * 1024"（可读性优先），ast 只能拿到源码字符串 → 两种形态都接受
-    assert consts["MAX_STORAGE_VALUE_BYTES"] in ("64 * 1024", 64 * 1024)
-    # 键校验正则必须同源（用同一批样本交叉验证）
-    assert "A-Za-z0-9" in consts["STORAGE_KEY_RE"]
+    assert consts["MAX_STORAGE_VALUE_BYTES"] in ("64 * 1024", MAX_STORAGE_VALUE_BYTES)
+    assert consts["MAX_CONFIG_KEYS"] == MAX_CONFIG_KEYS
+    assert consts["MAX_CONFIG_VALUE_BYTES"] in ("8 * 1024", MAX_CONFIG_VALUE_BYTES)
+    runner_mod = _load_runner_module()
+    assert runner_mod.MAX_STORAGE_KEYS == MAX_STORAGE_KEYS
+    assert runner_mod.MAX_STORAGE_VALUE_BYTES == MAX_STORAGE_VALUE_BYTES
+    assert runner_mod.MAX_CONFIG_KEYS == MAX_CONFIG_KEYS
+    assert runner_mod.MAX_CONFIG_VALUE_BYTES == MAX_CONFIG_VALUE_BYTES
+    # 键校验正则必须同源：用同一批样本交叉验证行为等价（不再只是子串断言）
+    samples = ["a", "note_1", "a.b-c_1", "A9", "", "../x", "a/b", "x" * 65,
+               "_hidden", "a b", "键", "a" * 64, "a" * 65]
+    for key in samples:
+        assert bool(runner_mod.STORAGE_KEY_RE.match(key)) == bool(STORAGE_KEY_RE.match(key)), key
+        assert bool(runner_mod.STORAGE_KEY_RE.match(key)) == valid_storage_key(key), key
 
 
 # ---------------------------------------------------------------- 2. 协议工具
@@ -127,8 +152,9 @@ def test_method_sets_are_disjoint_and_complete():
 class _Peer:
     """测试里的"引擎侧"：真起 runner 子进程 + 回答反向 engine op。"""
 
-    def __init__(self, approved=("send_message",), engine_values=None):
-        self.dir = tempfile.mkdtemp()
+    def __init__(self, root, approved=("send_message",), engine_values=None):
+        self.dir = os.path.join(str(root), "peer")
+        os.makedirs(self.dir, exist_ok=True)
         with open(os.path.join(self.dir, "plugin.py"), "w", encoding="utf-8") as fh:
             fh.write(PLUGIN_SOURCE)
         self.proc = subprocess.Popen(
@@ -181,16 +207,35 @@ class _Peer:
         return msg
 
     def close(self):
+        proc = self.proc
         try:
-            self.proc.stdin.close()
+            if proc.stdin is not None:
+                proc.stdin.close()
         except OSError:
             pass
-        self.proc.wait(timeout=5)
+        try:
+            if proc.poll() is None:
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+        finally:
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:  # noqa: BLE001 - 收尾不抛
+                        pass
+            shutil.rmtree(self.dir, ignore_errors=True)
 
 
 @pytest.fixture
-def peer():
-    p = _Peer()
+def peer(tmp_path):
+    p = _Peer(tmp_path)
     try:
         yield p
     finally:
@@ -267,7 +312,8 @@ def test_real_runner_rejects_illegal_hook_name(peer):
 # ---------------------------------------------------------------- 4. 引擎侧 op 安全
 
 class _Cfg:
-    PLUGIN_DIR = tempfile.mkdtemp()
+    def __init__(self, plugin_dir):
+        self.PLUGIN_DIR = plugin_dir
 
 
 class _Repo:
@@ -275,7 +321,7 @@ class _Repo:
         return []
 
 
-def _manager(approved=("send_message",), enabled=True):
+def _manager(tmp_path, approved=("send_message",), enabled=True):
     from src.plugins.manager import PluginManager
     from src.plugins.manifest import PluginManifest
 
@@ -285,15 +331,15 @@ def _manager(approved=("send_message",), enabled=True):
     manifest = PluginManifest.from_dict(base)
     row = {"id": "abc", "name": "ABC", "enabled": enabled, "version": "1.0.0", "runtime": "python",
            "approved_permissions": list(approved), "manifest_json": manifest.to_json()}
-    mgr = PluginManager(config=_Cfg(), repository=_Repo())
+    mgr = PluginManager(config=_Cfg(str(tmp_path / "plugins")), repository=_Repo())
     mgr.get_plugin = lambda pid: row if pid == "abc" else None
     mgr._manifest_of = lambda r: PluginManifest.from_dict(json.loads(r["manifest_json"]))
     return mgr
 
 
 @pytest.mark.asyncio
-async def test_engine_op_context_and_permission():
-    mgr = _manager()
+async def test_engine_op_context_and_permission(tmp_path):
+    mgr = _manager(tmp_path)
     ctx = await mgr._handle_engine_op("abc", "context.get", {})
     assert ctx["ok"] is True and ctx["result"]["permissions"] == ["send_message"]
     assert ctx["result"]["plugin_id"] == "abc"
@@ -306,17 +352,17 @@ async def test_engine_op_context_and_permission():
 
 
 @pytest.mark.asyncio
-async def test_engine_op_config_is_operator_owned():
-    mgr = _manager()
+async def test_engine_op_config_is_operator_owned(tmp_path):
+    mgr = _manager(tmp_path)
     res = await mgr._handle_engine_op("abc", "config.get", {})
     assert res["values"] == {"operator_key": "from_engine"}
 
 
 @pytest.mark.asyncio
-async def test_engine_op_rejects_unknown_op_and_disabled_plugin():
-    mgr = _manager()
+async def test_engine_op_rejects_unknown_op_and_disabled_plugin(tmp_path):
+    mgr = _manager(tmp_path)
     bad = await mgr._handle_engine_op("abc", "storage.get", {})
     assert bad["ok"] is False and "未知 op" in bad["error"]
-    disabled = _manager(enabled=False)
+    disabled = _manager(tmp_path, enabled=False)
     off = await disabled._handle_engine_op("abc", "context.get", {})
     assert off["ok"] is False and "未启用" in off["error"]

@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from src.config_store.store import redact_config_value
 from src.services.web_ui_assets import render_login_page, render_register_page
+from src.services.webui_render.util import is_structured_secret_key
 from src.utils.logging_setup import get_logger, get_recent_logs
 from src.utils.metrics import registry
 
@@ -45,17 +47,70 @@ def record_login_fail(fails: dict, ip: str, now: float,
         del entries[:-64]
 
 
+def _url_host_port(value: str, fallback_scheme: str = ""):
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = urlsplit(raw if "://" in raw else "//" + raw)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if port is None:
+        scheme = (parsed.scheme or fallback_scheme or "").lower()
+        if scheme == "http":
+            port = 80
+        elif scheme == "https":
+            port = 443
+    return host, port
+
+
+def _same_host(url: str, host: str, scheme: str = "") -> bool:
+    origin = _url_host_port(url)
+    target = _url_host_port(host, scheme)
+    return origin is not None and target is not None and origin == target
+
+
 def _origin_proof_ok(request: web.Request, *, require: bool) -> bool:
     origin = request.headers.get("Origin", "")
     sfs = request.headers.get("Sec-Fetch-Site", "")
     referer = request.headers.get("Referer", "")
     if sfs:
         return sfs.lower() == "same-origin"
+    scheme = getattr(request, "scheme", "")
     if origin:
-        return urlsplit(origin).netloc == request.host
+        return _same_host(origin, request.host, scheme)
     if referer:
-        return urlsplit(referer).netloc == request.host
+        return _same_host(referer, request.host, scheme)
     return not require
+
+
+async def _json_object(request: web.Request):
+    """解析 JSON 对象：拒绝非 JSON Content-Type、非 UTF-8/畸形 JSON 及非对象值。"""
+    ctype = str(request.headers.get("Content-Type", "") or "").split(";", 1)[0].strip().lower()
+    if ctype and ctype != "application/json":
+        return None
+    try:
+        body = await request.json()
+    except (TypeError, ValueError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _request_is_https(request: web.Request, config) -> bool:
+    """仅当本次请求实际为 HTTPS（或显式信任代理的 X-Forwarded-Proto=https）才置 Secure。"""
+    if bool(getattr(request, "secure", False)):
+        return True
+    if str(getattr(request, "scheme", "")).lower() == "https":
+        return True
+    if getattr(config, "WEB_UI_TRUST_PROXY", False):
+        proto = str(request.headers.get("X-Forwarded-Proto", "") or "").split(",")[0].strip().lower()
+        if proto == "https":
+            return True
+    return False
 
 
 @web.middleware
@@ -73,7 +128,8 @@ async def webui_csrf_middleware(request: web.Request, handler):
         if cookie and not auth.startswith("Bearer "):
             if not _origin_proof_ok(request, require=True):
                 return web.json_response({"error": "CSRF 校验失败（非同源请求）"}, status=403)
-        elif request.path in ("/panel/login", "/panel/register"):
+        elif request.path in ("/panel/login", "/panel/register",
+                               "/api/login", "/api/register"):
             if not _origin_proof_ok(request, require=False):
                 return web.json_response({"error": "CSRF 校验失败（非同源请求）"}, status=403)
     resp = await handler(request)
@@ -88,9 +144,8 @@ class AuthPanelMixin:
         ip = request.remote or "unknown"
         if self._login_blocked(ip):
             return web.json_response({"error": "登录尝试过多，请稍后再试"}, status=429)
-        try:
-            body = await request.json()
-        except json.JSONDecodeError:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"error": "请求格式错误"}, status=400)
         username = str(body.get("username", ""))
         password = str(body.get("password", ""))
@@ -116,9 +171,8 @@ class AuthPanelMixin:
         ip = request.remote or "unknown"
         if self._login_blocked(ip):
             return web.json_response({"error": "尝试过多，请稍后再试"}, status=429)
-        try:
-            body = await request.json()
-        except json.JSONDecodeError:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"error": "请求格式错误"}, status=400)
         username = str(body.get("username", ""))
         password = str(body.get("password", ""))
@@ -150,14 +204,20 @@ class AuthPanelMixin:
     async def _handle_get_config(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
             return web.json_response({"error": "未认证"}, status=401)
-        return web.json_response({"configs": self.config_service.list_configs()})
+        configs = []
+        for item in self.config_service.list_configs():
+            entry = dict(item)
+            if is_structured_secret_key(entry.get("key")):
+                entry["current"] = redact_config_value(entry.get("key"), entry.get("current"))
+            configs.append(entry)
+        return web.json_response({"configs": configs},
+                                 headers={"Cache-Control": "no-store"})
 
     async def _handle_update_config(self, request: web.Request) -> web.Response:
         if not self._check_token(request):
             return web.json_response({"error": "未认证"}, status=401)
-        try:
-            body = await request.json()
-        except json.JSONDecodeError:
+        body = await _json_object(request)
+        if body is None:
             return web.json_response({"error": "请求格式错误"}, status=400)
         key = str(body.get("key", ""))
         value = body.get("value")
@@ -228,9 +288,7 @@ class AuthPanelMixin:
         if self._verify_admin(username, password):
             token = self._issue_token()
             resp = web.HTTPFound("/panel")
-            is_https = bool(getattr(request, "secure", False)
-                            or str(getattr(request, "scheme", "")).lower() == "https")
-            secure_cookie = bool(is_https or getattr(self.config, "WEB_UI_ALLOW_LAN", False))
+            secure_cookie = _request_is_https(request, self.config)
             resp.set_cookie("fb_token", token, httponly=True, samesite="Strict",
                             secure=secure_cookie,
                             max_age=max(60, getattr(self.config, "WEB_UI_TOKEN_TTL_SECONDS", 3600)))

@@ -210,7 +210,9 @@ class XMentionsPollLoop:
 
         # 裁决三：标记失效 —— 授权标记由有效翻转成无效 ⇒ 本轮拉取遭遇 401（workflow 已 mark_invalid）
         if not await self._authorized(aid):
-            self._invalidate_once(aid, "提及轮询 401（拉取返回 401）")
+            # 若 XWorkflow 已对同一 XBinding 调用过 invalidate（workflow._binding），本层不再重复登记
+            if not self._workflow_owns_invalidation():
+                self._invalidate_once(aid, "提及轮询 401（拉取返回 401）")
             logger.warning("账号 %s 提及轮询遭遇 401：已登记授权失效（仅一次），下轮起跳过", aid)
             return self._result(aid, REASON_UNAUTHORIZED, started, request_sent=True, invalidated=True)
 
@@ -275,6 +277,16 @@ class XMentionsPollLoop:
         if self._auth_probe is None:
             return True
         return bool(await _coerce(self._auth_probe(account_id)))
+
+    def _workflow_owns_invalidation(self) -> bool:
+        """401 时 XWorkflow 是否已对同一个 XBinding 完成绑定级 invalidate（防重复登记）。"""
+        wf_binding = getattr(self._workflow, "_binding", None)
+        if wf_binding is None or self._invalidator is None:
+            return False
+        if getattr(self._invalidator, "__self__", None) is wf_binding:
+            return True
+        target = getattr(wf_binding, "invalidate", None)
+        return target is not None and self._invalidator == target
 
     def _invalidate_once(self, account_id: str, reason: str) -> None:
         """绑定级失效登记：401 时由本层调用**恰好一次**（run_once 单轮内单调用点）。"""

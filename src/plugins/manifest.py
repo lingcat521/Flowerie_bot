@@ -41,6 +41,11 @@ def regex_is_safe(pattern: str, *, max_length: int = 200) -> bool:
         if hasattr(sre_constants, "POSSESSIVE_REPEAT"):
             repeated = repeated + (sre_constants.POSSESSIVE_REPEAT,)
 
+        assert_op = getattr(sre_constants, "ASSERT", None)
+        assert_not_op = getattr(sre_constants, "ASSERT_NOT", None)
+        atomic_op = getattr(sre_constants, "ATOMIC_GROUP", None)
+        groupref_exists_op = getattr(sre_constants, "GROUPREF_EXISTS", None)
+
         def walk(seq, depth):
             for op, av in seq:
                 if op in repeated:
@@ -54,6 +59,20 @@ def regex_is_safe(pattern: str, *, max_length: int = 200) -> bool:
                 elif op is sre_constants.BRANCH:
                     for branch in av[1]:
                         if not walk(branch, depth):
+                            return False
+                elif op in (assert_op, assert_not_op):
+                    # 前瞻/后顾同样是可回溯子表达式：必须递归检查内部的嵌套量词
+                    if isinstance(av, tuple) and len(av) == 2 and not walk(av[1], depth):
+                        return False
+                elif op is atomic_op:
+                    if not walk(av, depth):
+                        return False
+                elif op is groupref_exists_op:
+                    # (group, yes-pattern, no-pattern)
+                    if isinstance(av, tuple) and len(av) == 3:
+                        if not walk(av[1], depth):
+                            return False
+                        if av[2] is not None and not walk(av[2], depth):
                             return False
             return True
 
@@ -353,7 +372,7 @@ class PluginManifest:
                 if depth > 4:
                     raise PluginManifestError(f"{label} 嵌套过深（上限 4 层）")
                 flat = ("text_contains", "text_prefix", "text_exact", "text_suffix",
-                        "text_regex", "command", "user_id", "group_id")
+                        "text_regex", "command", "args", "user_id", "group_id")
                 for key, value in node.items():
                     if key in ("any_of", "all_of"):
                         if not isinstance(value, list) or not value or len(value) > 16:
@@ -366,6 +385,12 @@ class PluginManifest:
                         continue
                     if key not in flat:
                         raise PluginManifestError(f"{label}.{key} 不支持")
+                    if key == "args":
+                        if (not isinstance(value, list) or len(value) > 16
+                                or any(not isinstance(a, str) or len(a) > 200 for a in value)):
+                            raise PluginManifestError(
+                                f"{label}.args 必须是 ≤16 项的字符串数组（每项 ≤200 字符）")
+                        continue
                     if key in ("user_id", "group_id") and not isinstance(value, int):
                         raise PluginManifestError(f"{label}.{key} 必须是整数")
                     if key in ("text_exact", "text_suffix", "text_contains", "text_prefix",

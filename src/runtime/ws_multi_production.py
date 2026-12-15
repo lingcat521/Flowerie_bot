@@ -323,6 +323,7 @@ class WSMultiProductionService:
         self.tokens = WSBindTokenService(config_store, credential_service)
         self._runtimes: Dict[str, AccountRuntime] = {}
         self._identities: Dict[str, Dict[str, Any]] = {}
+        self._online_marked: set = set()
         self._run_task: Optional[asyncio.Task] = None
         self._server = MultiAccountWSServer(
             self._host,
@@ -409,11 +410,7 @@ class WSMultiProductionService:
           ``STATUS_FAILED``（与其他传输同一纪律）。
         """
         identity = dict(binding.self_identity or {})
-        if (
-            self._default_qq_bot_id
-            and str(identity.get("platform") or "") == "qq"
-            and str(identity.get("user_id") or "") == self._default_qq_bot_id
-        ):
+        if self._is_default_qq_account(account, identity):
             logger.info(
                 "reverse_ws_default_qq_stays_legacy account=%s（存量 ws_server 单一所有者）", account.account_id
             )
@@ -463,6 +460,28 @@ class WSMultiProductionService:
         )
         return runtime
 
+    def _is_default_qq_account(self, account: AccountRecord, identity: Dict[str, Any]) -> bool:
+        """默认 QQ 账号判定：已持久化 self_identity 优先；向导新建的空身份连接按账号记录兜底。
+
+        默认 QQ 账号必须留在存量 ws_server 兼容路径（单所有者），否则同账号双入口重复消费。
+        """
+        default = self._default_qq_bot_id
+        if not default:
+            return False
+        if (str(identity.get("platform") or "") == "qq"
+                and str(identity.get("user_id") or "") == default):
+            return True
+        if str(getattr(account, "platform_id", "") or "") != "qq":
+            return False
+        haystack = " ".join([
+            str(getattr(account, "display_name", "") or ""),
+            str(getattr(account, "note", "") or ""),
+            str(getattr(account, "account_type", "") or ""),
+        ])
+        if default in haystack or "默认 QQ" in haystack or "默认qq" in haystack.lower():
+            return True
+        return False
+
     # ---------- 事件回调（b0d §5.3-5） ----------
 
     def _parser_factory(self, protocol: str, bot_qq: str) -> Any:
@@ -501,6 +520,25 @@ class WSMultiProductionService:
             identity = self._identities.get(account_id)
             if identity:
                 ev.self_identity = dict(identity)
+        elif not self._identities.get(account_id):
+            # 首帧识别到自身身份（向导空身份绑定回填 / token 绑定首帧 self）：刷新内存身份与出站序列化器
+            identity = dict(ev.self_identity)
+            self._identities[account_id] = identity
+            sender = runtime.sender
+            updater = getattr(sender, "update_self_identity", None)
+            if callable(updater):
+                try:
+                    updater(identity)
+                except Exception:  # noqa: BLE001 - 身份刷新失败不影响事件投递
+                    pass
+        if connection is not None and connection.connection_id not in self._online_marked:
+            self._online_marked.add(connection.connection_id)
+            try:
+                updater = getattr(self._repo, "update_connection_status", None)
+                if callable(updater):
+                    updater(connection.connection_id, "online")
+            except Exception:  # noqa: BLE001 - 状态同步 best-effort
+                pass
         callback = self._on_event_out
         if callback is None:
             logger.debug(

@@ -77,6 +77,7 @@ class PluginRuntime:
         self._shutting_down = False
         self._output_bytes = 0
         self._start_ts = 0.0
+        self.last_event_error: str = ""
         self.status = "stopped"  # stopped | starting | running | crashed | unhealthy
         #: 插件间通信的身份（任务书第 4 份 §四）：一个插件进程 = 一个实例；
         #: 多实例托管时由 Manager 显式指定（默认 "0" -> plugin.a#0）
@@ -88,6 +89,10 @@ class PluginRuntime:
         #: Plugin Protocol v1 反向通道（config / permission / context），由 PluginManager 注入
         self._engine_op_handler: Optional[Callable[[str, str, Dict[str, Any]], Any]] = None
         self._action_sem = asyncio.Semaphore(_MAX_CONCURRENT_ACTIONS)
+        self._kill_lock = asyncio.Lock()
+        self._exit_notified = False
+        self._last_exit_code = 0
+        self._forced_exit_reason: Optional[str] = None
         #: 正在处理的「插件→引擎」请求任务（action / engine op）。必须保存引用：
         #: ① 无强引用的 Task 可能被 GC 中途取消、异常也无处取；
         #: ② 关闭时要 cancel 并等它们结束，否则事件循环关闭时报 Task was destroyed。
@@ -100,7 +105,13 @@ class PluginRuntime:
             raise RuntimeError(f"plugin {self.plugin_id} already running")
         self.status = "starting"
         self._output_bytes = 0
+        self._exit_notified = False
+        self._forced_exit_reason = None
+        self._last_exit_code = 0
         cmd, env = self._build_command()
+        # stdout 行上限与 max_output_bytes 统一：默认 64KiB 的 StreamReader limit 会把
+        # 合法的大动作响应（70KB 单行，远低于 256KiB 上限）误判成 output_overflow。
+        line_limit = max(int(self._limits["max_output_bytes"]), 64 * 1024)
         self.proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdin=asyncio.subprocess.PIPE,
@@ -108,6 +119,7 @@ class PluginRuntime:
             stderr=asyncio.subprocess.PIPE,   # 捕获尾 4KB（诊断 + 日志），不落盘
             env=env,
             cwd=self.plugin_dir,
+            limit=line_limit,
         )
         self._start_ts = time.time()
         self._stderr_tail = b""
@@ -158,9 +170,9 @@ class PluginRuntime:
             return True
 
     async def shutdown(self, timeout: float = 5.0) -> None:
-        """优雅停止：发 shutdown 请求 → 等待进程退出 → 强制清理。
+        """优雅停止：先发 shutdown 请求（插件执行 on_shutdown）→ 等待 → 强制清理。
 
-        transport 已被同步关闭时（PluginManager._stop_runtime 先调 close_transport_now()）
+        transport 已被同步关闭时（无运行中事件循环的兜底路径，或调用方显式关闭）
         **跳过**优雅请求：管道已断，请求不可能有响应，只会白等一个超时再 _kill()。
         """
         self._shutting_down = True
@@ -196,24 +208,29 @@ class PluginRuntime:
             pass
         self._inflight.clear()
 
-    async def _kill(self, reason: str) -> None:
-        if self.proc is None:
-            return
-        # transport 已关时 asyncio 收不到子进程退出通知，proc.wait() 可能永远不返回 ——
-        # 关闭路径用更短的等待（terminate → kill），不让事件循环关闭被挂住。
-        wait_timeout = 0.5 if self.transport_closed() else 3.0
-        try:
-            self.proc.terminate()
+    async def _kill(self, reason: str) -> bool:
+        """终止子进程并清理；并发调用只执行一次（返回是否由本次调用完成清理）。"""
+        async with self._kill_lock:
+            if self.proc is None:
+                return False
+            proc = self.proc
+            # transport 已关时 asyncio 收不到子进程退出通知，proc.wait() 可能永远不返回 ——
+            # 关闭路径用更短的等待（terminate → kill），不让事件循环关闭被挂住。
+            wait_timeout = 0.5 if self.transport_closed() else 3.0
             try:
-                await asyncio.wait_for(self.proc.wait(), timeout=wait_timeout)
-            except asyncio.TimeoutError:
-                self.proc.kill()
-                await asyncio.wait_for(self.proc.wait(), timeout=wait_timeout)
-        except Exception:  # noqa: BLE001
-            pass
-        self._cleanup()
-        logger.info("plugin_stopped id=%s reason=%s", self.plugin_id, reason,
-                    extra={"event": "plugin_lifecycle"})
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=wait_timeout)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await asyncio.wait_for(proc.wait(), timeout=wait_timeout)
+            except Exception:  # noqa: BLE001
+                pass
+            self._last_exit_code = proc.returncode if proc.returncode is not None else 0
+            self._cleanup()
+            logger.info("plugin_stopped id=%s reason=%s", self.plugin_id, reason,
+                        extra={"event": "plugin_lifecycle"})
+            return True
 
     async def _stderr_loop(self) -> None:
         """收集插件 stderr 尾 4KB（超出丢弃；供崩溃诊断，不落盘）。"""
@@ -442,8 +459,10 @@ class PluginRuntime:
                 result = await asyncio.wait_for(fut, timeout=timeout)
             except asyncio.TimeoutError:
                 if kill_on_timeout:
+                    self._forced_exit_reason = "timeout"
                     await self._kill("timeout")
                     self.status = "crashed"
+                    self._notify_exit("timeout", self._last_exit_code)
                 raise PluginTimeoutError(
                     f"plugin {self.plugin_id} {method} 超过 {timeout}s（已终止）") from None
         finally:
@@ -470,11 +489,18 @@ class PluginRuntime:
 
     async def dispatch_event(self, event: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         """投递事件，返回插件动作列表（已截断到上限）。"""
+        self.last_event_error = ""
         try:
             result = await self.request("event", {"event": event, "payload": payload})
         except (PluginTimeoutError, RuntimeError, ConnectionError):
             self.status = "crashed"
             raise
+        err = result.get("error") or result.get("hook_error")
+        if err:
+            self.last_event_error = str(err)
+            logger.warning("plugin_event_hook_error id=%s event=%s reason=%s",
+                           self.plugin_id, event, self.last_event_error[:300],
+                           extra={"event": "plugin_error"})
         actions = result.get("actions") or []
         max_actions = int(self._limits["max_actions"])
         if isinstance(actions, list) and len(actions) > max_actions:
@@ -553,8 +579,11 @@ class PluginRuntime:
                                  extra={"event": "plugin_crash"})
                 reason_out = "output_overflow" if reason == "output_overflow" else (
                     "process_exit" if reason == "process_exit" else reason)
-                await self._kill(reason)
-                self._notify_exit(reason_out, exit_code if reason != "output_overflow" else 0)
+                if self._forced_exit_reason:
+                    reason_out = self._forced_exit_reason
+                owned = await self._kill(reason)
+                if owned:
+                    self._notify_exit(reason_out, exit_code if reason_out != "output_overflow" else 0)
                 logger.debug("plugin_reader_exit id=%s reason=%s code=%s",
                              self.plugin_id, log_reason, exit_code)
 
@@ -606,6 +635,9 @@ class PluginRuntime:
         await self._write({"id": req_id, "result": result})
 
     def _notify_exit(self, reason: str, code: int) -> None:
+        if self._exit_notified:
+            return
+        self._exit_notified = True
         diag = self._stderr_diagnostic()
         if diag:
             logger.warning("plugin_stderr id=%s reason=%s code=%s stderr=%s",

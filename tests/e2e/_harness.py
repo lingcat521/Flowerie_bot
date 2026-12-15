@@ -255,12 +255,13 @@ def provision_plugins(root, langs=(), include_fixture=True):
 class ServerHandle(object):
     """真 WebUIServer 子进程句柄（HTTP 层的可复用夹具）。"""
 
-    def __init__(self, proc, port, work_dir, log_path, info):
+    def __init__(self, proc, port, work_dir, log_path, info, owns_work_dir=False):
         self.proc = proc
         self.port = int(port)
         self.work_dir = work_dir
         self.log_path = log_path
         self.info = info or {}
+        self.owns_work_dir = bool(owns_work_dir)
         self.base_url = "http://127.0.0.1:%d" % self.port
         self.admin_user = ADMIN_USER
         self.admin_password = ADMIN_PASSWORD
@@ -268,16 +269,29 @@ class ServerHandle(object):
 
     # ---- 生命周期 ----
     def stop(self, timeout=20):
-        if self.proc is None or self.proc.poll() is not None:
+        proc = self.proc
+        if proc is None or proc.poll() is not None:
             return
         try:
-            self.proc.terminate()
-            self.proc.wait(timeout=timeout)
+            proc.terminate()
+            proc.wait(timeout=timeout)
         except Exception:  # noqa: BLE001 - 收尾尽力而为
             try:
-                self.proc.kill()
+                proc.kill()
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def cleanup(self):
+        """停止服务器子进程并删除临时工作目录（自动创建的目录）。"""
+        try:
+            self.stop()
+        finally:
+            if self.owns_work_dir and self.work_dir:
+                shutil.rmtree(self.work_dir, ignore_errors=True)
 
     def logs(self, limit=4000):
         try:
@@ -336,6 +350,7 @@ class ServerHandle(object):
 def launch_server(plugins_root, enable=(), work_dir=None, admin_user=ADMIN_USER,
                   admin_password=ADMIN_PASSWORD, timeout=120):
     """拉起真 WebUIServer 子进程；返回 ServerHandle（失败时抛 AssertionError 带日志尾部）。"""
+    work_dir_was_none = work_dir is None
     work_dir = work_dir or temp_dir("flowerie-e2e-srv-")
     data_dir = os.path.join(work_dir, "data")
     os.makedirs(data_dir, exist_ok=True)
@@ -354,26 +369,45 @@ def launch_server(plugins_root, enable=(), work_dir=None, admin_user=ADMIN_USER,
     env = dict(os.environ)
     env["PYTHONPATH"] = REPO_ROOT + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONUNBUFFERED"] = "1"
-    log = open(log_path, "w", encoding="utf-8")
-    proc = subprocess.Popen(cmd, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, env=env)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            raise AssertionError("WebUI 服务器子进程提前退出（exit=%s）：\n%s"
-                                 % (proc.returncode, _tail(log_path)))
-        if os.path.isfile(ready_path):
+    owns_work_dir = work_dir_was_none
+    proc = None
+    try:
+        # 父进程只负责把日志重定向给子进程；Popen 返回后立刻关闭父侧 FD，避免句柄泄漏
+        with open(log_path, "w", encoding="utf-8") as log:
+            proc = subprocess.Popen(cmd, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, env=env)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                raise AssertionError("WebUI 服务器子进程提前退出（exit=%s）：\n%s"
+                                     % (proc.returncode, _tail(log_path)))
+            if os.path.isfile(ready_path):
+                try:
+                    with open(ready_path, encoding="utf-8") as fh:
+                        info = json.load(fh)
+                except ValueError:
+                    info = {}
+                if info.get("ok"):
+                    handle = ServerHandle(proc, info.get("port") or port, work_dir, log_path, info,
+                                          owns_work_dir=owns_work_dir)
+                    if _wait_http(handle, deadline):
+                        return handle
+            time.sleep(0.2)
+        raise AssertionError("WebUI 服务器启动超时（%ss）：\n%s" % (timeout, _tail(log_path)))
+    except BaseException:
+        if proc is not None:
             try:
-                with open(ready_path, encoding="utf-8") as fh:
-                    info = json.load(fh)
-            except ValueError:
-                info = {}
-            if info.get("ok"):
-                handle = ServerHandle(proc, info.get("port") or port, work_dir, log_path, info)
-                if _wait_http(handle, deadline):
-                    return handle
-        time.sleep(0.2)
-    proc.terminate()
-    raise AssertionError("WebUI 服务器启动超时（%ss）：\n%s" % (timeout, _tail(log_path)))
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001 - 清理路径不掩盖原始错误
+                pass
+        if owns_work_dir:
+            shutil.rmtree(work_dir, ignore_errors=True)
+        raise
 
 
 def _wait_http(handle, deadline):

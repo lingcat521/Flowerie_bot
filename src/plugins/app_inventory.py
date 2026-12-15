@@ -544,8 +544,14 @@ def export_restore_point(inventory: InventoryResult, out_dir: Path) -> Path:
     并回填 ``inventory.restore_point_path``。并发安全同模块约定：全程只读源数据。
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(inventory.generated_at or time.time()))
-    path = out_dir / f"restore_point_{ts}.json"
+    generated = time.time() if inventory.generated_at is None else float(inventory.generated_at)
+    ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(generated))
+    ms = int((generated - int(generated)) * 1000)
+    path = out_dir / f"restore_point_{ts}_{ms:03d}.json"
+    suffix = 1
+    while path.exists():
+        path = out_dir / f"restore_point_{ts}_{ms:03d}_{suffix}.json"
+        suffix += 1
     payload: Dict[str, Any] = {
         "schema_version": _SCHEMA_VERSION,
         "generated_at": inventory.generated_at,

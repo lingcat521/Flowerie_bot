@@ -569,8 +569,13 @@ def build_legacy_mcp_auth(get) -> Optional[dict]:
     if not auth_type or auth_type == "none":
         return None
     spec = {"type": auth_type}
-    for key, field in (("MCP_AUTH_TOKEN", "token"), ("MCP_AUTH_HEADER", "header"),
-                       ("MCP_AUTH_USERNAME", "username"), ("MCP_AUTH_PASSWORD", "password")):
+    mapping = [("MCP_AUTH_TOKEN", "token"), ("MCP_AUTH_HEADER", "header"),
+               ("MCP_AUTH_USERNAME", "username"), ("MCP_AUTH_PASSWORD", "password")]
+    if auth_type == "header":
+        # legacy header 认证：MCP_AUTH_HEADER=头名、MCP_AUTH_TOKEN=头值；
+        # build_auth 的规范字段是 name/value（见 mcp_auth.HeaderAuth）。
+        mapping = [("MCP_AUTH_HEADER", "name"), ("MCP_AUTH_TOKEN", "value")]
+    for key, field in mapping:
         value = get(key, "")
         if value not in (None, ""):
             spec[field] = str(value)
@@ -761,13 +766,14 @@ def validate_config(config: Settings) -> None:
             ok, reason = validate_mcp_server_url(mcp_url, allowed_hosts)
             if not ok:
                 raise ValueError(f"MCP_SERVER_URL 不合法: {reason}")
-            if int(getattr(config, "MCP_TIMEOUT", 15) or 0) < 1:
-                raise ValueError("MCP_TIMEOUT 必须 >= 1（秒）")
-            if int(getattr(config, "MCP_MAX_TOOL_CALLS", 5) or 0) < 1:
-                raise ValueError("MCP_MAX_TOOL_CALLS 必须 >= 1")
-            for token in (t.strip() for t in (getattr(config, "MCP_ALLOWED_TOOLS", "") or "").split(",") if t.strip()):
-                if not re.fullmatch(r"[A-Za-z0-9_.\-]+", token):
-                    raise ValueError(f"MCP_ALLOWED_TOOLS 含非法工具名: {token!r}")
+        # MCP 通用参数校验（多 server / legacy 单 server 共用，且不依赖 reranker 开关）
+        if int(getattr(config, "MCP_TIMEOUT", 15)) < 1:
+            raise ValueError(f"MCP_TIMEOUT 必须 >= 1（秒），当前: {getattr(config, 'MCP_TIMEOUT', 15)}")
+        if int(getattr(config, "MCP_MAX_TOOL_CALLS", 5)) < 0:
+            raise ValueError(f"MCP_MAX_TOOL_CALLS 必须 >= 0，当前: {getattr(config, 'MCP_MAX_TOOL_CALLS', 5)}")
+        for token in (t.strip() for t in (getattr(config, "MCP_ALLOWED_TOOLS", "") or "").split(",") if t.strip()):
+            if not re.fullmatch(r"[A-Za-z0-9_.\-]+", token):
+                raise ValueError(f"MCP_ALLOWED_TOOLS 含非法工具名: {token!r}")
     # LivingMemory（高级记忆）：主开关开启时，启用的子链路必须有完整配置（fail-fast）
     if str(getattr(config, "STORAGE_BACKEND", "sqlite") or "sqlite").lower() == "postgres":
         if not getattr(config, "DATABASE_URL", ""):
@@ -785,14 +791,6 @@ def validate_config(config: Settings) -> None:
                     getattr(config, "BLOSSOM_MEMORY_RERANKER_API_URL", "")):
                 raise ValueError("BLOSSOM_MEMORY_ENABLED=true 且重排序开启时，必须配置 "
                                  "BLOSSOM_MEMORY_RERANKER_MODEL 与 BLOSSOM_MEMORY_RERANKER_API_URL")
-            if int(getattr(config, "MCP_TIMEOUT", 15)) < 1:
-                raise ValueError(f"MCP_TIMEOUT 必须 >= 1（秒），当前: {getattr(config, 'MCP_TIMEOUT', 15)}")
-            allowed = (getattr(config, "MCP_ALLOWED_TOOLS", "") or "").strip()
-            for token in (t.strip() for t in allowed.split(",") if t.strip()):
-                if not re.fullmatch(r"[A-Za-z0-9_.\-]+", token):
-                    raise ValueError(f"MCP_ALLOWED_TOOLS 含非法工具名: {token!r}")
-            if int(getattr(config, "MCP_MAX_TOOL_CALLS", 5)) < 0:
-                raise ValueError(f"MCP_MAX_TOOL_CALLS 必须 >= 0，当前: {getattr(config, 'MCP_MAX_TOOL_CALLS', 5)}")
     # Persona / 群聊知识（Meme）配置合法性
     if int(getattr(config, "MEME_SUMMARY_INTERVAL_HOURS", 24)) < 1:
         raise ValueError("MEME_SUMMARY_INTERVAL_HOURS 必须 >= 1（小时）")

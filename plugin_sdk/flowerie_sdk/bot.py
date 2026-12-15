@@ -18,7 +18,7 @@
 from typing import Any, Dict, List, Optional
 
 from flowerie_sdk.event import BotEvent
-from flowerie_sdk.matcher import collect
+from flowerie_sdk.matcher import amatches_local, collect, has_callable_rule, transport_rule
 from flowerie_sdk.mcp import McpFacade
 from flowerie_sdk.message import BotMessage
 
@@ -75,9 +75,19 @@ class FlowerieBot:
             self._collect_schedules()
         if not self._handlers:
             return None
-        matchers = [{"kind": m["kind"], "pattern": m["pattern"], "priority": m["priority"],
-                     "block": m["block"], "name": m["name"], "rule": m.get("rule")}
-                    for m, _ in self._handlers]
+        matchers = []
+        for m, _handler in self._handlers:
+            rule = m.get("rule")
+            if rule is not None and has_callable_rule(rule):
+                # 本地谓词无法跨进程序列化：上报保守超集条件，并在 route 里精确过滤；
+                # 同时不让主进程提前按 block 截断（由 SDK 在本地匹配成功后再阻断）。
+                wire_rule = transport_rule(rule)
+                wire_block = False
+            else:
+                wire_rule = rule
+                wire_block = bool(m.get("block", False))
+            matchers.append({"kind": m["kind"], "pattern": m["pattern"], "priority": m["priority"],
+                             "block": wire_block, "name": m["name"], "rule": wire_rule})
         try:
             result = self._api.matcher_register(matchers)
         except Exception:  # noqa: BLE001 - 权限不足降级：不阻断插件启动
@@ -105,10 +115,27 @@ class FlowerieBot:
             return None
         self._matched_name = event.matcher_name
         self._last_args = event.matcher_args
-        if event.matcher_name:
-            for m, handler in self._handlers:
-                if event.matcher_name == m.get("name"):
-                    await self._invoke(handler, event)
+        matched = event.matched
+        if matched:
+            for hit in matched:
+                name = str(hit.get("name") or "")
+                if not name:
+                    continue
+                event.select_match(hit)
+                target = None
+                for m, handler in self._handlers:
+                    if name == m.get("name"):
+                        target = (m, handler)
+                        break
+                if target is None:
+                    continue
+                m, handler = target
+                rule = m.get("rule")
+                if rule is not None and has_callable_rule(rule):
+                    if not await amatches_local(rule, event, self):
+                        continue
+                await self._invoke(handler, event)
+                if m.get("block") or hit.get("block") or event._stopped:
                     break
         else:
             listeners = sorted(self._listeners.get(event.kind, []),
@@ -1086,6 +1113,10 @@ class FlowerieBot:
         """群状态信息（复用主进程状态查询；返回 info 字典）。"""
         return self._r(self._api.get_group_info({"group_id": int(group_id)}))
 
+    async def get_user_info(self, user_id) -> dict:
+        """用户/好友信息（UserContext.info 的后端；走 get_user action）。"""
+        return self._r(self._api.get_user({"user_id": int(user_id)}))
+
     def set_group_admin(self, group_id, user_id, enable: bool = True) -> dict:
         """设置/取消群管理员（权限 group_manage）。"""
         return self._r(self._api.group_admin(
@@ -1169,8 +1200,10 @@ class FlowerieBot:
                                         "message": to_onebot(message),
                                         "reply_id": int(event.message_id)})
         else:
-            res = self._api.send_private_message({"user_id": int(event.user_id),
-                                                 "message": to_onebot(message)})
+            payload = {"user_id": int(event.user_id), "message": to_onebot(message)}
+            if event.message_id:
+                payload["reply_id"] = int(event.message_id)
+            res = self._api.send_private_message(payload)
         return int(self._r(res).get("message_id") or 0)
 
     async def send_many(self, target, messages) -> list:
@@ -1226,12 +1259,15 @@ class FlowerieBot:
         res = self._r(self._api.is_group_owner({"group_id": int(group_id), "user_id": int(user_id)}))
         return bool(res.get("result", res.get("ok")))
 
-    async def mute(self, group_id: int, user_id: int, duration_seconds: int) -> None:
+    async def mute(self, group_id: int, user_id: int, duration_seconds: int) -> bool:
         self._r(self._api.group_ban({"group_id": int(group_id), "user_id": int(user_id),
                                      "duration": int(duration_seconds)}))
+        return True
 
-    async def kick(self, group_id: int, user_id: int) -> None:
-        self._r(self._api.group_kick({"group_id": int(group_id), "user_id": int(user_id)}))
+    async def kick(self, group_id: int, user_id: int, reject_add: bool = False) -> bool:
+        self._r(self._api.group_kick({"group_id": int(group_id), "user_id": int(user_id),
+                                      "reject_add": bool(reject_add)}))
+        return True
 
 
 class BotAPIError(Exception):

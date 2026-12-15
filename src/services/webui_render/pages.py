@@ -70,7 +70,7 @@ def _navigation(active, *, mobile=False):
             groups.append(f'<div class="nav-group"><p class="nav-label">{_nav_group_label(group_key, label)}</p>{entries}</div>')
     return (
         f'<nav class="tabs" aria-label="{request_tr("nav.aria", "管理导航")}">{"".join(groups)}</nav>'
-        f'<div class="nav-logout"><a class="tab danger" href="/panel/logout">{icon("logout")}{request_tr("nav.logout", "退出")}</a></div>'
+        f'<form method="post" action="/panel/logout" class="nav-logout"><button type="submit" class="tab danger">{icon("logout")}{request_tr("nav.logout", "退出")}</button></form>'
     )
 
 

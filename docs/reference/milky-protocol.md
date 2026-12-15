@@ -99,7 +99,7 @@ Authorization: Bearer <access_token>
 | 能力 | Flowerie | OneBot | Milky 协议 | 说明 |
 | :--- | :---: | :---: | :---: | :--- |
 | 发送/回复消息 | ✓ | ✓ | ✓ | `send_group_message` / `send_private_message` |
-| **多条回复（Multi-Reply）** | ✓ | ✓ | ✓ | 走同一条 sender 调用路径，自动共用 |
+| **多条发送（分句 / `send_many`）** | ✓ | ✓ | ✓ | 走同一条 sender 调用路径，自动共用 |
 | 撤回消息 | ✓ | ✓ | ⚠️ | Milky 分 `recall_group_message` / `recall_private_message` 两个动作 |
 | 群信息 / 群列表 | ✓ | ✓ | ✓ | `get_group_info` / `get_group_list` |
 | 群成员信息 / 列表 | ✓ | ✓ | ✓ | `get_group_member_info` / `get_group_member_list` |

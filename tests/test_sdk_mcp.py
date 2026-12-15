@@ -3,13 +3,23 @@
 覆盖：server 列表与认证状态、工具白名单过滤、结构化调用结果、失败不抛异常、
 未知 server、未接线降级、异常返回形状容错、以及**任何输出都不含密钥**。
 """
+import importlib.util
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin_sdk"))
-
-from flowerie_sdk import McpAuthInfo, McpFacade  # noqa: E402
+# 直载 SDK 的 mcp 模块（零包级 sys.path/sys.modules 污染）
+_spec = importlib.util.spec_from_file_location(
+    "_flowerie_sdk_mcp_under_test",
+    Path(__file__).resolve().parents[1] / "plugin_sdk/flowerie_sdk/mcp.py")
+_sdk_mcp = importlib.util.module_from_spec(_spec)
+sys.modules["_flowerie_sdk_mcp_under_test"] = _sdk_mcp
+try:
+    _spec.loader.exec_module(_sdk_mcp)
+finally:
+    sys.modules.pop("_flowerie_sdk_mcp_under_test", None)
+McpAuthInfo = _sdk_mcp.McpAuthInfo
+McpFacade = _sdk_mcp.McpFacade
 
 
 class _Api:

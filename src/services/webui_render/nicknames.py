@@ -6,6 +6,7 @@
 from html import escape
 
 from src.services.webui_render.graphics import empty_state, icon
+from src.services.webui_render.util import parse_ascii_int
 
 
 def _pid_label(personas, pid):
@@ -18,7 +19,8 @@ def _pid_label(personas, pid):
 
 def _sort_key(key: str):
     gid, _, pid = key.partition(":")
-    return (int(gid) if gid.isdigit() else 0, pid)
+    numeric = parse_ascii_int(gid)
+    return (numeric if numeric is not None else 0, pid)
 
 
 def render_nicknames_tab(nicknames: dict, default: str, msg: str = "",
@@ -53,7 +55,7 @@ def render_nicknames_tab(nicknames: dict, default: str, msg: str = "",
     save_row = ('<div class="group-actions"><button type="submit" class="btn">保存全部修改</button>'
                 '</div>' if cards else "")
 
-    gopts = "".join(f'<option value="{g}">' for g in group_ids)
+    gopts = "".join(f'<option value="{escape(str(g))}">' for g in group_ids)
     popts = '<option value="">（群级）</option>' + "".join(
         f'<option value="{escape(pid)}">{escape(name)}</option>' for pid, name in personas)
     picker = (

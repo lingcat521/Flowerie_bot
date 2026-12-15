@@ -51,15 +51,23 @@ def private_poke_allowed(config, user_id, event=None) -> bool:
     return is_allowed(config, uid)
 
 
-def _cooldown_ok(host, user_id: int, seconds: int) -> bool:
-    """每人独立冷却（放在 host 上，避免模块级全局状态影响多实例测试）。"""
+def _cooldown_ok(host, user_id: int, seconds: int, *, consume: bool = True) -> bool:
+    """每人独立冷却（放在 host 上，避免模块级全局状态影响多实例测试）。
+
+    consume=False 仅做预检不更新时间戳，供 assemble/vision 之前短路，避免冷却内
+    消息仍触发昂贵识图与解析，同时不占用指令/空消息的冷却配额。
+    """
     store = getattr(host, "_private_last_ts", None)
     if store is None:
+        if not consume:
+            return True
         store = {}
         setattr(host, "_private_last_ts", store)
     now = time.monotonic()
     if seconds > 0 and now - float(store.get(user_id, 0.0)) < seconds:
         return False
+    if not consume:
+        return True
     store[user_id] = now
     if len(store) > 2000:
         # 有界清理：只淘汰过期/最旧条目，绝不整表 clear（否则可批量撑满绕过限速）
@@ -102,17 +110,24 @@ async def handle_private_event(host, event) -> None:
     if workflow and await workflow.legacy(event, key):
         return
     raw_time = event.timestamp or int(time.time())
+    text = str(event.text or "").strip()
+    is_command = text.startswith("/")
+    cooldown_seconds = int(getattr(config, "PRIVATE_CHAT_COOLDOWN_SECONDS", 3) or 0)
+    # 冷却预检提前到 assemble（含图片识图/转发/卡片解析）之前：冷却期内直接短路；
+    # 指令不预检也不消费冷却，空消息在 assemble 后才判定、不占用配额。
+    if not is_command and not _cooldown_ok(host, user_id, cooldown_seconds, consume=False):
+        logger.debug("private_cooldown user=%s", user_id)
+        return
     full_text, image_descriptions, *_ = await host.assembler.assemble(event, user_id, key, raw_time)
     if full_text:
         host.policy_engine.add_context(key, user_id, full_text[:200], is_bot=False, digest_text=full_text)
-    text = str(event.text or "").strip()
-    if text.startswith("/") and await host.commands.handle(text, user_id, key, private_user_id=user_id):
+    if is_command and await host.commands.handle(text, user_id, key, private_user_id=user_id):
         return
     images = native_event_images(config, event)
     if not text and not (image_descriptions or images):
         return
     # 指令/空消息/隐私判定之后才消费冷却配额（否则 /help 也会被冷却拦下）
-    if not _cooldown_ok(host, user_id, int(getattr(config, "PRIVATE_CHAT_COOLDOWN_SECONDS", 3) or 0)):
+    if not _cooldown_ok(host, user_id, cooldown_seconds):
         logger.debug("private_cooldown user=%s", user_id)
         return
     if not await host.ai_gateway.precheck_allowed(key, user_id):

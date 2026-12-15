@@ -35,18 +35,18 @@ def _parse(path: str):
     return OneBotEventParser(bot_qq=BOT_QQ).parse(raw)
 
 
-def _by_name(name: str):
-    for path in ALL_FIXTURES:
-        if os.path.basename(path) == name:
-            return path
-    pytest.skip("语料缺失：%s" % name)
+def _by_path(rel: str):
+    """按客户端/文件相对路径定位语料，避免同名文件（如 notice_group_upload.json）取错客户端。"""
+    path = os.path.join(FIXTURES, rel)
+    assert os.path.isfile(path), "语料缺失：%s" % rel
+    return path
 
 
 def test_corpus_is_not_empty():
     assert len(ALL_FIXTURES) >= 7, ALL_FIXTURES
 
 
-@pytest.mark.parametrize("path", ALL_FIXTURES, ids=[os.path.basename(p) for p in ALL_FIXTURES])
+@pytest.mark.parametrize("path", ALL_FIXTURES, ids=[os.path.relpath(p, FIXTURES) for p in ALL_FIXTURES])
 def test_every_fixture_declares_provenance(path):
     prov = _load(path).get("_provenance") or {}
     for key in ("client", "status", "captured", "evidence", "note"):
@@ -54,7 +54,7 @@ def test_every_fixture_declares_provenance(path):
     assert prov["client"] == os.path.basename(os.path.dirname(path))
 
 
-@pytest.mark.parametrize("path", ALL_FIXTURES, ids=[os.path.basename(p) for p in ALL_FIXTURES])
+@pytest.mark.parametrize("path", ALL_FIXTURES, ids=[os.path.relpath(p, FIXTURES) for p in ALL_FIXTURES])
 def test_every_fixture_parses_without_error(path):
     ev = _parse(path)
     assert ev.kind and ev.kind != "unknown", ev.kind
@@ -63,7 +63,7 @@ def test_every_fixture_parses_without_error(path):
 # ---------- NapCat ----------
 
 def test_napcat_text_at_image():
-    ev = _parse(_by_name("group_message_text_at_image.json"))
+    ev = _parse(_by_path("napcat/group_message_text_at_image.json"))
     assert ev.kind == "message" and ev.scope == "group"
     assert ev.is_mentioned is True and "10001" in ev.mentions
     assert ev.text == "看这个图"
@@ -71,20 +71,23 @@ def test_napcat_text_at_image():
 
 
 def test_napcat_ark_multimsg_is_forward_card():
-    ev = _parse(_by_name("group_message_ark_multimsg.json"))
+    ev = _parse(_by_path("napcat/group_message_ark_multimsg.json"))
     card = ev.json_cards[0]
     assert card["app"] == "com.tencent.multimsg" and card["is_forward_card"] is True
     assert card["payload"]["meta"]["detail"]["resid"] == "ResId_ABC123"
 
 
 def test_napcat_group_upload_notice():
-    ev = _parse(_by_name("notice_group_upload.json"))
+    ev = _parse(_by_path("napcat/notice_group_upload.json"))
     assert ev.kind == "notice" and ev.notice_kind == "group_upload"
     assert ev.notice_file["name"] == "报告.pdf" and ev.notice_file["busid"] == 102
+    # NapCat 样本特有字段（与 go-cqhttp 同名样本区分）
+    assert ev.notice_file["id"] == "file-uuid-1"
+    assert ev.notice_file["size"] == 34567
 
 
 def test_napcat_poke_notice():
-    ev = _parse(_by_name("notice_poke.json"))
+    ev = _parse(_by_path("napcat/notice_poke.json"))
     assert ev.kind == "notice" and ev.notice_kind == "poke"
     assert ev.actor_id == 456789 and ev.target_id == BOT_QQ
 
@@ -92,7 +95,7 @@ def test_napcat_poke_notice():
 # ---------- LLBot ----------
 
 def test_llbot_file_and_shake():
-    ev = _parse(_by_name("onebot_message_file_and_shake.json"))
+    ev = _parse(_by_path("llbot/onebot_message_file_and_shake.json"))
     assert ev.files[0]["file_id"] == "fid-9" and ev.files[0]["name"] == "资料.zip"
     assert ev.pokes and ev.pokes[0]["poke_type"] == "shake"
     assert ev.json_cards == []
@@ -101,7 +104,7 @@ def test_llbot_file_and_shake():
 # ---------- Milky ----------
 
 def test_milky_mixed_segments_all_normalized():
-    ev = _parse(_by_name("group_message_segments.json"))
+    ev = _parse(_by_path("milky/group_message_segments.json"))
     assert ev.message_id == 998878                      # message_seq → message_id
     assert ev.is_mentioned is True
     assert [f["kind"] for f in ev.faces] == ["face", "market_face"]
@@ -112,7 +115,7 @@ def test_milky_mixed_segments_all_normalized():
 
 
 def test_milky_group_nudge_becomes_poke_notice():
-    ev = _parse(_by_name("group_nudge_event.json"))
+    ev = _parse(_by_path("milky/group_nudge_event.json"))
     assert ev.kind == "notice" and ev.notice_kind == "poke"
     assert ev.actor_id == 456789 and ev.target_id == BOT_QQ
     assert ev.group_id == 123456 and ev.scope == "group"

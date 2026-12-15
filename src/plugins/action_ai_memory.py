@@ -35,8 +35,11 @@ class AiMemoryActionsMixin:
         key = str(payload.get("key") or "")
         if not user_id or not group_id or not key or self.memory_manager is None:
             return {"ok": False, "error": "mem_update 需要 user_id/group_id/key（或 memory 不可用）"}
-        await self.memory_manager.update_memory(int(user_id), int(group_id), key,
-                                                str(payload.get("value") or "")[:2000])
+        value = str(payload.get("value") or "")[:2000]
+        safe = validate_memory_content(value)
+        if safe is None:
+            return {"ok": False, "error": "记忆内容被安全策略拒绝（防注入）"}
+        await self.memory_manager.update_memory(int(user_id), int(group_id), key, safe)
         return {"ok": True, "key": key}
 
     async def _act_mem_clear(self, plugin_id: str, action_type: str, payload: Dict[str, Any]) -> dict:

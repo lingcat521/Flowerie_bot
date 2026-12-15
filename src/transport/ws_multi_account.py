@@ -399,6 +399,10 @@ class MultiAccountWSServer:
         if state.account_id is None:
             account_id = self._resolve_account(state, data)
             if account_id is None:
+                # 之前探测/观察到但当时未命中的身份（如 get_login_info 的 pending_identity）：
+                # 管理员补绑定后，用当前这一帧重新查仓库并绑定、回放全部缓冲。
+                account_id = self._resolve_pending_identity(state)
+            if account_id is None:
                 if state.protocol == "onebot11" and "self_id" not in data:
                     # OB11 事件无自身身份：后台发 get_login_info（design.md §4）。读取循环里
                     # 同步等回执会自死锁（响应帧靠同一循环读取），故回执经 echo 分支唤醒后
@@ -443,6 +447,19 @@ class MultiAccountWSServer:
                 return binding.account_id
             state.pending_identity = identity
         return None
+
+    def _resolve_pending_identity(self, state: _ConnectionState) -> Optional[str]:
+        """用已观察到的 pending_identity 重查绑定（补绑定后的重绑路径）。"""
+        identity = state.pending_identity or {}
+        platform = str(identity.get("platform") or "")
+        user_id = str(identity.get("user_id") or "")
+        if not platform or not user_id:
+            return None
+        binding = self._lookup_binding(platform, user_id)
+        if binding is None:
+            return None
+        state.self_identity = dict(identity)
+        return binding.account_id
 
     def _start_login_probe(self, state: _ConnectionState) -> None:
         """启动 OB11 ``get_login_info`` 后台探测（每连接一次；回执经 echo 分支唤醒）。"""

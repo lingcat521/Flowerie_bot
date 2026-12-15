@@ -378,21 +378,24 @@ def format_number(
 ) -> str:
     """按语言格式化数字：分组、小数点、负号。跨语言分组差异（en/de/hi）由此体现。"""
     fmt = _fmt(locale)
-    negative = value < 0
     magnitude = abs(value)
     if decimals is not None:
+        # 定点格式化统一处理 int/float（int 也补足小数位）；负数四舍五入到 0 不留负号
+        decimals = max(0, int(decimals))
         magnitude = round(magnitude, decimals)
-    if isinstance(magnitude, float) and magnitude.is_integer() and decimals is None:
-        magnitude = int(magnitude)
-    if isinstance(magnitude, int):
-        int_part, frac_part = str(magnitude), ""
+        text = f"{magnitude:.{decimals}f}"
+    elif isinstance(magnitude, float) and magnitude.is_integer():
+        text = str(int(magnitude))
+    elif isinstance(magnitude, int):
+        text = str(magnitude)
     else:
-        text = f"{magnitude:.10f}".rstrip("0").rstrip(".") if decimals is None else f"{magnitude:.{decimals}f}"
-        if "." in text:
-            int_part, frac_part = text.split(".", 1)
-        else:
-            int_part, frac_part = text, ""
-    sign = fmt.minus if negative else ""
+        text = f"{magnitude:.10f}".rstrip("0").rstrip(".")
+    if "." in text:
+        int_part, frac_part = text.split(".", 1)
+    else:
+        int_part, frac_part = text, ""
+    nonzero = bool(int_part.lstrip("0")) or bool(frac_part.strip("0"))
+    sign = fmt.minus if (value < 0 and nonzero) else ""
     first, rest = fmt.group_sizes
     grouped = _group_digits(int_part, first, rest, fmt.group)
     if frac_part:

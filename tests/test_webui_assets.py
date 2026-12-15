@@ -197,7 +197,8 @@ def test_both_navigations_list_the_same_pages():
         variant = ' active' if key == 'qzone' else ''
         assert html.count(f'class="tab{variant}" href="{url}"') == 2
     assert html.count('href="/panel?tab=qzone" aria-current="page"') == 2
-    assert html.count('href="/panel/logout"') == 2
+    assert html.count('action="/panel/logout"') == 2
+    assert html.count('method="post" action="/panel/logout"') == 2
     assert html.count('class="heading-art"') == 1
 
 

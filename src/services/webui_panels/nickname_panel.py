@@ -4,6 +4,7 @@ from aiohttp import web
 
 from src.services.group_nicknames import GroupNicknameStore
 from src.services.webui_render.nicknames import render_nicknames_tab
+from src.services.webui_render.util import parse_ascii_int
 
 
 def apply_nicknames_form(store, form) -> int:
@@ -17,13 +18,15 @@ def apply_nicknames_form(store, form) -> int:
         if key.startswith("nick_"):
             rest = key[5:]
             gid_s, sep, pid = rest.partition("__")
-            if gid_s.isdigit() and int(gid_s) > 0:
-                store.set(int(gid_s), pid if sep else None, str(form.get(key) or ""))
+            group_id = parse_ascii_int(gid_s, minimum=1)
+            if group_id is not None:
+                store.set(group_id, pid if sep else None, str(form.get(key) or ""))
                 saved += 1
     gid = str((form.get("group_id") or "")).strip()
-    if gid.isdigit() and int(gid) > 0:
+    group_id = parse_ascii_int(gid, minimum=1)
+    if group_id is not None:
         pid = str(form.get("persona_id") or "").strip()
-        store.set(int(gid), pid or None, str(form.get("nickname") or ""))
+        store.set(group_id, pid or None, str(form.get("nickname") or ""))
         saved += 1
     return saved
 

@@ -151,15 +151,22 @@ class WebSocketServer:
         if token:
             auth_ok = False
             try:
-                if ws.request is not None:
-                    auth_header = ws.request.headers.get("Authorization", "")
+                request = getattr(ws, "request", None)
+                if request is not None:
+                    auth_header = request.headers.get("Authorization", "")
                     auth_ok = auth_header == f"Bearer {token}"
             except Exception:
                 auth_ok = False
             if not auth_ok:
                 try:
                     from urllib.parse import parse_qs, urlparse
-                    query = parse_qs(urlparse(ws.path).query)
+                    # websockets 14+/17 的 handler 收到 ServerConnection：路径在
+                    # ws.request.path；旧版本/假对象才回退 ws.path。
+                    request = getattr(ws, "request", None)
+                    path = (getattr(request, "path", "") or "") if request is not None else ""
+                    if not path:
+                        path = getattr(ws, "path", "") or ""
+                    query = parse_qs(urlparse(path).query)
                     auth_ok = (query.get("access_token") or [""])[0] == token
                 except Exception:
                     auth_ok = False
