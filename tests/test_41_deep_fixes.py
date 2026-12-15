@@ -100,6 +100,7 @@ def test_secret_key_classification_avoids_non_secret_false_positives():
 def test_privacy_archive_escapes_newlines(tmp_path):
     from datetime import datetime
     from zoneinfo import ZoneInfo
+
     from src.services.daily_digest import load_archive_day
     from src.services.privacy_archive import archive_message
 

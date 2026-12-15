@@ -19,11 +19,6 @@ from typing import Dict, Optional, Tuple
 from aiohttp import web
 
 from src.config import Settings
-from src.services.webui_panels.auth_panel import (
-    extract_request_token,
-    record_login_fail,
-    webui_csrf_middleware,
-)
 from src.services.config_service import ConfigService, verify_password
 from src.services.file_parser import FileParser
 from src.services.model_ping import ModelPingService
@@ -60,6 +55,11 @@ from src.services.webui_panels import (
 
 # 兼容导出：拆分后常量/辅助函数移入 webui_panels.appearance_panel
 from src.services.webui_panels.appearance_panel import MAX_UPLOAD_BYTES, i18n_middleware  # noqa: F401
+from src.services.webui_panels.auth_panel import (
+    extract_request_token,
+    record_login_fail,
+    webui_csrf_middleware,
+)
 from src.services.webui_render import app_router, platform_router
 from src.services.webui_render.background import adaptive_rules, saved_crops
 from src.services.webui_render.file_parse import render_file_preview

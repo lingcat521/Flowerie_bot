@@ -52,6 +52,11 @@
 - 新增测试 128 条；全量 4289 passed / 91 skipped / 0 failed。
 - ruff 全过；架构门禁 message_router.py 650 行上限内（当前 627）。
 
+### 全仓深度审计修复
+
+- 完成四批全仓只读审计（源码、插件/SDK、WebUI、文档与 pytest 测试自身），修复约 300 项缺陷：插件运行时死锁/权限/沙箱、传输与 webhook 鉴权、WebUI XSS/CSRF/SSRF/密钥脱敏、核心重放与预算、配置/迁移、服务层与测试自身的假通过/资源泄漏，并补充回归测试与文档同步。
+- 详见 [docs/4.1/RELEASE.md](docs/4.1/RELEASE.md) 与 [docs/4.1/PROGRESS.md](docs/4.1/PROGRESS.md)。
+
 ## [4.0.0] - 2026-12-13
 
 五平台工作台、按需记忆、会话事项提醒、五语言提醒策略查询与旧库兼容修复。升级和实验功能范围见 [发布说明](docs/4.0/RELEASE.md)。

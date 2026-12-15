@@ -807,7 +807,6 @@ class ConfigStore:
         with self._transaction(write=not dry_run):
             preview = self.batch_set(config_items, dry_run=dry_run, default_actor=default_actor)
             config_ok = all(entry["ok"] for entry in preview)
-            apply_connections = not dry_run and config_ok
             for item in connection_items:
                 entry: dict[str, Any] = {
                     "scope_kind": "connection_params", "scope_id": item["scope_id"],

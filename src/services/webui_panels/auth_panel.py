@@ -3,7 +3,6 @@
 从 WebUIServer 拆分（防上帝类）：只包含认证与会话相关处理器，
 通过 self 访问 WebUIServer 核心（_tokens/_login_fails/_verify_admin 等）。
 """
-import json
 import time
 from urllib.parse import urlsplit
 

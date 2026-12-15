@@ -132,7 +132,7 @@ def validate_mcp_server_url(url: str, allowed_hosts: Optional[list] = None) -> T
     except ValueError:
         return False, "invalid_url"
     try:
-        parts.port  # 非法端口（非数字/超范围）在此抛 ValueError，必须显式拒绝
+        _ = parts.port  # 非法端口（非数字/超范围）在此抛 ValueError，必须显式拒绝
     except ValueError:
         return False, "port_invalid"
     scheme = (parts.scheme or "").lower()

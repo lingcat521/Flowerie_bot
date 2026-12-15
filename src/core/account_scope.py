@@ -25,13 +25,12 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
+from typing import Any, Awaitable, Callable, Dict, Optional, Protocol
 
 from src.core import name_mention
 from src.core.conversation import similar_reply
 from src.core.repeat_detector import RepeatDetector
 from src.core.reply_plan import first_text
-from src.core.sanitizer import sanitize_untrusted_text
 from src.identity.session import SessionKey
 from src.models import GroupState
 from src.utils.expiring_map import ExpiringMap
@@ -340,7 +339,7 @@ class ScopedPolicyState:
                          max_messages: int = DEFAULT_MAX_CONTEXT_MESSAGES) -> str:
         """组装上下文文本：与 ContextManager.get_context_text 逐句对齐
         （摘要 checkpoint 头部 + 历史消息按不可信数据清洗 + ``[idx] 用户/机器人: 文本``）。"""
-        from src.core.context_manager import build_context_text, _tail
+        from src.core.context_manager import _tail, build_context_text
         state = self.get_session_state(session_key)
         msgs = _tail(state.context, max_messages) if max_messages > 0 else []
         return build_context_text(self.config, msgs, getattr(state, "digest_checkpoint", None))

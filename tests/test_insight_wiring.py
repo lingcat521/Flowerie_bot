@@ -18,12 +18,12 @@ from pathlib import Path
 
 import pytest
 
+from src.business.insight_recorder import Inbound, InsightRecorder
+from src.business.reply_plan import Signal, plan
+
 
 def _read_source(rel: str) -> str:
     return Path(rel).read_text(encoding="utf-8")
-
-from src.business.insight_recorder import Inbound, InsightRecorder
-from src.business.reply_plan import Signal, plan
 
 
 class _Store:

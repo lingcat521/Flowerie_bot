@@ -16,7 +16,6 @@ from src.services.web_ui import WebUIServer
 from tests.test_config_service import FakeSettings
 from tests.test_web_ui_panel import FakeRequest, _resp_text
 
-
 _ACTIVE_REPOS = []
 
 

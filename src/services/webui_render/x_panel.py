@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from html import escape
 from urllib.parse import urlencode
 
-from src.business.x_discussion import PROFILES, context, decide, similar as text_similar
+from src.business.x_discussion import PROFILES, context, decide
+from src.business.x_discussion import similar as text_similar
 from src.business.x_journal import require
 from src.services.i18n import DEFAULT_LOCALE, build_context, current
 

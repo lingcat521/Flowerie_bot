@@ -143,7 +143,7 @@ class Relations:
 
     @staticmethod
     def _escape_like(text) -> str:
-        """转义 LIKE 通配符（%、_、\），房间名/外部 ID 中的通配符不再跨房间匹配。"""
+        r"""转义 LIKE 通配符（%、_、\），房间名/外部 ID 中的通配符不再跨房间匹配。"""
         return str(text).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     @staticmethod

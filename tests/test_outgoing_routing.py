@@ -30,7 +30,6 @@ def _read(rel):
 
 def _imported_modules(rel):
     """AST 级解析该文件 import 的模块全名（含相对导入按文件包路径展开）。"""
-    path = os.path.join(ROOT, rel)
     tree = ast.parse(_read(rel))
     package = os.path.dirname(rel).replace(os.sep, ".").split(".")
     found = []

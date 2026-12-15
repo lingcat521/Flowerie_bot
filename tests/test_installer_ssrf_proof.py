@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from src.core.sanitizer import build_pinned_request_target, validate_mcp_server_url
-from src.plugins.installer import PluginInstallError, PluginInstaller
+from src.plugins.installer import PluginInstaller, PluginInstallError
 
 INSTALLER = "src/plugins/installer.py"
 

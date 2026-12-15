@@ -19,7 +19,8 @@ from src.core.conversation import active_candidates, allow_memory
 from src.core.memory_hook import apply_memory_update, record_self_claim
 from src.core.message_assembler import MessageAssembler
 from src.core.policy_engine import PolicyEngine
-from src.core.private_chat import handle_private_event, private_key as _private_key, private_poke_allowed
+from src.core.private_chat import handle_private_event, private_poke_allowed
+from src.core.private_chat import private_key as _private_key
 from src.core.reply_dispatch import ReplyDispatchMixin
 from src.core.reply_guard import cooldown_reason, is_image_only_message, is_summoned
 from src.core.reply_plan import first_text

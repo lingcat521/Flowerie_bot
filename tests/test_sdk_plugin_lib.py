@@ -3,8 +3,17 @@ cool_down/args/schedule 装饰器/多媒体 Builder。"""
 import asyncio
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+if TYPE_CHECKING:
+    from flowerie_sdk import BotMessage, FlowerieBot, command
+    from flowerie_sdk.bot import to_onebot
+    from flowerie_sdk.event import BotEvent
+
+# 由 autouse fixture 注入的模块级实例（运行时由 globals().update 绑定）
+bot: Any = None
 
 
 @pytest.fixture(autouse=True)
