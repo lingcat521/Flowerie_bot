@@ -200,8 +200,7 @@ class PluginPanelMixin:
         # 即便净化器漏掉某个构造，浏览器也不会执行它（纵深防御）。
         csp = ("default-src 'none'; style-src 'self' 'unsafe-inline'; "
                "img-src 'self' data:; font-src 'self'; "
-               "form-action /panel/plugins/webui/%s/; base-uri 'none'; frame-ancestors 'none'"
-               % pid)
+               "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         return web.Response(text=html, content_type="text/html", charset="utf-8",
                             headers={"Content-Security-Policy": csp,
                                      "X-Content-Type-Options": "nosniff",

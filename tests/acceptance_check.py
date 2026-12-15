@@ -79,6 +79,11 @@ async def http(port, req):
     # 显式携带登录 token（不依赖 aiohttp 自动跟随 3xx 的 cookie 行为）
     if TOKEN:
         kw["cookies"] = {"fb_token": TOKEN}
+        # Cookie 会话的写请求需要同源证据（模拟浏览器自动携带的 Origin/Sec-Fetch-Site）
+        if method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            hdrs = kw.setdefault("headers", {})
+            hdrs.setdefault("Origin", f"http://127.0.0.1:{port}")
+            hdrs.setdefault("Sec-Fetch-Site", "same-origin")
     async with SESS.request(method, url, **kw) as resp:
         return resp.status, await resp.text(), resp
 

@@ -11,6 +11,16 @@ from src.config import Settings, validate_config
 from src.services.storage_migrate import _migrate_with_rollback, _read_sqlite_rows
 
 
+def _settings(**overrides):
+    """构造不依赖本机 .env/环境变量的最小合法 Settings（CI 无凭据环境也能跑）。"""
+    values = {
+        "DEEPSEEK_API_KEY": "sk-test-backend-0001",
+        "BOT_QQ": 10001,
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
 def _make_db(tmp_path):
     db = tmp_path / "memory.db"
     conn = sqlite3.connect(str(db))
@@ -25,19 +35,19 @@ def _make_db(tmp_path):
 
 
 def test_backend_default_is_sqlite():
-    cfg = Settings()
+    cfg = _settings()
     assert cfg.STORAGE_BACKEND == "sqlite"
     assert cfg.DATABASE_URL == ""
     validate_config(cfg)  # 默认值合法
 
 
 def test_validate_postgres_requires_url():
-    validate_config(Settings(STORAGE_BACKEND="postgres",
-                             DATABASE_URL="postgres://x@y/z"))
+    validate_config(_settings(STORAGE_BACKEND="postgres",
+                              DATABASE_URL="postgres://x@y/z"))
     with pytest.raises(ValueError, match="DATABASE_URL"):
-        validate_config(Settings(STORAGE_BACKEND="postgres", DATABASE_URL=""))
+        validate_config(_settings(STORAGE_BACKEND="postgres", DATABASE_URL=""))
     with pytest.raises(ValueError, match="仅支持"):
-        validate_config(Settings(STORAGE_BACKEND="mysql", DATABASE_URL=""))
+        validate_config(_settings(STORAGE_BACKEND="mysql", DATABASE_URL=""))
 
 
 def test_read_sqlite_rows_distinguishes_missing_table_and_bad_source(tmp_path):
